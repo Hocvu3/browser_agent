@@ -1,0 +1,32 @@
+name: Release to Chrome Web Store
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run compile && npm test
+      - run: npm run zip
+      - name: Submit
+        run: |
+          npx wxt submit \
+            --chrome-api-version v2 \
+            --chrome-zip .output/*-chrome.zip \
+            --chrome-extension-id "$CHROME_EXTENSION_ID" \
+            --chrome-publisher-id "$CHROME_PUBLISHER_ID" \
+            --chrome-service-account-client-email "$CHROME_SA_EMAIL" \
+            --chrome-service-account-private-key "$CHROME_SA_PRIVATE_KEY"
+        env:
+          CHROME_EXTENSION_ID: ${{ secrets.CHROME_EXTENSION_ID }}
+          CHROME_PUBLISHER_ID: ${{ secrets.CHROME_PUBLISHER_ID }}
+          CHROME_SA_EMAIL: ${{ secrets.CHROME_SA_EMAIL }}
+          CHROME_SA_PRIVATE_KEY: ${{ secrets.CHROME_SA_PRIVATE_KEY }}

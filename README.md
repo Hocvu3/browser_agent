@@ -1,0 +1,53 @@
+# ⚡ FastAgent
+
+Browser agent cho Chrome (MV3), dùng model của chính bạn (BYOK). Mặc định cắm vào **9router**. Ngoài ra hỗ trợ OpenAI, Anthropic, OpenRouter, Groq, Gemini, DeepSeek, Ollama, LM Studio và mọi endpoint OpenAI-compatible.
+
+Agent làm việc ngay trên tab đang mở: click, gõ, chọn, cuộn, mở và chuyển tab, đọc và tóm tắt nội dung, tra cứu trên nhiều site, điền form. Riêng với quiz, bài kiểm tra, khảo sát và form, agent có một **đường tắt chuyên dụng**: thường tốn **1 lượt gọi model cho mỗi trang**.
+
+Mục tiêu thiết kế là **ít lượt gọi LLM nhất có thể** mà vẫn thấy đủ những gì đang xảy ra trên trang:
+
+| Kỹ thuật | Hiệu quả |
+|---|---|
+| Gửi sẵn trạng thái trang dạng text gọn, không có tool `read_page` | Lượt gọi đầu tiên đã hành động được ngay |
+| Sau mỗi hành động chỉ gửi **diff** (+ thêm, ~ đổi, − mất) kèm sự kiện (dialog, toast, URL đổi) | Ít token hơn, TTFT thấp hơn |
+| Một lượt gọi trả về **cả lô hành động**; tool chạy ngay khi JSON của nó stream xong | Bớt nhiều vòng gọi qua lại |
+| Quiz/form: heuristic local nhận diện câu hỏi; **mọi câu trên trang được trả lời trong 1 lượt gọi**; câu nào stream xong đáp án thì điền ngay | Mỗi trang tốn 1 lượt gọi |
+| Cache layout theo site (SiteProfile) | Lần sau trên cùng site, hiểu layout tốn 0 lượt gọi |
+| CDP (trusted input) tự bật khi trang bỏ qua sự kiện giả lập | Chạy được cả site chống bot |
+| Hai vai trò model: **fast** cho các bước hành động, **smart** (reasoning) cho layout lạ, câu khó, và khi agent bị kẹt | Vừa nhanh vừa chắc |
+
+## Bắt đầu nhanh
+
+```bash
+npm install
+npm run build          # → .output/chrome-mv3
+```
+
+1. Mở `chrome://extensions` và bật **Developer mode**.
+2. Bấm **Load unpacked**, chọn thư mục `.output/chrome-mv3`.
+3. Bấm icon ⚡ (hoặc **Alt+Shift+F**) để mở side panel.
+4. Vào **Settings**: điền URL và API key 9router, chọn model **fast** và **smart**, bấm **Benchmark** để kiểm tra, rồi bấm **Lưu**.
+5. Mở một trang bất kỳ, gõ yêu cầu vào chat, ví dụ "làm bài quiz này", "tóm tắt trang này", "điền form với tên …".
+
+Hướng dẫn sử dụng chi tiết: [docs/GUIDE.md](docs/GUIDE.md)
+
+## Tài liệu
+
+- [docs/GUIDE.md](docs/GUIDE.md): cài đặt, cấu hình 9router, cách dùng, xử lý sự cố.
+- [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md): kiến trúc, design pattern, cách mở rộng, test và eval.
+- [docs/PUBLISHING.md](docs/PUBLISHING.md): build và đưa lên Chrome Web Store từng bước, kèm sẵn text khai báo quyền.
+- [PLAN.md](PLAN.md): kế hoạch và các quyết định thiết kế.
+- [PRIVACY.md](PRIVACY.md): chính sách quyền riêng tư (dùng cho store).
+
+## Lệnh
+
+| Lệnh | Việc |
+|---|---|
+| `npm run dev` | Chạy dev có HMR (mở Chrome kèm extension) |
+| `npm run build` / `npm run zip` | Build / đóng gói zip để nộp store |
+| `npm run compile` | Type-check |
+| `npm test` | Unit test (Vitest) |
+| `npm run test:e2e` | E2E: Chromium chạy extension thật trên 7 site giả lập, dùng mock LLM |
+| `LLM=9router ROUTER_KEY=… npm run test:e2e` | Eval với model thật qua 9router |
+| `npm run fixtures` | Mở các site giả lập tại http://localhost:5173 để thử tay |
+| `npm run assets` | Render icon và ảnh cho Chrome Web Store |

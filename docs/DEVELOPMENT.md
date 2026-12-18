@@ -1,0 +1,112 @@
+# Tài liệu phát triển
+
+## Kiến trúc
+
+```
+src/
+  entrypoints/
+    background.ts        Service worker (mỏng): mở side panel khi bấm icon
+    content.ts           Content script (mọi frame): xử lý RPC từ panel, chạy ở tốc độ DOM
+    sidepanel/, options/ UI Preact
+  core/
+    llm/                 Gateway (Facade), adapters (Adapter), presets, registry (Factory),
+                         middleware (Chain/Decorator: metrics → retry → timeout), stream parsers
+    perception/          dom.ts (duyệt DOM xuyên shadow root, ref ổn định, accessible name),
+                         snapshot.ts, events.ts (Observer), overlay.ts, learn.ts,
+                         extractors/ (Strategy + Chain: profile → native ∪ aria → structural)
+    action/              dom-driver.ts / cdp-driver.ts (Strategy), executor.ts (Command)
+    agent/               orchestrator.ts (IntentRouter), tab-bridge.ts (Mediator đa frame),
+                         observe.ts (serialize/diff), prompts.ts, context.ts,
+                         skills/general.ts, skills/formquiz/ (State machine)
+    memory/profiles.ts   Repository cho SiteProfile
+    safety/policy.ts     Xác nhận hành động nhạy cảm, phát hiện injection, trường bí mật
+  shared/                types, messages (typed RPC), settings, util
+  ui/                    App, Chat, SettingsView, ProfilesView
+```
+
+### Luồng một task
+
+```
+Chat → AgentOrchestrator.run(text, mode, tabId)
+   ├─ IntentRouter (regex + 1 lần đọc page model, không gọi LLM)
+   ├─ GeneralAgentSkill
+   │    snapshot → [LLM fast: tools act/read_text/find/open_tab/answer_quiz/ask_user/finish]
+   │    tool chạy ngay khi JSON stream xong → executor → settle → diff → lượt gọi kế tiếp
+   └─ FormQuizSkill (state machine)
+        Observe → Answer (1 lượt gọi, NDJSON stream, điền ngay) → Verify (CDP nếu cần)
+        → Transition (fingerprint đổi? / Check / Next / Submit) → … → Done
+        Learn (smart, 1 lần cho mỗi site) · Stuck (GeneralAgentSkill tối đa 6 bước)
+```
+
+Side panel nói chuyện **trực tiếp** với content script của từng frame (`chrome.tabs.sendMessage` với `frameId`). Service worker không nằm trên đường đi nóng. `TabBridge` đánh số ref toàn cục cho phần tử ở mọi frame.
+
+### Định dạng trang gửi cho model
+
+```
+URL: https://…  Title: …
+# Heading
+· đoạn text
+[12] radio "Hà Nội" (✓)
+[13] textbox "Email" ="a@b.com" ph="you@example.com"
+[14] button "Tiếp theo"
+--- frame 5: https://h5p.example/… ---
+[40] radio "Mars"
+```
+
+Diff sau mỗi hành động: `+ [41] dialog …`, `~ [12] radio "Hà Nội" (✓)`, `- [14] button …`, kèm `Events: appeared alert: "Đã lưu"`.
+
+## Mở rộng
+
+### Thêm provider OpenAI-compatible
+
+Thêm một entry vào `PRESETS` trong `src/core/llm/presets.ts`: base URL, model gợi ý, quirks (`jsonMode`, `streamUsage`, `reasoning`, `maxTokensField`…). Không cần viết class mới.
+
+### Thêm protocol mới (ví dụ Gemini native)
+
+1. Viết `class GeminiAdapter implements ProviderAdapter` trong `src/core/llm/adapters/`. Nó chuyển `ChatRequest` sang format riêng và stream ra `ChatEvent`.
+2. Thêm `"gemini"` vào `ProtocolKind` và đăng ký trong `registry.ts`.
+
+### Thêm middleware
+
+`(next: Call) => Call`. Đăng ký trong constructor của `LLMGateway` (`compose(base, metrics, retry, timeout, …)`).
+
+### Thêm extractor câu hỏi
+
+1. Viết class implement `QuestionExtractor` (`src/core/perception/extractors/base.ts`), trả về `{ questions, confidence }`.
+2. Gắn vào chuỗi trong `extractors/index.ts`.
+3. Thêm fixture HTML vào `test/fixtures/sites/` và một case trong `test/e2e/run.mjs`.
+
+### Thêm skill
+
+Implement `Skill` (`run(ctx, instruction)`), rồi định tuyến trong `AgentOrchestrator.route()`. Nếu muốn agent tổng quát gọi được skill đó, thêm một tool cho nó trong `general.ts`.
+
+## Test
+
+| Lớp | Lệnh | Nội dung |
+|---|---|---|
+| Unit | `npm test` | Parser stream (JSON từng phần, `<think>`), adapter OpenAI/Anthropic (fetch giả), fallback của gateway, serialize/diff, extractor trên happy-dom |
+| E2E | `npm run build && npm run test:e2e` | Playwright nạp extension thật, chạy panel trên 7 fixture với mock LLM |
+| Eval | `LLM=9router ROUTER_KEY=… npm run test:e2e` | Như E2E nhưng dùng model thật. Đo điểm, thời gian, số lượt gọi, TTFT |
+| Tất cả | `npm run test:all` | compile, unit, build, e2e |
+
+**Fixture** (`npm run fixtures` → http://localhost:5173):
+
+| Fixture | Mô phỏng | Điểm cần kiểm tra |
+|---|---|---|
+| `forms-aria` | Google Forms | ARIA radio/checkbox, tất cả câu trên 1 trang, nút Gửi là div |
+| `native-paged` | Moodle | Radio native, Next page, modal "Submit all and finish" |
+| `one-per-page` | Typeform | Tự chuyển câu, phím chữ cái trong nhãn, nút OK cho câu text |
+| `tiles-timer` | Kahoot | Ô màu, đồng hồ chạy liên tục (DOM không bao giờ yên), màn feedback xen giữa |
+| `check-continue` | Quizlet/Duolingo | Check → Continue, **chỉ nhận click thật** (kiểm tra fallback CDP) |
+| `iframe-shadow` | H5P trong LMS | Iframe khác origin, shadow DOM |
+| `hello` | Form liên hệ | Agent tổng quát: gom lô type + type + click |
+
+Mock LLM (`test/fixtures/mock-llm.mjs`) trả lời quiz theo ngân hàng câu hỏi và chạy kịch bản cố định cho agent tổng quát. Nhờ vậy e2e cho kết quả xác định và chạy được trong CI.
+
+## Debug
+
+- Side panel: chuột phải vào panel → Inspect. Console của panel chứa log của agent.
+- Content script: DevTools của trang → Console → chọn context "FastAgent".
+- Xem page model mà agent thấy: trong console của panel, chạy
+  `chrome.tabs.sendMessage(TAB_ID, { __fa: true, method: "pageModel", req: {}, frameId: 0 }, { frameId: 0 })`.
+- Xoá profile đã học: tab **Sites**.

@@ -179,6 +179,15 @@ SubmitDetected → hỏi người dùng → Done
 
 Xem `docs/PUBLISHING.md`.
 
+## 15. Trạng thái (2026-12-18)
+
+| Mốc | Trạng thái |
+|---|---|
+| M0–M6 | Xong. Gateway và adapter, snapshot/diff, shadow DOM và iframe, DomDriver và CdpDriver, agent tổng quát (gom lô, `read_text`, `find`, đa tab, screenshot, tự chuyển sang smart khi thất bại), FormQuiz state machine, SiteProfile học và tự sửa |
+| M7 | Phần lớn xong: safety, UI, privacy policy, icon và ảnh store, tài liệu, CI và release workflow. Còn lại: nộp bản Unlisted |
+| Test | Unit 16/16. E2E 7/7 trên fixture (mock LLM). Eval với 9router thật cần `ROUTER_KEY` |
+| Còn lại | ActionCache (phát lại chuỗi hành động), watch-rule DSL, kéo-thả và matching, Firefox |
+
 ## 14. Tham khảo từ OpenSidekick (MIT)
 
 Chỉ lấy ý tưởng rồi viết lại:
