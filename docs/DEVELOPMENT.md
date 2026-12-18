@@ -97,6 +97,7 @@ Implement `Skill` (`run(ctx, instruction)`), rồi định tuyến trong `AgentO
 | `forms-aria` | Google Forms | ARIA radio/checkbox, tất cả câu trên 1 trang, nút Gửi là div |
 | `native-paged` | Moodle | Radio native, Next page, modal "Submit all and finish" |
 | `one-per-page` | Typeform | Tự chuyển câu, phím chữ cái trong nhãn, nút OK cho câu text |
+| `live-paced` | Kahoot/Quizizz live | Từng câu, giữa các câu có màn chờ + bảng xếp hạng dài (`?wait=ms`), màn chờ chủ phòng trước câu đầu (`?lobby=ms`) |
 | `tiles-timer` | Kahoot | Ô màu, đồng hồ chạy liên tục (DOM không bao giờ yên), màn feedback xen giữa |
 | `check-continue` | Quizlet/Duolingo | Check → Continue, **chỉ nhận click thật** (kiểm tra fallback CDP) |
 | `iframe-shadow` | H5P trong LMS | Iframe khác origin, shadow DOM |

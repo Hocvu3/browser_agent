@@ -22,6 +22,7 @@ const CASES = [
   { site: "native-paged.html", task: "Làm bài quiz này, tên tôi là Nguyen Van A", mode: "quiz", min: 6, accept: true },
   { site: "one-per-page.html", task: "Answer this survey and submit it. My name is Nguyen Van A.", mode: "quiz", min: 6 },
   { site: "tiles-timer.html", task: "Trả lời các câu hỏi trong game này", mode: "quiz", min: 6 },
+  { site: "live-paced.html", task: "Chơi game đố vui này, trả lời từng câu", mode: "quiz", min: 6 },
   { site: "check-continue.html", task: "Answer all questions", mode: "quiz", min: 6 },
   { site: "iframe-shadow.html", task: "Làm bài tập trong khung này rồi nộp. Tên: Nguyen Van A", mode: "quiz", min: 6 },
   { site: "forms-aria.html", name: "forms-aria (đừng nộp)", task: "Điền bài khảo sát này nhưng đừng nộp. Tên tôi là Nguyen Van A.", mode: "quiz", check: (r, m) => !r && m !== "TIMEOUT" },

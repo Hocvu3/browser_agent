@@ -76,6 +76,7 @@ Mở trang cần làm việc, mở side panel, gõ yêu cầu và nhấn Enter. 
   - Shadow DOM, và iframe kể cả khác domain (kiểu H5P/SCORM trong LMS).
 - Tự biết trang **tự chuyển câu** hay phải bấm **Next / Tiếp**, hay phải bấm **Check → Continue**. Hành vi đó được ghi nhớ cho từng site.
 - Gặp popup, nút "Bắt đầu làm bài", hoặc lỗi bắt buộc nhập, agent tổng quát sẽ xử lý vài bước rồi quay lại điền quiz.
+- **Quiz chiếu từng câu** (kiểu Kahoot / Quizizz / Blooket: hiện 1 câu → màn "đang chờ" / bảng xếp hạng → câu tiếp): agent trả lời câu đang hiện rồi **đứng chờ câu tiếp theo**, kể cả màn chờ chủ phòng bắt đầu, tối đa 2 phút không có câu mới. Màn chờ không tốn lượt gọi model. Thấy màn kết quả ("Kết quả", "Your score", "Game over"…) thì dừng ngay. Bấm ■ để dừng sớm.
 - **Nộp bài theo đúng câu bạn gõ**: có "nộp", "gửi", "submit" (vd. "làm bài này rồi nộp") thì agent tự nộp; có "đừng nộp", "chưa gửi", "don't submit" thì agent điền xong và dừng; không nhắc gì thì agent hỏi bạn trước khi bấm Nộp.
 - Layout lạ: model đang chọn được gọi **1 lần** để nhận diện cấu trúc. Selector được lưu lại, nên các trang sau và lần sau không phải gọi nữa. Xem và xoá trong **Cài đặt → Sites đã học**.
 

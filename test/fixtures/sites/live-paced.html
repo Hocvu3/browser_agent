@@ -1,0 +1,30 @@
+<!doctype html><html lang="vi"><head><meta charset="utf-8"><title>Live quiz (live-paced)</title>
+<style>body{font-family:sans-serif;margin:0;background:#1d1a3a;color:#fff}#q{background:#fff;color:#000;font-size:22px;padding:20px;text-align:center}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:40px 20px}.tile{border:0;color:#fff;font-size:20px;padding:30px;border-radius:4px;cursor:pointer}
+.c0{background:#e21b3c}.c1{background:#1368ce}.c2{background:#d89e00}.c3{background:#26890c}.big{font-size:32px;text-align:center;padding:80px 20px}</style>
+<script src="bank.js"></script></head><body><div id="root"></div>
+<script>
+// A host-paced game: one question at a time, then long screens between questions
+// ("waiting for other players", leaderboard) before the next one shows up.
+const qs = BANK.filter((q) => !q.text_answer && !q.multi).slice(0, 3);
+const WAIT = Number(new URLSearchParams(location.search).get("wait") || 4000);
+let i = 0;
+const root = document.getElementById("root");
+function render() {
+  if (i >= qs.length) { ANSWERS.prime = ["2", "5"]; ANSWERS.name = "n/a"; ANSWERS.js = "JavaScript"; finish(root); return; }
+  const q = qs[i];
+  root.innerHTML = `<div id="q">${q.text}</div><div class="grid"></div>`;
+  q.options.forEach((o, k) => {
+    const b = document.createElement("button"); b.className = "tile c" + k; b.innerHTML = `<span>${o}</span>`;
+    b.onclick = () => {
+      ANSWERS[q.id] = o;
+      root.innerHTML = `<div class="big">Đang chờ người chơi khác…</div>`;
+      setTimeout(() => { root.innerHTML = `<div class="big">Bảng xếp hạng<br><small>Bạn đang ở vị trí thứ 2</small></div>`; }, WAIT / 2);
+      setTimeout(() => { i++; render(); }, WAIT);
+    };
+    root.querySelector(".grid").appendChild(b);
+  });
+}
+root.innerHTML = `<div class="big">Chờ chủ phòng bắt đầu…</div>`;
+setTimeout(render, Number(new URLSearchParams(location.search).get("lobby") || 3000));
+</script></body></html>

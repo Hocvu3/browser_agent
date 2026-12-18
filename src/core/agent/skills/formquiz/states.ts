@@ -18,6 +18,24 @@ export abstract class QuizState {
   abstract run(r: QuizRun): Promise<QuizState | null>;
 }
 
+// The quiz is over (as opposed to a feedback / leaderboard / "waiting" screen between questions).
+const END_RE = /(kết quả|tổng điểm|điểm của bạn|cảm ơn|đã nộp|đã ghi nhận|hoàn thành bài|xem lại bài|chơi lại|thank you|your score|final score|you scored|game over|quiz (?:is )?(?:complete|over|finished)|submitted|recorded|play again|review answers)/i;
+/** How long to wait for the next question on a between-questions screen before calling it done. */
+const IDLE_MAX_MS = 120_000;
+// A lobby / countdown before the first question ("waiting for the host", "get ready").
+const WAITING_RE = /(đang chờ|chờ chủ phòng|chờ giáo viên|chuẩn bị|sẵn sàng|bắt đầu sau|waiting for|get ready|you'?re in|starting in|starts in|lobby|loading)/i;
+
+async function pageSays(r: QuizRun, re: RegExp): Promise<boolean> {
+  try {
+    const snap = await r.ctx.bridge.snapshot(200);
+    return snap.nodes.some((n) => n.kind === "text" && re.test(n.name || ""));
+  } catch {
+    return false;
+  }
+}
+
+const looksFinished = (r: QuizRun) => pageSays(r, END_RE);
+
 const RESULT_RE = /(score|điểm|correct|đúng|kết quả|result|thank|cảm ơn|đã ghi nhận|submitted|recorded|hoàn thành|completed|\b\d+\s*\/\s*\d+\b)/i;
 
 async function click(r: QuizRun, ref: number): Promise<boolean> {
@@ -26,13 +44,19 @@ async function click(r: QuizRun, ref: number): Promise<boolean> {
 }
 
 /** Wait until the page fingerprint differs from `fp` (or timeout). */
-async function waitForChange(r: QuizRun, fp: string, timeoutMs: number): Promise<PageModel | null> {
+/**
+ * Wait until the page shows different questions. `orEnd`: also stop when the quiz shows its
+ * end screen (between-question screens and the result page both have no questions, so the
+ * fingerprint alone can't tell them apart).
+ */
+async function waitForChange(r: QuizRun, fp: string, timeoutMs: number, orEnd = false): Promise<PageModel | null> {
   const t0 = performance.now();
   for (;;) {
     checkAbort(r.ctx);
     await r.ctx.bridge.settle(r.ctx.settings().settleMs, 3000);
     const pm = await r.ctx.bridge.pageModel(r.profile);
     if (pm.fingerprint !== fp) return pm;
+    if (orEnd && (await looksFinished(r))) return pm;
     if (performance.now() - t0 > timeoutMs) return null;
     await sleep(150);
   }
@@ -56,9 +80,12 @@ export class ObserveState extends QuizState {
     const { ctx } = r;
     const pm = this.cached || (await ctx.bridge.pageModel(r.profile));
     r.pm = pm;
-    const n = (r.seen.get(pm.fingerprint) || 0) + 1;
-    r.seen.set(pm.fingerprint, n);
-    if (n > 4) return new StuckState("the same questions keep coming back");
+    if (pm.questions.length) {
+      r.idleSince = undefined;
+      const n = (r.seen.get(pm.fingerprint) || 0) + 1;
+      r.seen.set(pm.fingerprint, n);
+      if (n > 4) return new StuckState("the same questions keep coming back");
+    }
 
     if (!pm.questions.length) {
       if (pm.controls.start != null && r.startClicks < 2) {
@@ -70,15 +97,27 @@ export class ObserveState extends QuizState {
       }
       if (r.answered > 0) {
         if (pm.controls.submit != null && !r.submitted) return new SubmitState(pm.controls.submit, pm.controls.labels?.submit || "Submit");
-        // A feedback screen between questions ("Correct!")? Wait for the next one.
-        const next = await waitForChange(r, pm.fingerprint, 2500);
-        if (next?.questions.length) return new ObserveState(next);
-        if (next?.controls.submit != null && !r.submitted) return new SubmitState(next.controls.submit, next.controls.labels?.submit || "Submit");
-        if (next?.controls.next != null) {
-          await click(r, next.controls.next);
-          return new ObserveState((await waitForChange(r, next.fingerprint, 2500)) || undefined);
+        if (pm.controls.next != null) {
+          // Feedback screen with a Continue / Next button.
+          await click(r, pm.controls.next);
+          return new ObserveState((await waitForChange(r, pm.fingerprint, 2500)) || undefined);
         }
-        return new DoneState(await resultText(r));
+        if (await looksFinished(r)) return new DoneState(await resultText(r));
+        // Between questions (feedback, "waiting for other players", leaderboard, host-paced games):
+        // keep waiting for the next question; the user can press Stop at any time.
+        r.idleSince ??= Date.now();
+        if (Date.now() - r.idleSince > IDLE_MAX_MS) return new DoneState(await resultText(r));
+        ctx.emit({ type: "status", text: "Đang chờ câu tiếp theo…" });
+        const next = await waitForChange(r, pm.fingerprint, 10_000, true);
+        return new ObserveState(next || undefined);
+      }
+      if (await pageSays(r, WAITING_RE)) {
+        // Lobby before the first question: wait instead of learning the layout.
+        r.idleSince ??= Date.now();
+        if (Date.now() - r.idleSince <= IDLE_MAX_MS) {
+          ctx.emit({ type: "status", text: "Đang chờ câu hỏi đầu tiên…" });
+          return new ObserveState((await waitForChange(r, pm.fingerprint, 10_000)) || undefined);
+        }
       }
       if (!r.llmLearned) return new LearnState();
       return new StuckState("no questions found on the page");

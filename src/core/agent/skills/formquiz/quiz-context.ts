@@ -18,6 +18,8 @@ export interface QuizRun {
   llmLearned: boolean;
   startClicks: number;
   stuckRounds: number;
+  /** Since when no question has been on screen (between-questions screens). */
+  idleSince?: number;
   submitted: boolean;
   /** Fingerprints on which the Check button was already pressed. */
   checked: Set<string>;
