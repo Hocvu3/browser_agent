@@ -1,7 +1,7 @@
 // Native form controls: radio / checkbox groups, text fields, selects.
 // Covers Moodle, Canvas, Jotform, SurveyMonkey, MS Forms and plain HTML forms.
 
-import { deepQueryAll, isUsable } from "../dom";
+import { accessibleName, deepQueryAll, isUsable, labelElOf } from "../dom";
 import { answeredChoice, optionLabel, questionTextFor, type QuestionExtractor, type RawQuestion } from "./base";
 
 const TEXT_TYPES = /^(text|email|tel|url|number|date|time|datetime-local|month|week|)$/;
@@ -47,7 +47,10 @@ export class NativeExtractor implements QuestionExtractor {
       return isUsable(el);
     }) as (HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement)[];
     for (const el of fields) {
-      const { text, container } = questionTextFor([el]);
+      const climbed = questionTextFor([el]);
+      const own = fieldLabel(el);
+      const text = own || climbed.text;
+      const container = climbed.container;
       const kind =
         el instanceof HTMLTextAreaElement
           ? "textarea"
@@ -76,4 +79,12 @@ export class NativeExtractor implements QuestionExtractor {
     }
     return { questions, confidence: questions.length ? 0.9 : 0 };
   }
+}
+
+/** A field's own label (label element, aria-label/-labelledby, placeholder), if it has one. */
+function fieldLabel(el: Element): string {
+  const hasOwn = !!labelElOf(el) || el.hasAttribute("aria-label") || el.hasAttribute("aria-labelledby") || !!(el as HTMLInputElement).placeholder;
+  if (!hasOwn) return "";
+  const t = accessibleName(el);
+  return t.length >= 2 ? t : "";
 }

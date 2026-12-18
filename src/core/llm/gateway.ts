@@ -122,6 +122,9 @@ export class LLMGateway {
         // Fall back only on failures that another model might not have, and
         // only if nothing was streamed (callbacks already acted on it).
         if (started || req.signal?.aborted || err.kind === "aborted" || err.kind === "bad_request" || err.kind === "tools") throw e;
+        // A bad key fails the same way for every model of that provider.
+        const next = targets[targets.indexOf(target) + 1];
+        if (err.kind === "auth" && next?.provider === target.provider) throw e;
       }
     }
     throw lastErr;
