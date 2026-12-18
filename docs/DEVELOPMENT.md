@@ -21,8 +21,8 @@ src/
     memory/profiles.ts   Repository cho SiteProfile
     safety/intent.ts     Đọc câu của user: nộp / thanh toán / xoá / gửi → làm, không làm, hay hỏi
     safety/policy.ts     Phát hiện injection, trường bí mật
-  shared/                types, messages (typed RPC), settings, util, i18n (tr(vi, en): mọi chữ hiện cho người dùng viết cả hai thứ tiếng)
-  ui/                    App, Chat, SettingsView, ProfilesView
+  shared/                types, messages (typed RPC), settings, util, i18n (tr(vi, en): mọi chữ hiện cho người dùng viết cả hai thứ tiếng), attachments (file đính kèm → khối <file> + ảnh cho model)
+  ui/                    App, Chat, SettingsView, ProfilesView, attach.ts (đọc file đính kèm: ảnh thu nhỏ, PDF qua pdf.js, docx/xlsx/pptx qua fflate)
 ```
 
 ### Luồng một task

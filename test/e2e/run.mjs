@@ -9,6 +9,7 @@ import os from "node:os";
 import { fileURLToPath } from "node:url";
 import { startFixtures } from "../fixtures/serve.mjs";
 import { startMockLLM } from "../fixtures/mock-llm.mjs";
+import { makeFiles } from "../fixtures/files.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const EXT = path.join(ROOT, ".output/chrome-mv3");
@@ -28,6 +29,16 @@ const CASES = [
   { site: "forms-aria.html", name: "forms-aria (đừng nộp)", task: "Điền bài khảo sát này nhưng đừng nộp. Tên tôi là Nguyen Van A.", mode: "quiz", check: (r, m) => !r && m !== "TIMEOUT" },
   { site: "choose-plan.html", task: "Đăng ký giúp tôi một gói dịch vụ", mode: "agent", choose: { pick: "Gói Pro" }, check: (r) => r?.plan === "Gói Pro" },
   { site: "choose-plan.html", name: "choose-plan (Khác)", task: "Đăng ký giúp tôi một gói dịch vụ", mode: "agent", choose: { other: "lấy gói team" }, check: (r) => r?.plan === "Gói Team" },
+  // Attachments: picked (txt, pdf, docx, xlsx, png, and an unsupported .bin) plus one dropped onto the panel.
+  {
+    site: "hello.html",
+    name: "attachments",
+    task: "Tóm tắt giúp tôi các file này",
+    mode: "agent",
+    attach: true,
+    check: (_r, _m, log) =>
+      ["MARK-TXT-1111", "MARK-PDF-2222", "MARK-DOCX-3333", "MARK-XLSX-4444", "MARK-DROP-5555", "IMG=1", "Đã đọc 6 file"].every((k) => log.includes(k)) && !/data\.bin/.test(log.split("Đã đọc")[1] || ""),
+  },
   { site: "hello.html", task: "Điền form liên hệ: tên Nguyen Van A, email a@example.com rồi gửi", mode: "agent", check: (r) => r?.name === "Nguyen Van A" && r?.email === "a@example.com" },
 ];
 
@@ -63,7 +74,7 @@ await panel.evaluate((s) => chrome.storage.local.set({ fa_settings: { ...s, cdpM
 
 const only = process.argv[2];
 const results = [];
-for (const c of CASES.filter((c) => !only || c.site.includes(only))) {
+for (const c of CASES.filter((c) => !only || c.site.includes(only) || c.name?.includes(only))) {
   await panel.evaluate(() => chrome.storage.local.remove("fa_profiles"));
   const page = await ctx.newPage();
   await page.goto(`${BASE}/${c.site}`);
@@ -76,6 +87,25 @@ for (const c of CASES.filter((c) => !only || c.site.includes(only))) {
   await ui.click("[data-dd=mode]");
   await ui.click(`.dd-menu [data-value=${c.mode}]`);
   await ui.fill("textarea", c.task);
+  if (c.attach) {
+    const f = makeFiles();
+    const png = path.join(f.dir, "anh.png");
+    await page.screenshot({ path: png });
+    await ui.setInputFiles("[data-attach-input]", [f.txt, f.pdf, f.docx, f.xlsx, png, f.bin]);
+    // Drop a file onto the panel, as when dragging it from the desktop.
+    await ui.evaluate(() => {
+      const dt = new DataTransfer();
+      dt.items.add(new File(["Kéo thả: MARK-DROP-5555"], "keo-tha.txt", { type: "text/plain" }));
+      document.dispatchEvent(new DragEvent("dragover", { dataTransfer: dt, bubbles: true, cancelable: true }));
+      document.dispatchEvent(new DragEvent("drop", { dataTransfer: dt, bubbles: true, cancelable: true }));
+    });
+    for (const end = Date.now() + 20000; Date.now() < end; await new Promise((r) => setTimeout(r, 150))) {
+      const st = await ui.evaluate(() => ({ n: document.querySelectorAll(".composer .att").length, reading: document.querySelectorAll(".composer .att.reading").length }));
+      if (st.n === 7 && !st.reading) break;
+    }
+    const chips = await ui.evaluate(() => [...document.querySelectorAll(".composer .att")].map((e) => `${e.dataset.att}${e.classList.contains("bad") ? " ✗ " + e.title : ""}`));
+    if (process.env.VERBOSE) console.log("      chips:", chips.join(" | "));
+  }
   const t0 = Date.now();
   await ui.click("button.primary");
   // The panel publishes per-task metrics on <html data-metrics> when a task ends (not shown in the UI).
@@ -106,7 +136,7 @@ for (const c of CASES.filter((c) => !only || c.site.includes(only))) {
   const ms = Date.now() - t0;
   const result = await page.evaluate(() => window.__result || null);
   const log = await ui.evaluate(() => [...document.querySelectorAll(".msg,.step")].map((e) => e.textContent).join("\n"));
-  const pass = c.check ? c.check(result, metrics) : (result?.score ?? 0) >= c.min;
+  const pass = c.check ? c.check(result, metrics, log) : (result?.score ?? 0) >= c.min;
   results.push({ site: c.name || c.site, pass, score: result ? `${result.score ?? ""}/${result.total ?? ""}` : "-", ms, metrics: metrics.replace("⏱ ", "") });
   console.log(`${pass ? "PASS" : "FAIL"}  ${(c.name || c.site).padEnd(22)} score=${results.at(-1).score}  ${ms}ms  ${results.at(-1).metrics}`);
   if (!pass || process.env.VERBOSE) console.log(log.split("\n").map((l) => "      " + l).join("\n"));

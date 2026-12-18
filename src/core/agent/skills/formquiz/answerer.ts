@@ -8,6 +8,7 @@ import { checkAbort } from "../../context";
 import { QUIZ_SYSTEM, quizUserPrompt } from "../../prompts";
 import type { QuizRun } from "./quiz-context";
 import { tr } from "../../../../shared/i18n";
+import { attachmentContext } from "../../../../shared/attachments";
 
 export interface Answer {
   q: string;
@@ -41,11 +42,12 @@ export async function answerQuestions(run: QuizRun, qs: Question[], onAnswer: (q
     got.push(a);
     chain = chain.then(() => onAnswer(q, a));
   };
+  const files = attachmentContext(ctx.chatFiles);
   await ctx.llm.complete(
     {
       messages: [
         { role: "system", content: QUIZ_SYSTEM },
-        { role: "user", content: quizUserPrompt(run.instruction, pm, qs) },
+        { role: "user", content: quizUserPrompt(run.instruction, pm, qs) + (files.text ? `\n\nReference material from the user (use it to answer):\n${files.text}` : ""), images: files.images.length ? files.images : undefined },
       ],
       maxTokens: Math.min(4096, 120 + qs.length * 90 + qs.filter((q) => q.kind === "textarea").length * 400),
       temperature: 0,

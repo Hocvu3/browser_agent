@@ -7,6 +7,7 @@ import os from "node:os";
 import { fileURLToPath } from "node:url";
 import { startFixtures } from "../fixtures/serve.mjs";
 import { startMockLLM } from "../fixtures/mock-llm.mjs";
+import { makeFiles } from "../fixtures/files.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const EXT = path.join(ROOT, ".output/chrome-mv3");
@@ -116,6 +117,37 @@ for (const theme of ["dark", "light"]) {
   await ui.waitForTimeout(800);
   await ui.screenshot({ path: path.join(OUT, `${theme}-8-choice-answered.png`) });
 }
+// Attachments: chips in the composer, the drop overlay, and the sent message, in both themes.
+await site.goto("http://localhost:5173/dark.html");
+const F = makeFiles();
+const PNG = path.join(F.dir, "anh-chup.png");
+await site.screenshot({ path: PNG });
+await site.goto("http://localhost:5173/hello.html");
+for (const theme of ["dark", "light"]) {
+  await ui.evaluate(async (t) => { const s = (await chrome.storage.local.get("fa_settings")).fa_settings; await chrome.storage.local.set({ fa_settings: { ...s, theme: t } }); }, theme);
+  await ui.goto(`chrome-extension://${id}/sidepanel.html?tabId=${tabId}`);
+  await ui.waitForSelector("textarea");
+  await ui.click("[data-dd=mode]");
+  await ui.click(".dd-menu [data-value=agent]");
+  await ui.setInputFiles("[data-attach-input]", [PNG, F.pdf, F.docx, F.xlsx, F.bin]);
+  await ui.fill("textarea", "Tóm tắt giúp tôi các file này");
+  for (const end = Date.now() + 15000; Date.now() < end && (await ui.$(".composer .att.reading")); ) await ui.waitForTimeout(150);
+  await ui.screenshot({ path: path.join(OUT, `${theme}-10-attach-composer.png`) });
+  await ui.evaluate(() => {
+    const dt = new DataTransfer();
+    dt.items.add(new File(["x"], "x.txt"));
+    document.dispatchEvent(new DragEvent("dragover", { dataTransfer: dt, bubbles: true, cancelable: true }));
+  });
+  await ui.waitForTimeout(150);
+  await ui.screenshot({ path: path.join(OUT, `${theme}-11-attach-drop.png`) });
+  await ui.evaluate(() => document.dispatchEvent(new DragEvent("dragleave", { bubbles: true })));
+  await ui.click(".composer .att.bad .x");
+  await ui.evaluate(() => document.querySelector("button.primary.round").click());
+  await ui.waitForSelector(".msg.assistant", { timeout: 15000 });
+  await ui.waitForTimeout(300);
+  await ui.screenshot({ path: path.join(OUT, `${theme}-12-attach-sent.png`) });
+}
+
 // English UI: same views with language "en".
 await ui.evaluate(async () => { const s = (await chrome.storage.local.get("fa_settings")).fa_settings; await chrome.storage.local.set({ fa_settings: { ...s, theme: "dark", language: "en" } }); });
 await site.goto("http://localhost:5173/forms-aria.html");

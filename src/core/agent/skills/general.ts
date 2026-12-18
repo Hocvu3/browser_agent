@@ -14,6 +14,7 @@ import { diff, nodeLine, serialize } from "../observe";
 import { GENERAL_SYSTEM } from "../prompts";
 import type { MergedSnapshot } from "../tab-bridge";
 import { tr } from "../../../shared/i18n";
+import { attachmentContext } from "../../../shared/attachments";
 
 const ACTION_SCHEMA = {
   type: "object",
@@ -133,12 +134,16 @@ export class GeneralAgentSkill implements Skill {
     let pageText = serialize(snap);
     const warn = looksLikeInjection(pageText) ? `\n${INJECTION_NOTE}` : "";
     let system = GENERAL_SYSTEM + (this.opts.extraSystem ? `\n\n${this.opts.extraSystem}` : "");
+    // Attached files go with the instruction (and stay in the chat history for later turns).
+    const files = attachmentContext(ctx.attachments);
+    const said = files.text ? `${instruction}\n\n${files.text}` : instruction;
+    const images = files.images.length ? files.images : undefined;
     const messages: Msg[] = [
       { role: "system", content: system },
       ...(this.opts.history || []),
-      { role: "user", content: `${instruction}\n\n<page>\n${pageText}\n</page>${warn}` },
+      { role: "user", content: `${said}\n\n<page>\n${pageText}\n</page>${warn}`, images },
     ];
-    this.transcript.push({ role: "user", content: instruction });
+    this.transcript.push({ role: "user", content: said, images });
     let jsonProtocol = false;
 
     // No step limit: the run ends when the model finishes, asks the user, or the user presses Stop.

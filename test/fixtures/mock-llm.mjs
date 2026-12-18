@@ -30,8 +30,18 @@ function answerQuiz(user) {
   return out.map((o) => JSON.stringify(o)).join("\n");
 }
 
+const textOf = (m) => (typeof m.content === "string" ? m.content : (m.content || []).map((p) => p.text || "").join("\n"));
+
 function generalStep(messages) {
   const last = messages[messages.length - 1];
+  // Attachments: report which files reached the model (markers in their text, image parts).
+  const all = messages.map(textOf).join("\n");
+  if (/<attachments>/.test(all) && last.role === "user") {
+    const marks = [...new Set(all.match(/MARK-[A-Z]+-\d+/g) || [])].sort();
+    const images = messages.flatMap((m) => (Array.isArray(m.content) ? m.content.filter((p) => p.type === "image_url" && /^data:image\//.test(p.image_url?.url)) : [])).length;
+    const names = [...all.matchAll(/<file name="([^"]+)"/g)].map((x) => x[1]);
+    return { tool: { name: "finish", args: { summary: `Đã đọc ${names.length} file: ${names.join(", ")} | ${marks.join(" ")} | IMG=${images}` } } };
+  }
   const page = messages.map((m) => (typeof m.content === "string" ? m.content : "")).join("\n");
   const ref = (re) => Number((re.exec(page) || [])[1]);
   // choose-plan: several plans fit → ask the user with options, then click the answer.

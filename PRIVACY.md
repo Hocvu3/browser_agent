@@ -15,7 +15,8 @@ FastAgent is a browser extension that operates web pages for you using an AI mod
 Only when you run a task, the extension sends the following to **the AI provider you configured** (for example your own 9router server, OpenAI, Anthropic, OpenRouter, Groq, Google, DeepSeek, or a local model):
 
 - your request,
-- a compact text description of the page the task works on (visible text and controls), and, if you enabled it, a screenshot of the visible page.
+- a compact text description of the page the task works on (visible text and controls), and, if you enabled it, a screenshot of the visible page,
+- files you attach to a message yourself (images, and the text of PDF, Office and text files). These files are read inside the extension; they are sent only to that provider, with the message.
 
 Requests go directly from your browser to that provider and are governed by the provider's own privacy policy. The developer of FastAgent runs no servers, collects no analytics or telemetry, and receives none of your data.
 

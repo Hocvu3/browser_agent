@@ -16,6 +16,7 @@ Mục tiêu thiết kế là **ít lượt gọi LLM nhất có thể** mà vẫ
 | CDP (trusted input) tự bật khi trang bỏ qua sự kiện giả lập | Chạy được cả site chống bot |
 | **Bạn tự chọn model** ở ô dưới khung chat (như chọn Opus hay Sonnet); không tự động đổi model | Biết chắc model nào đang chạy |
 | Theme Auto lấy theo site đang mở, hoặc cố định Dark/Light | Panel hợp màu với trang |
+| Đính kèm ảnh, PDF, Word, Excel, PowerPoint, file chữ/code: bấm 📎, kéo thả hoặc dán | Đưa tài liệu cho agent như với Claude |
 | Giao diện Tiếng Việt / English (mặc định theo ngôn ngữ Chrome) | Dùng được cho người không đọc tiếng Việt |
 
 ## Bắt đầu nhanh

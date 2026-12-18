@@ -1,9 +1,11 @@
 // Chat sessions kept in chrome.storage.local, for the history list (clock icon).
 
 import type { Msg } from "../core/llm/types";
+import type { AttachmentChip } from "../shared/attachments";
 
 export type StoredItem =
-  | { kind: "user" | "assistant" | "question" | "error" | "metrics"; text: string }
+  | { kind: "user"; text: string; files?: AttachmentChip[] }
+  | { kind: "assistant" | "question" | "error" | "metrics"; text: string }
   | { kind: "step"; text: string; ok?: boolean; icon?: string }
   | { kind: "confirm"; text: string; answered?: boolean }
   | { kind: "choice"; question: string; options: string[]; multi?: boolean; answer?: string[] | null; answered?: boolean };
@@ -37,8 +39,8 @@ export const sessions = {
     return (await all()).find((s) => s.id === id);
   },
   async save(s: Session): Promise<void> {
-    // Screenshots are large and not needed to continue a chat.
-    const history = s.history.map((m) => (m.images ? { ...m, images: undefined, content: `${m.content}\n[screenshot removed]` } : m));
+    // Images (screenshots, attached pictures) are large: the saved history keeps only a note.
+    const history = s.history.map((m) => (m.images ? { ...m, images: undefined, content: `${m.content}\n[image removed]` } : m));
     const list = (await all()).filter((x) => x.id !== s.id);
     list.push({ ...s, history });
     list.sort((a, b) => b.updatedAt - a.updatedAt);

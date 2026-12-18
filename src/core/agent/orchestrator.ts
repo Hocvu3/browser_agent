@@ -13,6 +13,7 @@ import { FormQuizSkill } from "./skills/formquiz";
 import { GeneralAgentSkill } from "./skills/general";
 import { TabBridge } from "./tab-bridge";
 import { tr } from "../../shared/i18n";
+import { attachmentContext, MAX_FILES, type Attachment } from "../../shared/attachments";
 
 export type Mode = "auto" | "agent" | "quiz";
 
@@ -39,6 +40,8 @@ export class AgentOrchestrator {
   readonly profiles = new ProfileRepository();
   private history: Msg[] = [];
   private userMessages: string[] = [];
+  /** Files attached in this chat, newest last (kept in memory only). */
+  private files: Attachment[] = [];
   private ctrl: AbortController | null = null;
   private bridge: TabBridge | null = null;
 
@@ -67,6 +70,7 @@ export class AgentOrchestrator {
   newChat(): void {
     this.history = [];
     this.userMessages = [];
+    this.files = [];
   }
 
   /** Model-facing history, saved with the session. */
@@ -80,7 +84,7 @@ export class AgentOrchestrator {
     this.userMessages = history.filter((m) => m.role === "user").map((m) => m.content);
   }
 
-  async run(text: string, mode: Mode, tabId: number): Promise<void> {
+  async run(text: string, mode: Mode, tabId: number, attachments: Attachment[] = []): Promise<void> {
     if (this.ctrl) throw new Error("A task is already running.");
     const ctrl = (this.ctrl = new AbortController());
     if (!this.bridge) this.bridge = new TabBridge(tabId);
@@ -88,6 +92,7 @@ export class AgentOrchestrator {
     const bridge = this.bridge;
     const exec = new ActionExecutor(bridge, () => this.settings);
     this.userMessages.push(text);
+    this.files = [...this.files, ...attachments].slice(-MAX_FILES);
     const ctx: AgentContext = {
       bridge,
       exec,
@@ -100,6 +105,8 @@ export class AgentOrchestrator {
       choose: (r) => untilStop(this.choose(r), ctrl.signal),
       signal: ctrl.signal,
       userMessages: this.userMessages,
+      attachments,
+      chatFiles: this.files,
     };
     const statsFrom = this.llm.stats.length;
     const t0 = performance.now();
@@ -114,7 +121,10 @@ export class AgentOrchestrator {
       if (!(skill instanceof GeneralAgentSkill) || res.askedUser) this.emit({ type: "done", summary });
       else this.emit({ type: "done", summary: "" });
       if (skill instanceof GeneralAgentSkill) this.history.push(...skill.transcript);
-      else this.history.push({ role: "user", content: text }, { role: "assistant", content: summary });
+      else {
+        const files = attachmentContext(attachments);
+        this.history.push({ role: "user", content: files.text ? `${text}\n\n${files.text}` : text, images: files.images.length ? files.images : undefined }, { role: "assistant", content: summary });
+      }
       this.history = this.history.slice(-20);
     } catch (e) {
       if (e instanceof StopError || ctrl.signal.aborted) this.emit({ type: "done", summary: tr("Đã dừng.", "Stopped.") });

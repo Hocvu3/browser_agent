@@ -5,6 +5,7 @@ import type { ActionExecutor } from "../action/executor";
 import type { ProfileRepository } from "../memory/profiles";
 import type { Settings } from "../../shared/settings";
 import type { TabBridge } from "./tab-bridge";
+import type { Attachment } from "../../shared/attachments";
 
 export type AgentEvent =
   | { type: "status"; text: string }
@@ -38,6 +39,10 @@ export interface AgentContext {
   signal: AbortSignal;
   /** Everything the user typed in this chat (secret-field check). */
   userMessages: string[];
+  /** Files attached to this message. */
+  attachments: Attachment[];
+  /** Files attached anywhere in this chat (the quiz answerer sees them as reference material). */
+  chatFiles: Attachment[];
 }
 
 export class StopError extends Error {

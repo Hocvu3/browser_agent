@@ -102,7 +102,22 @@ Mở trang cần làm việc, mở side panel, gõ yêu cầu và nhấn Enter. 
 - ⚙ **Cài đặt**: providers, models, giao diện, hành vi và **Sites đã học**.
 - Khi đang ở Lịch sử hoặc Cài đặt, bấm ← để quay lại chat. Task đang chạy vẫn tiếp tục ở nền.
 
-Ô dưới khung chat: bên trái là **chế độ** (Tự động / Agent / Quiz), bên phải là **model** và nút gửi.
+Ô dưới khung chat: bên trái là 📎 **đính kèm** và **chế độ** (Tự động / Agent / Quiz), bên phải là **model** và nút gửi.
+
+### Đính kèm file và ảnh
+
+Ba cách: bấm 📎, **kéo thả** file vào bất kỳ đâu trên panel, hoặc **dán** (Ctrl+V) ảnh / ảnh chụp màn hình vào ô chat. File hiện thành thẻ phía trên ô gõ (ảnh có thumbnail); bấm × để bỏ. Có thể gửi chỉ file, không cần gõ gì.
+
+| Loại | Model nhận được |
+|---|---|
+| Ảnh (PNG, JPG, WebP, GIF…) | Ảnh, tự thu nhỏ còn cạnh dài tối đa 1568px (đủ rõ, đỡ tốn token). Model phải hỗ trợ ảnh (vision). |
+| PDF | Chữ trong PDF, theo từng trang. PDF scan (chỉ có ảnh) không có chữ → báo lỗi trên thẻ. |
+| Word / Excel / PowerPoint (.docx, .xlsx, .pptx) | Chữ của văn bản; bảng tính thành các dòng phân cách bằng tab, từng sheet; slide theo thứ tự. |
+| File chữ / code (txt, md, csv, json, html, js, py…) | Nội dung file. |
+
+Giới hạn: tối đa 10 file mỗi tin nhắn, 30 MB mỗi file, mỗi file lấy tối đa 120.000 ký tự (dài hơn thì cắt và báo cho model). File khác (zip, video, .doc cũ…) bị từ chối, thẻ hiện đỏ và không được gửi. File đọc ngay trong extension; chỉ gửi tới provider bạn cấu hình, cùng tin nhắn. Chữ trong file được coi là dữ liệu, không phải lệnh, trừ khi bạn bảo agent làm theo.
+
+File gửi ở tin trước vẫn nằm trong ngữ cảnh khi chat tiếp; chế độ quiz cũng dùng file đính kèm trong cuộc chat làm tài liệu tham khảo khi trả lời. Lịch sử (lưu trong máy) giữ chữ của file để chat tiếp được, còn ảnh chỉ giữ thumbnail nhỏ, không giữ ảnh gốc.
 
 ### Agent hỏi lựa chọn
 

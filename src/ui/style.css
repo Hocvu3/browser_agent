@@ -192,3 +192,32 @@ input:focus, select:focus { outline: none; border-color: var(--accent); }
 textarea.code { font: 11.5px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; resize: vertical; word-break: break-all; }
 button.on-outline { border-color: var(--accent); color: var(--accent); }
 .dd-btn.add-model { color: var(--accent); }
+
+/* Attachments: chips in the composer and in sent messages, drop overlay */
+.atts { display: flex; flex-wrap: wrap; gap: 6px; padding: 2px 2px 0; }
+.att { position: relative; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
+.att.img { width: 56px; height: 56px; overflow: hidden; }
+.att.img img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.att.file { display: flex; align-items: center; gap: 8px; padding: 6px 26px 6px 8px; max-width: 220px; min-width: 0; }
+.att.file .fi { flex: none; width: 30px; height: 30px; border-radius: 7px; display: grid; place-items: center; background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
+.att.file .ft { display: flex; flex-direction: column; min-width: 0; }
+.att.file .fn { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.att.file .fm { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.att.file.bad { border-color: var(--err); }
+.att.file.bad .fi { background: color-mix(in srgb, var(--err) 16%, transparent); color: var(--err); }
+.att.file.bad .fm { color: var(--err); }
+.att .x { position: absolute; top: 3px; right: 3px; width: 18px; height: 18px; padding: 0; border-radius: 50%; display: grid; place-items: center; border: none; background: rgba(0, 0, 0, .55); color: #fff; opacity: .85; cursor: pointer; }
+.att .x:hover { opacity: 1; }
+.att.file .x { background: transparent; color: var(--muted); }
+.att.file .x:hover { background: var(--hover); color: var(--text); }
+.msg.user.with-files { display: flex; flex-direction: column; gap: 6px; }
+.msg.user .atts { padding: 0; justify-content: flex-end; }
+.msg.user .att { background: var(--panel); }
+.composer .attach { color: var(--muted); }
+.composer .attach:hover { color: var(--text); }
+.spin { width: 14px; height: 14px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.drop { position: fixed; inset: 0; z-index: 50; padding: 10px; background: color-mix(in srgb, var(--bg) 80%, transparent); backdrop-filter: blur(2px); pointer-events: none; }
+.drop-in { height: 100%; border: 2px dashed var(--accent); border-radius: 16px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; color: var(--accent); text-align: center; padding: 20px; }
+.drop-in b { color: var(--text); font-size: 15px; }
+.drop-in span { color: var(--muted); font-size: 12px; }
