@@ -5,9 +5,9 @@ import type { ContentMethod, ContentRpc, RpcEnvelope } from "../shared/messages"
 import { buildSnapshot, findNodes, readText } from "../core/perception/snapshot";
 import { extractPageModel } from "../core/perception/extractors";
 import { eventBuffer } from "../core/perception/events";
-import { execCommand, pointOf, verify } from "../core/action/dom-driver";
+import { elementAt, execCommand, pointOf, verify } from "../core/action/dom-driver";
 import { hideOverlay, highlight, showOverlay } from "../core/perception/overlay";
-import { cssPath, refs } from "../core/perception/dom";
+import { accessibleName, cssPath, refs } from "../core/perception/dom";
 import { learnProfile } from "../core/perception/learn";
 import { pageTheme } from "../core/perception/theme";
 
@@ -30,7 +30,10 @@ export default defineContentScript({
       ping: () => ({ ok: true, url: location.href, top: window === window.top }),
       snapshot: (req) => buildSnapshot(frameId, req.maxNodes),
       pageModel: (req) => extractPageModel(frameId, req.profile),
-      exec: (req) => execCommand(req.cmd),
+      exec: (req) => {
+        eventBuffer.markAction();
+        return execCommand(req.cmd);
+      },
       verify: (req) => verify(req.ref, req.expect, req.value),
       point: (req) => pointOf(req.ref, req.focus),
       settle: async (req) => ({ ok: true, ...(await eventBuffer.settle(req.quietMs, req.timeoutMs)) }),
@@ -53,6 +56,12 @@ export default defineContentScript({
       readText: (req) => readText(req.maxChars),
       find: (req) => ({ nodes: findNodes(req.query, req.limit) }),
       theme: () => ({ theme: pageTheme() }),
+      viewport: () => ({ w: innerWidth, h: innerHeight }),
+      nameAt: (req) => {
+        const el = elementAt(req.x, req.y);
+        const btn = el?.closest("button,a,[role=button],[role=link],input,label") || el;
+        return { name: btn ? accessibleName(btn).slice(0, 120) : "" };
+      },
     };
 
     chrome.runtime.onMessage.addListener((msg: RpcEnvelope & { frameId?: number }, _sender, sendResponse) => {

@@ -195,12 +195,14 @@ export class TabBridge {
     return { frameId: l.frameId, res };
   }
 
-  async settle(quietMs = 200, timeoutMs = 4000, frameId = 0): Promise<void> {
+  /** Wait until the frame's DOM is quiet. Returns how many mutations happened (-1: the page navigated). */
+  async settle(quietMs = 200, timeoutMs = 4000, frameId = 0): Promise<number> {
     try {
-      await this.rpc("settle", { quietMs, timeoutMs }, frameId, timeoutMs + 2000);
+      return (await this.rpc("settle", { quietMs, timeoutMs }, frameId, timeoutMs + 2000)).mutations;
     } catch {
       // Navigation in progress: wait for the new document.
       await this.ensureInjected(0).catch(() => {});
+      return -1;
     }
   }
 

@@ -106,18 +106,27 @@ export interface SiteProfile {
 // Commands (Command pattern): serializable actions the agent asks for.
 // ---------------------------------------------------------------------------
 
+/** Keys held during a click (multi-select, open in a new tab…). */
+export type Modifier = "ctrl" | "shift" | "alt" | "meta";
+
+/**
+ * A user action. Mouse actions target an element by `ref`, or a point (`x`, `y`, viewport CSS
+ * pixels, e.g. read off a screenshot) for canvas / visual targets.
+ */
 export type Command =
-  | { do: "click"; ref: number }
-  | { do: "dblclick"; ref: number }
-  | { do: "hover"; ref: number }
+  | { do: "click" | "dblclick" | "right_click" | "hover"; ref?: number; x?: number; y?: number; modifiers?: Modifier[] }
   | { do: "type"; ref: number; text: string; submit?: boolean; append?: boolean }
   | { do: "select"; ref: number; value: string }
   | { do: "check"; ref: number; on?: boolean }
   | { do: "press"; keys: string; ref?: number }
-  | { do: "scroll"; direction?: "up" | "down" | "top" | "bottom"; ref?: number }
+  | { do: "scroll"; direction?: "up" | "down" | "left" | "right" | "top" | "bottom"; amount?: number; ref?: number; x?: number; y?: number }
+  | { do: "drag"; ref?: number; x?: number; y?: number; to_ref?: number; to_x?: number; to_y?: number }
+  | { do: "upload"; ref: number; files: { name: string; type: string; data: string }[] }
   | { do: "wait"; ms?: number }
   | { do: "navigate"; url: string }
-  | { do: "back" };
+  | { do: "back" }
+  | { do: "forward" }
+  | { do: "reload" };
 
 export interface CommandResult {
   ok: boolean;

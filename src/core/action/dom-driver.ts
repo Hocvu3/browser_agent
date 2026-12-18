@@ -2,9 +2,41 @@
 // events in the content script. When a page ignores synthetic events, the
 // result says `needsTrusted` and the side panel retries with the CdpDriver.
 
-import type { Command, CommandResult, Point } from "../../shared/types";
+import type { Command, CommandResult, Modifier, Point } from "../../shared/types";
 import { clean } from "../../shared/util";
-import { accessibleName, deepQueryAll, isChecked, isSecretField, isVisible, labelElOf, refs } from "../perception/dom";
+import { accessibleName, deepQueryAll, isChecked, isSecretField, isVisible, labelElOf, OVERLAY_ID, refs } from "../perception/dom";
+
+/** The element at a viewport point, looking inside open shadow roots (not the agent's own badge). */
+export function elementAt(x: number, y: number): Element | null {
+  let el = document.elementFromPoint(x, y);
+  while (el?.shadowRoot) {
+    const inner = el.shadowRoot.elementFromPoint(x, y);
+    if (!inner || inner === el) break;
+    el = inner;
+  }
+  if (el && (el.id === OVERLAY_ID || el.closest?.(`#${OVERLAY_ID}`))) return null;
+  return el;
+}
+
+const scrollIn = (el: Element) => {
+  try {
+    (el as HTMLElement).scrollIntoView?.({ block: "center", inline: "nearest", behavior: "instant" as ScrollBehavior });
+  } catch {
+    /* ignore */
+  }
+};
+
+/** The element a mouse command targets (by ref, or by point), scrolled into view. */
+function targetOf(cmd: { ref?: number; x?: number; y?: number }): Element | { error: string } {
+  if (cmd.ref != null) {
+    const el = refs.get(cmd.ref);
+    if (!el) return { error: `Element [${cmd.ref}] is gone. Use the latest page state.` };
+    scrollIn(el);
+    return el;
+  }
+  if (cmd.x != null && cmd.y != null) return elementAt(cmd.x, cmd.y) || { error: `Nothing clickable at (${cmd.x}, ${cmd.y}).` };
+  return { error: "Give a ref, or x and y." };
+}
 
 export function execCommand(cmd: Command): CommandResult | Promise<CommandResult> {
   switch (cmd.do) {
@@ -18,26 +50,40 @@ export function execCommand(cmd: Command): CommandResult | Promise<CommandResult
     case "back":
       history.back();
       return { ok: true };
+    case "forward":
+      history.forward();
+      return { ok: true };
+    case "reload":
+      location.reload();
+      return { ok: true };
     case "press":
       return press(cmd.keys, cmd.ref != null ? refs.get(cmd.ref) : (document.activeElement as Element | null));
+    case "drag":
+      return drag(cmd);
+    case "click":
+    case "dblclick":
+    case "right_click":
+    case "hover": {
+      const t = targetOf(cmd);
+      if ("error" in t) return { ok: false, error: t.error };
+      const at = cmd.ref == null ? { x: cmd.x!, y: cmd.y! } : undefined;
+      if (cmd.do === "click") return click(t, cmd.modifiers, at);
+      if (cmd.do === "dblclick") {
+        click(t, cmd.modifiers, at);
+        click(t, cmd.modifiers, at, 2);
+        fire(t, "dblclick", MouseEvent, { at, mods: cmd.modifiers, detail: 2 });
+        return { ok: true, detail: `double-clicked "${clean(accessibleName(t), 60)}"` };
+      }
+      if (cmd.do === "right_click") return rightClick(t, at);
+      return hover(t, at);
+    }
   }
   const el = refs.get(cmd.ref);
   if (!el) return { ok: false, error: `Element [${cmd.ref}] is gone. Use the latest page state.` };
-  try {
-    (el as HTMLElement).scrollIntoView?.({ block: "center", inline: "nearest", behavior: "instant" as ScrollBehavior });
-  } catch {
-    /* ignore */
-  }
+  scrollIn(el);
   switch (cmd.do) {
-    case "click":
-      return click(el);
-    case "dblclick":
-      click(el);
-      el.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true, view: window }));
-      return { ok: true };
-    case "hover":
-      for (const t of ["pointerover", "pointerenter", "mouseover", "mouseenter", "pointermove", "mousemove"]) el.dispatchEvent(new MouseEvent(t, { bubbles: true, view: window }));
-      return { ok: true };
+    case "upload":
+      return upload(el, cmd.files);
     case "type":
       return type(el, cmd.text, !!cmd.submit, !!cmd.append);
     case "select":
@@ -48,21 +94,159 @@ export function execCommand(cmd: Command): CommandResult | Promise<CommandResult
   return { ok: false, error: "Unknown command" };
 }
 
-function fire(el: Element, type: string, Ctor: typeof MouseEvent | typeof PointerEvent = MouseEvent): void {
+interface FireOpts {
+  /** Point in the viewport (default: the element's centre). */
+  at?: { x: number; y: number };
+  mods?: Modifier[];
+  /** 0 left, 1 middle, 2 right. */
+  button?: number;
+  detail?: number;
+}
+
+function centre(el: Element): { x: number; y: number } {
   const r = el.getBoundingClientRect();
-  el.dispatchEvent(
+  return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+}
+
+function fire(el: Element, type: string, Ctor: typeof MouseEvent | typeof PointerEvent = MouseEvent, o: FireOpts = {}): boolean {
+  const p = o.at || centre(el);
+  const button = o.button ?? 0;
+  const pressed = type.endsWith("down") || type === "contextmenu" || type === "pointermove" || type === "mousemove" ? (button === 2 ? 2 : button === 1 ? 4 : 1) : 0;
+  const mods = o.mods || [];
+  return el.dispatchEvent(
     new Ctor(type, {
-      bubbles: true,
+      bubbles: !/enter$|leave$/.test(type),
       cancelable: true,
       composed: true,
       view: window,
-      clientX: r.left + r.width / 2,
-      clientY: r.top + r.height / 2,
-      button: 0,
-      buttons: type.endsWith("down") ? 1 : 0,
+      clientX: p.x,
+      clientY: p.y,
+      screenX: p.x,
+      screenY: p.y,
+      button,
+      buttons: /move$/.test(type) ? 0 : pressed,
+      detail: o.detail ?? (/click|down|up/.test(type) ? 1 : 0),
+      ctrlKey: mods.includes("ctrl"),
+      shiftKey: mods.includes("shift"),
+      altKey: mods.includes("alt"),
+      metaKey: mods.includes("meta"),
       ...(Ctor === PointerEvent ? { pointerId: 1, pointerType: "mouse", isPrimary: true } : {}),
     } as PointerEventInit),
   );
+}
+
+function hover(el: Element, at?: { x: number; y: number }): CommandResult {
+  for (const t of ["pointerover", "pointerenter"]) fire(el, t, PointerEvent, { at });
+  for (const t of ["mouseover", "mouseenter"]) fire(el, t, MouseEvent, { at });
+  fire(el, "pointermove", PointerEvent, { at });
+  fire(el, "mousemove", MouseEvent, { at });
+  return { ok: true, detail: `hovered "${clean(accessibleName(el), 60)}"` };
+}
+
+/** Right click: the page's own context menu (contextmenu event); the browser's menu is not opened. */
+function rightClick(el: Element, at?: { x: number; y: number }): CommandResult {
+  hover(el, at);
+  fire(el, "pointerdown", PointerEvent, { at, button: 2 });
+  fire(el, "mousedown", MouseEvent, { at, button: 2 });
+  fire(el, "pointerup", PointerEvent, { at, button: 2 });
+  fire(el, "mouseup", MouseEvent, { at, button: 2 });
+  fire(el, "contextmenu", MouseEvent, { at, button: 2 });
+  return { ok: true, detail: `right-clicked "${clean(accessibleName(el), 60)}"` };
+}
+
+/** The scrollable element that holds `el` (or the page). */
+function scrollerOf(el: Element | null, horizontal: boolean): Element | null {
+  for (let e = el; e && e !== document.documentElement; e = e.parentElement || ((e.getRootNode() as ShadowRoot).host ?? null)) {
+    const st = getComputedStyle(e);
+    const ov = horizontal ? st.overflowX : st.overflowY;
+    const room = horizontal ? e.scrollWidth > e.clientWidth + 1 : e.scrollHeight > e.clientHeight + 1;
+    if (room && /(auto|scroll|overlay)/.test(ov)) return e;
+  }
+  return null;
+}
+
+/**
+ * Drag from one element / point to another. HTML5 drag-and-drop (draggable) gets drag events with
+ * a shared DataTransfer; everything else (sliders, sortable lists, maps) gets a pointer press,
+ * moves and release.
+ */
+async function drag(cmd: Extract<Command, { do: "drag" }>): Promise<CommandResult> {
+  const from = targetOf(cmd);
+  if ("error" in from) return { ok: false, error: from.error };
+  const start = cmd.ref == null ? { x: cmd.x!, y: cmd.y! } : centre(from);
+  let to: Element | null = null;
+  let end: { x: number; y: number };
+  if (cmd.to_ref != null) {
+    to = refs.get(cmd.to_ref) || null;
+    if (!to) return { ok: false, error: `Element [${cmd.to_ref}] is gone.` };
+    end = centre(to);
+  } else if (cmd.to_x != null && cmd.to_y != null) {
+    end = { x: cmd.to_x, y: cmd.to_y };
+    to = elementAt(end.x, end.y);
+  } else return { ok: false, error: "drag needs to_ref, or to_x and to_y." };
+
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  const draggable = (from as HTMLElement).closest?.("[draggable=true]");
+  if (draggable && to) {
+    const dt = new DataTransfer();
+    const ev = (type: string, el: Element, p: { x: number; y: number }) =>
+      el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, composed: true, clientX: p.x, clientY: p.y, dataTransfer: dt }));
+    fire(draggable, "mousedown", MouseEvent, { at: start });
+    ev("dragstart", draggable, start);
+    await sleep(30);
+    ev("dragenter", to, end);
+    ev("dragover", to, end);
+    await sleep(30);
+    ev("drop", to, end);
+    ev("dragend", draggable, end);
+    return { ok: true, detail: `dragged "${clean(accessibleName(draggable), 40)}" to "${clean(accessibleName(to), 40)}"` };
+  }
+  // Pointer drag: press, move in steps (libraries need intermediate moves), release over the target.
+  fire(from, "pointerover", PointerEvent, { at: start });
+  fire(from, "pointerdown", PointerEvent, { at: start });
+  fire(from, "mousedown", MouseEvent, { at: start });
+  const steps = 8;
+  for (let i = 1; i <= steps; i++) {
+    const p = { x: start.x + ((end.x - start.x) * i) / steps, y: start.y + ((end.y - start.y) * i) / steps };
+    const over = elementAt(p.x, p.y) || from;
+    for (const target of new Set([over, document as unknown as Element])) {
+      target.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, composed: true, clientX: p.x, clientY: p.y, buttons: 1, pointerId: 1, pointerType: "mouse", isPrimary: true }));
+      target.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, composed: true, clientX: p.x, clientY: p.y, buttons: 1 }));
+    }
+    await sleep(16);
+  }
+  const drop = to || elementAt(end.x, end.y) || from;
+  fire(drop, "pointerup", PointerEvent, { at: end });
+  fire(drop, "mouseup", MouseEvent, { at: end });
+  return { ok: true, detail: `dragged to (${Math.round(end.x)}, ${Math.round(end.y)})` };
+}
+
+/** Put files the user attached into a file input (or the one a button / label / drop zone stands for). */
+function upload(el: Element, files: { name: string; type: string; data: string }[]): CommandResult {
+  const input =
+    (el instanceof HTMLInputElement && el.type === "file" ? el : null) ||
+    (el.querySelector?.("input[type=file]") as HTMLInputElement | null) ||
+    (labelElOf(el) as HTMLInputElement | null) ||
+    (el.closest("label")?.querySelector("input[type=file]") as HTMLInputElement | null) ||
+    (el.parentElement?.querySelector("input[type=file]") as HTMLInputElement | null) ||
+    ((deepQueryAll("input[type=file]") as HTMLInputElement[]).length === 1 ? (deepQueryAll("input[type=file]")[0] as HTMLInputElement) : null);
+  if (!(input instanceof HTMLInputElement) || input.type !== "file") return { ok: false, error: "No file input found for this element." };
+  const dt = new DataTransfer();
+  for (const f of files) {
+    const bin = atob(f.data.slice(f.data.indexOf(",") + 1));
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    dt.items.add(new File([bytes], f.name, { type: f.type }));
+    if (!input.multiple) break;
+  }
+  input.files = dt.files;
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  input.dispatchEvent(new Event("change", { bubbles: true }));
+  // Drop zones listen for a drop of the files rather than the input's change.
+  if (el !== input) {
+    for (const t of ["dragenter", "dragover", "drop"]) el.dispatchEvent(new DragEvent(t, { bubbles: true, cancelable: true, dataTransfer: dt }));
+  }
+  return { ok: true, detail: `uploaded ${[...dt.files].map((f) => f.name).join(", ")}` };
 }
 
 /** What an element looks like (attributes of it and its subtree), to tell if a click did anything. */
@@ -79,7 +263,7 @@ function signatureOf(el: Element): string {
 }
 const preClick = new Map<number, { sig: string; parentSig: string }>();
 
-export function click(target: Element): CommandResult {
+export function click(target: Element, mods?: Modifier[], at?: { x: number; y: number }, detail = 1): CommandResult {
   const ref = refs.peek(target);
   if (ref != null) preClick.set(ref, { sig: signatureOf(target), parentSig: target.parentElement ? signatureOf(target.parentElement) : "" });
   // A visually hidden native input: click its label (what a user would do).
@@ -88,18 +272,20 @@ export function click(target: Element): CommandResult {
     const lab = labelElOf(el);
     if (lab) el = lab;
   }
-  fire(el, "pointerover", PointerEvent);
-  fire(el, "pointerdown", PointerEvent);
-  fire(el, "mousedown");
+  const o: FireOpts = { at, mods, detail };
+  fire(el, "pointerover", PointerEvent, o);
+  fire(el, "pointerdown", PointerEvent, o);
+  fire(el, "mousedown", MouseEvent, o);
   try {
     (el as HTMLElement).focus?.({ preventScroll: true });
   } catch {
     /* ignore */
   }
-  fire(el, "pointerup", PointerEvent);
-  fire(el, "mouseup");
-  if (typeof (el as HTMLElement).click === "function") (el as HTMLElement).click();
-  else fire(el, "click");
+  fire(el, "pointerup", PointerEvent, o);
+  fire(el, "mouseup", MouseEvent, o);
+  // el.click() can't carry modifier keys or a point: dispatch the click event itself then.
+  if (!mods?.length && !at && typeof (el as HTMLElement).click === "function") (el as HTMLElement).click();
+  else fire(el, "click", MouseEvent, o);
   // Whether the click "took" is judged by the caller after the page settles
   // (verify), since many widgets update asynchronously.
   return { ok: true, detail: `clicked "${clean(accessibleName(target), 60)}"` };
@@ -222,17 +408,32 @@ function press(keys: string, target: Element | null): CommandResult {
   return { ok: true, detail: `pressed ${keys}` };
 }
 
+/**
+ * Scroll. With a ref and no direction: bring that element into view. With a ref (or a point) and a
+ * direction: scroll the box that holds it (a list, a chat, a table) instead of the page.
+ */
 function scroll(cmd: Extract<Command, { do: "scroll" }>): CommandResult {
-  const el = cmd.ref != null ? refs.get(cmd.ref) : null;
-  if (el) {
+  const el = cmd.ref != null ? refs.get(cmd.ref) : cmd.x != null && cmd.y != null ? elementAt(cmd.x, cmd.y) : null;
+  if (cmd.ref != null && !el) return { ok: false, error: `Element [${cmd.ref}] is gone.` };
+  const dir = cmd.direction;
+  if (el && !dir) {
     (el as HTMLElement).scrollIntoView({ block: "center" });
-    return { ok: true };
+    return { ok: true, detail: "scrolled into view" };
   }
-  const h = innerHeight * 0.85;
-  if (cmd.direction === "top") scrollTo({ top: 0 });
-  else if (cmd.direction === "bottom") scrollTo({ top: document.documentElement.scrollHeight });
-  else scrollBy({ top: cmd.direction === "up" ? -h : h });
-  return { ok: true, detail: `scrolled ${cmd.direction || "down"}` };
+  const horizontal = dir === "left" || dir === "right";
+  const box = el ? (el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1 ? el : scrollerOf(el, horizontal)) : null;
+  const target: Element = box || document.scrollingElement || document.documentElement;
+  const page = target === document.scrollingElement || target === document.documentElement;
+  const size = horizontal ? (page ? innerWidth : target.clientWidth) : page ? innerHeight : target.clientHeight;
+  const step = Math.max(40, cmd.amount ?? size * 0.85);
+  const before = { top: target.scrollTop, left: target.scrollLeft };
+  if (el) el.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: horizontal ? 0 : dir === "up" ? -step : step, deltaX: horizontal ? (dir === "left" ? -step : step) : 0 }));
+  if (dir === "top") target.scrollTo({ top: 0 });
+  else if (dir === "bottom") target.scrollTo({ top: target.scrollHeight });
+  else if (horizontal) target.scrollBy({ left: dir === "left" ? -step : step });
+  else target.scrollBy({ top: dir === "up" ? -step : step });
+  const moved = target.scrollTop !== before.top || target.scrollLeft !== before.left;
+  return { ok: true, detail: `scrolled ${dir || "down"}${page ? "" : " inside the box"}${moved ? "" : " (already at the end)"}` };
 }
 
 /** Did the element end up in the expected state? */

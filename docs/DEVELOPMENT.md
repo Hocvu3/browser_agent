@@ -102,6 +102,7 @@ Implement `Skill` (`run(ctx, instruction)`), rồi định tuyến trong `AgentO
 | `check-continue` | Quizlet/Duolingo | Check → Continue, **chỉ nhận click thật** (kiểm tra fallback CDP) |
 | `iframe-shadow` | H5P trong LMS | Iframe khác origin, shadow DOM |
 | `hello` | Form liên hệ | Agent tổng quát: gom lô type + type + click |
+| `interactions` | Thao tác chuột / phím | Chuột phải, hover (JS và CSS `:hover`), nháy đúp, Ctrl+click, cuộn trong khung, kéo thả HTML5 và thanh trượt pointer, click toạ độ trên canvas, upload file đính kèm, nút chỉ nhận click thật (bấm lại → CDP) |
 
 Mock LLM (`test/fixtures/mock-llm.mjs`) trả lời quiz theo ngân hàng câu hỏi và chạy kịch bản cố định cho agent tổng quát. Nhờ vậy e2e cho kết quả xác định và chạy được trong CI.
 

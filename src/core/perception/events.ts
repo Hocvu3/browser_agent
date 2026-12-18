@@ -3,7 +3,7 @@
 // mutation clock used to decide when the page has settled after an action.
 
 import { clean } from "../../shared/util";
-import { OVERLAY_ID } from "./dom";
+import { OVERLAY_ID, selfStyled } from "./dom";
 
 const NOTABLE = /(toast|snackbar|alert|notif|modal|dialog|popup|banner|message|feedback|correct|incorrect|wrong|result|score)/i;
 
@@ -11,6 +11,12 @@ export class EventBuffer {
   private events: string[] = [];
   private lastMutation = performance.now();
   private mutationCount = 0;
+  /** Mutation count when the last command started, so the next settle also counts what it changed at once. */
+  private actionMark: number | null = null;
+
+  markAction(): void {
+    this.actionMark = this.mutationCount;
+  }
   private observer: MutationObserver | null = null;
   private lastUrl = location.href;
   /** Nodes that mutate constantly (timers, progress bars, animations) are ignored for settling. */
@@ -31,12 +37,16 @@ export class EventBuffer {
     if (this.observer) return;
     this.observer = new MutationObserver((records) => {
       let counted = false;
+      let n = 0;
       for (const r of records) {
         const target = r.target as Element;
         if (target.nodeType === 1 && (target.id === OVERLAY_ID || target.closest?.(`#${OVERLAY_ID}`))) continue;
+        if (r.type === "attributes" && r.attributeName === "style" && selfStyled.has(target)) continue;
+        if (r.type === "childList" && [...r.addedNodes, ...r.removedNodes].every((x) => (x as Element).id === OVERLAY_ID)) continue;
         const textOnly = r.type === "childList" && Array.from(r.addedNodes).every((n) => n.nodeType === Node.TEXT_NODE);
         if ((r.type !== "childList" || textOnly) && this.isHot(r.target)) continue;
         counted = true;
+        n++;
         if (r.type === "childList") {
           for (const n of r.addedNodes) {
             if (n.nodeType !== 1) continue;
@@ -52,7 +62,7 @@ export class EventBuffer {
       }
       if (counted) {
         this.lastMutation = performance.now();
-        this.mutationCount += records.length;
+        this.mutationCount += n;
       }
       if (location.href !== this.lastUrl) {
         this.push(`url changed → ${location.href.slice(0, 120)}`);
@@ -92,7 +102,8 @@ export class EventBuffer {
   /** Resolve when no DOM mutation happened for `quietMs` (or at `timeoutMs`). */
   async settle(quietMs = 200, timeoutMs = 4000): Promise<{ mutations: number; ms: number }> {
     const t0 = performance.now();
-    const c0 = this.mutationCount;
+    const c0 = this.actionMark ?? this.mutationCount;
+    this.actionMark = null;
     // Give the page a tick to start reacting to the action.
     await new Promise((r) => setTimeout(r, Math.min(60, quietMs)));
     while (performance.now() - t0 < timeoutMs) {

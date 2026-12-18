@@ -20,7 +20,7 @@ const uid = () => `a_${Date.now().toString(36)}${Math.random().toString(36).slic
 
 export async function readAttachment(file: File): Promise<Attachment> {
   if (file.size > MAX_FILE_BYTES) throw new AttachError(tr(`${file.name}: file quá lớn (tối đa 30 MB).`, `${file.name}: file too large (30 MB max).`));
-  const base = { id: uid(), name: file.name || "file", mime: file.type || "application/octet-stream", size: file.size };
+  const base = { id: uid(), name: file.name || "file", mime: file.type || "application/octet-stream", size: file.size, file };
   const e = ext(file.name);
 
   if (file.type.startsWith("image/") && file.type !== "image/svg+xml") return { ...base, ...(await readImage(file)) };

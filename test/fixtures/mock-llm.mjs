@@ -36,7 +36,7 @@ function generalStep(messages) {
   const last = messages[messages.length - 1];
   // Attachments: report which files reached the model (markers in their text, image parts).
   const all = messages.map(textOf).join("\n");
-  if (/<attachments>/.test(all) && last.role === "user") {
+  if (/<attachments>/.test(all) && last.role === "user" && !/"Tệp báo cáo"/.test(all)) {
     const marks = [...new Set(all.match(/MARK-[A-Z]+-\d+/g) || [])].sort();
     const images = messages.flatMap((m) => (Array.isArray(m.content) ? m.content.filter((p) => p.type === "image_url" && /^data:image\//.test(p.image_url?.url)) : [])).length;
     const names = [...all.matchAll(/<file name="([^"]+)"/g)].map((x) => x[1]);
@@ -44,6 +44,53 @@ function generalStep(messages) {
   }
   const page = messages.map((m) => (typeof m.content === "string" ? m.content : "")).join("\n");
   const ref = (re) => Number((re.exec(page) || [])[1]);
+  // interactions: every kind of mouse / keyboard action, over three turns.
+  if (/"Tệp báo cáo"/.test(page)) {
+    const turn = messages.filter((m) => m.role === "tool").length;
+    if (turn === 0)
+      return {
+        tool: {
+          name: "act",
+          args: {
+            actions: [
+              { do: "right_click", ref: ref(/\[(\d+)\] \w+ "Tệp báo cáo"/) },
+              { do: "hover", ref: ref(/\[(\d+)\] \w+ "Menu tài khoản"/) },
+              { do: "dblclick", ref: ref(/\[(\d+)\] \w+ "Nháy đúp để sửa"/) },
+              { do: "click", ref: ref(/\[(\d+)\] button "Chỉ chuột thật"/) },
+              { do: "click", ref: ref(/\[(\d+)\] \w+ "Dòng 1"/) },
+              { do: "click", ref: ref(/\[(\d+)\] \w+ "Dòng 3"/), modifiers: ["ctrl"] },
+              { do: "scroll", ref: ref(/\[(\d+)\] button "Nút cuối khung"/), direction: "down", amount: 300 },
+              { do: "click", ref: ref(/\[(\d+)\] button "Nút cuối khung"/) },
+              { do: "drag", ref: ref(/\[(\d+)\] \w+ "Thẻ công việc A"/), to_ref: ref(/\[(\d+)\] \w+ "Cột Xong"/) },
+              { do: "drag", ref: ref(/\[(\d+)\] slider "Âm lượng"/), to_ref: ref(/\[(\d+)\] \w+ "Tối đa"/) },
+              { do: "click", x: 580, y: 70 },
+              { do: "upload", ref: ref(/\[(\d+)\] \w+ "Ảnh đại diện"/), files: ["anh-dai-dien"] },
+              // CSS-only hover menu: last, so the real mouse is still over it on the next turn.
+              { do: "hover", ref: ref(/\[(\d+)\] \w+ "Cài đặt"/) },
+            ],
+          },
+        },
+      };
+    if (turn === 1)
+      return {
+        tool: {
+          name: "act",
+          args: {
+            actions: [
+              // The CSS menu closes when the mouse leaves it: its item first.
+              { do: "click", ref: ref(/\[(\d+)\] button "Mục CSS"/) },
+              { do: "click", ref: ref(/\[(\d+)\] button "Đổi tên"/) },
+              { do: "click", ref: ref(/\[(\d+)\] button "Mục ẩn"/) },
+              // "nothing changed … repeat it": the same click again goes through the real mouse.
+              ...(/"Chỉ chuột thật"; nothing changed/.test(all) ? [{ do: "click", ref: ref(/\[(\d+)\] button "Chỉ chuột thật"/) }] : []),
+              { do: "scroll", direction: "down" },
+            ],
+          },
+        },
+      };
+    if (process.env.DEBUG_MOCK) console.error(messages.filter((m) => m.role === "tool").map(textOf).join("\n----\n"));
+    return { tool: { name: "finish", args: { summary: "Đã làm xong các thao tác." } } };
+  }
   // choose-plan: several plans fit → ask the user with options, then click the answer.
   if (/button "Gói Pro"/.test(page)) {
     if (last.role !== "tool") {

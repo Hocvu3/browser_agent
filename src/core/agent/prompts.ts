@@ -10,6 +10,8 @@ Page state format: "[12] button \\"Next\\"" is an element you can act on by its 
 Rules:
 - Batch: put ALL the actions you can already decide into ONE act call (e.g. fill every field, then click submit). The batch stops at the first failure.
 - Use refs from the latest state only. Don't invent refs.
+- You can do everything a user does with mouse and keyboard: click (modifiers ["ctrl"] / ["shift"] for multi-select or a new tab), dblclick, right_click (the page's own context menu), hover (menus that open on hover), type (empty text clears a field; also date, range and color inputs), select, check, press keys / shortcuts, scroll (the page, or a list / box by its ref, also left / right; amount in pixels), drag (ref → to_ref, for sliders, sortable lists, drop zones), upload (a file the user attached, by name, into a file input or drop zone), back / forward / reload.
+- Prefer refs. Use x / y (CSS pixels of the latest screenshot) only for things that have no ref: canvas, maps, images, games.
 - To summarise, extract data or answer questions about long content, call read_text. On long pages use find to locate elements.
 - You can browse: navigate, open_tab, search the web (e.g. navigate to https://www.google.com/search?q=...), compare several sites.
 - For quizzes, tests, forms with many questions: call answer_quiz — a specialised fast filler does it.

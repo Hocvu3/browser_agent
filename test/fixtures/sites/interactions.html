@@ -1,0 +1,84 @@
+<!doctype html><html lang="vi"><head><meta charset="utf-8"><title>Thao tác (interactions)</title>
+<style>
+  body{font:14px sans-serif;margin:16px;min-height:1800px}
+  .hit{cursor:pointer;display:inline-block;padding:6px 10px;border:1px solid #999;border-radius:6px;margin:4px}
+  #ctx,#sub{display:none;border:1px solid #333;padding:4px;margin:4px}
+  #box{height:90px;width:260px;overflow:auto;border:1px solid #999}
+  #box .tall{height:400px}
+  #lane{width:220px;height:60px;border:2px dashed #888;margin:6px 0}
+  #track{position:relative;width:240px;height:24px;background:#eee;margin:10px 0}
+  #knob{position:absolute;left:0;top:0;width:24px;height:24px;background:#c6613f;cursor:grab}
+  #end{position:absolute;right:0;top:0;width:24px;height:24px;cursor:pointer;font-size:10px}
+  #cv{position:fixed;left:520px;top:20px;width:160px;height:100px;background:#def}
+  li.sel{background:#ffd}
+  #cssmenu .cssitem{display:none}
+  #cssmenu:hover .cssitem{display:block}
+</style></head><body>
+<h1>Thao tác chuột và bàn phím</h1>
+
+<div class="hit" id="rc" tabindex="0">Tệp báo cáo</div>
+<div id="ctx"><button id="rename">Đổi tên</button></div>
+
+<div class="hit" id="menu" tabindex="0">Menu tài khoản</div>
+<div id="sub"><button id="logout">Mục ẩn</button></div>
+
+<div id="cssmenu"><span class="hit" tabindex="0">Cài đặt</span><button class="cssitem" id="cssitem">Mục CSS</button></div>
+<button id="real">Chỉ chuột thật</button>
+
+<div class="hit" id="dbl" tabindex="0">Nháy đúp để sửa</div>
+
+<ul id="list">
+  <li class="item" tabindex="0" style="cursor:pointer">Dòng 1</li>
+  <li class="item" tabindex="0" style="cursor:pointer">Dòng 2</li>
+  <li class="item" tabindex="0" style="cursor:pointer">Dòng 3</li>
+</ul>
+
+<div id="box"><p>Danh sách dài</p><div class="tall"></div><button id="deep">Nút cuối khung</button></div>
+
+<div draggable="true" id="card">Thẻ công việc A</div>
+<div id="lane" class="hit" tabindex="0">Cột Xong</div>
+
+<div id="track"><div id="knob" role="slider" aria-label="Âm lượng" aria-valuenow="0" tabindex="0"></div><span id="end" tabindex="0">Tối đa</span></div>
+
+<label>Ảnh đại diện <input type="file" id="up"></label>
+
+<canvas id="cv" width="160" height="100"></canvas>
+
+<script>
+const R = (window.__result = { rc: false, rename: false, hover: false, hidden: false, dbl: false, multi: [], deep: false, scrolled: false, dropped: false, slider: 0, upload: "", canvas: false });
+rc.addEventListener("contextmenu", (e) => { if (e.button === 2) { e.preventDefault(); R.rc = true; ctx.style.display = "block"; } });
+rename.onclick = () => (R.rename = R.rc);
+menu.addEventListener("mouseenter", () => { R.hover = true; sub.style.display = "block"; });
+logout.onclick = () => (R.hidden = R.hover);
+cssitem.onclick = () => (R.css = true);
+real.addEventListener("click", (e) => (R.trusted = e.isTrusted));
+dbl.addEventListener("dblclick", () => (R.dbl = true));
+for (const li of document.querySelectorAll(".item"))
+  li.addEventListener("click", (e) => {
+    if (!(e.ctrlKey || e.metaKey)) document.querySelectorAll(".item.sel").forEach((x) => x.classList.remove("sel"));
+    li.classList.toggle("sel");
+    R.multi = [...document.querySelectorAll(".item.sel")].map((x) => x.textContent);
+  });
+addEventListener("scroll", () => (R.page = R.page || scrollY > 200));
+box.addEventListener("scroll", () => (R.scrolled = box.scrollTop > 100));
+deep.onclick = () => (R.deep = box.scrollTop > 100);
+card.addEventListener("dragstart", (e) => e.dataTransfer.setData("text/plain", "A"));
+lane.addEventListener("dragover", (e) => e.preventDefault());
+lane.addEventListener("drop", (e) => { e.preventDefault(); if (e.dataTransfer.getData("text/plain") === "A") { R.dropped = true; lane.appendChild(card); } });
+// Pointer-driven slider: only real pointer moves (down → move → up) change it.
+let dragging = false;
+knob.addEventListener("pointerdown", () => (dragging = true));
+addEventListener("pointermove", (e) => {
+  if (!dragging) return;
+  const r = track.getBoundingClientRect();
+  const v = Math.max(0, Math.min(100, Math.round(((e.clientX - r.left - 12) / (r.width - 24)) * 100)));
+  knob.style.left = (v / 100) * (r.width - 24) + "px";
+  knob.setAttribute("aria-valuenow", v);
+  R.slider = v;
+});
+addEventListener("pointerup", () => (dragging = false));
+up.addEventListener("change", async () => { const f = up.files[0]; R.upload = f ? f.name + ":" + (await f.text()).trim() : ""; });
+// Canvas: only a click inside the red square (CSS 40..80 × 30..70 in the canvas) counts.
+const g = cv.getContext("2d"); g.fillStyle = "#c33"; g.fillRect(40, 30, 40, 40);
+cv.addEventListener("click", (e) => { const r = cv.getBoundingClientRect(); const x = e.clientX - r.left, y = e.clientY - r.top; R.canvas = x >= 40 && x <= 80 && y >= 30 && y <= 70; });
+</script></body></html>

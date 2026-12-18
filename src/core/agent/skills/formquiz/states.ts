@@ -62,13 +62,21 @@ async function click(r: QuizRun, ref: number): Promise<boolean> {
  */
 async function waitForChange(r: QuizRun, fp: string, timeoutMs: number, orEnd = false): Promise<PageModel | null> {
   const t0 = performance.now();
+  // A changed page with no question may be mid-transition (faded out, between two screens):
+  // take it only once it has stayed the same for a moment.
+  let blank: { pm: PageModel; since: number } | null = null;
   for (;;) {
     checkAbort(r.ctx);
     await r.ctx.bridge.settle(r.ctx.settings().settleMs, 3000);
     const pm = await r.ctx.bridge.pageModel(r.profile);
-    if (pm.fingerprint !== fp) return pm;
+    const now = performance.now();
+    if (pm.fingerprint !== fp) {
+      if (pm.questions.length) return pm;
+      if (blank?.pm.fingerprint !== pm.fingerprint) blank = { pm, since: now };
+      else if (now - blank.since >= 600) return pm;
+    } else blank = null;
     if (orEnd && (await looksFinished(r))) return pm;
-    if (performance.now() - t0 > timeoutMs) return null;
+    if (now - t0 > timeoutMs) return blank?.pm ?? null;
     await sleep(150);
   }
 }
@@ -190,9 +198,10 @@ export class TransitionState extends QuizState {
 
   async run(r: QuizRun): Promise<QuizState | null> {
     const { ctx } = r;
-    // Auto-advance? Give the page a moment to move on by itself, unless this
-    // site is known to need a button.
-    const wait = !this.acted ? 0 : r.profile?.autoAdvance === false ? 0 : r.profile?.autoAdvance ? 2500 : 900;
+    // Auto-advance? Give the page a moment to move on by itself. Skip the wait only when this site
+    // is known to need a button and this screen has one (some sites mix both kinds of screens).
+    const hasButton = !!(r.pm?.controls?.next || r.pm?.controls?.submit);
+    const wait = !this.acted ? 0 : r.profile?.autoAdvance === false ? (hasButton ? 0 : 900) : r.profile?.autoAdvance ? 2500 : 900;
     let pm: PageModel | null = wait ? await waitForChange(r, this.fp, wait) : null;
     if (pm) {
       if (pm.questions.length && !r.profile?.autoAdvance) await saveProfile(r, { autoAdvance: true });

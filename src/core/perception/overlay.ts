@@ -2,7 +2,7 @@
 // element being acted on. Lives in a closed shadow root so pages can't style it
 // and the snapshotter skips it (OVERLAY_ID).
 
-import { OVERLAY_ID, refs } from "./dom";
+import { OVERLAY_ID, refs, selfStyled } from "./dom";
 
 let host: HTMLElement | null = null;
 let label: HTMLElement | null = null;
@@ -40,8 +40,11 @@ export function highlight(ref: number): void {
   const el = refs.get(ref) as HTMLElement | null;
   if (!el?.style) return;
   const prev = el.style.outline;
+  selfStyled.add(el);
   el.style.outline = "2px solid #d97757";
   setTimeout(() => {
     el.style.outline = prev;
+    // After the observer has seen the reset.
+    queueMicrotask(() => setTimeout(() => selfStyled.delete(el), 0));
   }, 400);
 }

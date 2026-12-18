@@ -142,9 +142,32 @@ Mỗi thao tác của agent hiện thành một dòng trong chat: click, gõ, ch
 
 Bấm nút ■ (thay cho nút gửi khi đang chạy) trong side panel, hoặc nút **Stop** trên badge góc phải dưới của trang.
 
+### Agent làm được những thao tác nào
+
+| Thao tác | Ví dụ |
+|---|---|
+| Click chuột trái, nháy đúp, click kèm Ctrl / Shift / Alt / Cmd | chọn nhiều dòng, mở link sang tab mới |
+| Chuột phải | menu chuột phải riêng của trang (Google Drive, Figma…). Menu của chính Chrome thì không mở |
+| Rê chuột (hover) | menu xổ ra khi rê chuột, tooltip |
+| Gõ, xoá ô, chọn ngày / màu / thanh trượt, chọn trong dropdown, tick ô | form |
+| Nhấn phím, tổ hợp phím | Enter, Esc, Tab, mũi tên, Ctrl+A |
+| Cuộn trang hoặc cuộn trong một khung (lên, xuống, trái, phải, đầu, cuối) | danh sách dài trong khung, bảng ngang |
+| Kéo thả | thẻ Trello / Kanban, thanh trượt tự vẽ, sắp xếp danh sách |
+| Tải file lên | file bạn đính kèm (📎) trong chat được đưa vào ô upload của trang |
+| Click theo toạ độ trên ảnh chụp màn hình | canvas, bản đồ, game, những thứ không có phần tử HTML |
+| Mở link, quay lại, tiến tới, tải lại trang | |
+
+Mặc định các thao tác được giả lập bằng sự kiện DOM, rất nhanh. Phần dưới nói khi nào agent chuyển sang chuột và bàn phím thật.
+
 ## 4. Trusted input (CDP) và thanh "đang debug"
 
-Một số site bỏ qua click giả lập (chỉ nhận `isTrusted`). Khi phát hiện click không có tác dụng, FastAgent dùng `chrome.debugger` để gửi click và gõ phím thật. Lúc đó Chrome hiện thanh **"FastAgent started debugging this browser"**. Đây là hành vi bình thường; extension tự detach khi task kết thúc. Chỉnh trong Settings → **Trusted input**:
+Một số site bỏ qua click giả lập (chỉ nhận `isTrusted`), hoặc menu chỉ hiện bằng CSS `:hover`. FastAgent dùng `chrome.debugger` để gửi chuột và phím thật trong các trường hợp:
+
+- Rê chuột giả lập mà trang không đổi gì: rê lại bằng chuột thật ngay.
+- Click giả lập mà trang không đổi gì: agent được báo lại. Nếu nó bấm lại đúng chỗ đó, lần này dùng chuột thật. Agent không tự bấm lại, để tránh gửi form hai lần khi trang chỉ đang chờ mạng.
+- Kéo thả mà trang không phản ứng, hoặc kéo giữa hai iframe.
+- Ô mật khẩu, ô thẻ, và các site đã từng cần thao tác thật trong task này.
+ Lúc đó Chrome hiện thanh **"FastAgent started debugging this browser"**. Đây là hành vi bình thường; extension tự detach khi task kết thúc. Chỉnh trong Settings → **Trusted input**:
 
 - **Dự phòng** (khuyên dùng): chỉ dùng CDP khi cần, và ghi nhớ cho site đó.
 - **Luôn dùng**: mọi click và gõ phím đều đi qua CDP (giống người thật nhất).

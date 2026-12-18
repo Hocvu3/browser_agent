@@ -25,6 +25,10 @@ export interface ContentRpc {
   find: { req: { query: string; limit?: number }; res: { nodes: SnapNode[] } };
   /** Whether the page looks dark or light (side panel theme "auto"). */
   theme: { req: {}; res: { theme: "dark" | "light" } };
+  /** Viewport size in CSS pixels (screenshots are scaled to it, so x/y match). */
+  viewport: { req: {}; res: { w: number; h: number } };
+  /** Name of the element at a viewport point (consent check for clicks by coordinates). */
+  nameAt: { req: { x: number; y: number }; res: { name: string } };
   /** Turn LLM-identified refs into reusable selectors for a SiteProfile. */
   learn: {
     req: { groups: { optionRefs: number[]; textRef?: number }[]; controls: Partial<Record<"next" | "submit" | "check" | "start", number>> };

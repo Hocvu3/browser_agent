@@ -2,7 +2,7 @@
 
 Browser agent cho Chrome (MV3), dùng model của chính bạn (BYOK). Mặc định cắm vào **9router**. Ngoài ra hỗ trợ OpenAI, Anthropic, OpenRouter, Groq, Gemini, DeepSeek, Ollama, LM Studio và mọi endpoint OpenAI-compatible.
 
-Agent làm việc ngay trên tab đang mở: click, gõ, chọn, cuộn, mở và chuyển tab, đọc và tóm tắt nội dung, tra cứu trên nhiều site, điền form. Riêng với quiz, bài kiểm tra, khảo sát và form, agent có một **đường tắt chuyên dụng**: thường tốn **1 lượt gọi model cho mỗi trang**.
+Agent làm việc ngay trên tab đang mở: click (trái, phải, nháy đúp, kèm Ctrl/Shift), rê chuột, gõ, chọn, cuộn trang hoặc trong khung, kéo thả, tải file lên, click theo toạ độ trên canvas, mở và chuyển tab, đọc và tóm tắt nội dung, tra cứu trên nhiều site, điền form. Riêng với quiz, bài kiểm tra, khảo sát và form, agent có một **đường tắt chuyên dụng**: thường tốn **1 lượt gọi model cho mỗi trang**.
 
 Mục tiêu thiết kế là **ít lượt gọi LLM nhất có thể** mà vẫn thấy đủ những gì đang xảy ra trên trang:
 

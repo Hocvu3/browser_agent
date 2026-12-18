@@ -41,6 +41,15 @@ const CASES = [
     check: (_r, _m, log) =>
       ["MARK-TXT-1111", "MARK-PDF-2222", "MARK-DOCX-3333", "MARK-XLSX-4444", "MARK-DROP-5555", "IMG=1", "Đã đọc 6 file"].every((k) => log.includes(k)) && !/data\.bin/.test(log.split("Đã đọc")[1] || ""),
   },
+  // Agent mode simulates the whole mouse / keyboard range (right click, hover, drag, box scroll, ctrl+click, canvas point, upload).
+  {
+    site: "interactions.html",
+    task: "Thử hết các thao tác trên trang này, tải ảnh đại diện bằng file tôi gửi",
+    mode: "agent",
+    attachFile: { name: "anh-dai-dien.txt", text: "UPLOAD-OK-7777" },
+    check: (r) =>
+      r && r.rc && r.rename && r.hover && r.hidden && r.dbl && r.multi.join() === "Dòng 1,Dòng 3" && r.scrolled && r.deep && r.dropped && r.slider >= 95 && r.canvas && r.upload === "anh-dai-dien.txt:UPLOAD-OK-7777" && r.page && r.css && r.trusted,
+  },
   { site: "hello.html", task: "Điền form liên hệ: tên Nguyen Van A, email a@example.com rồi gửi", mode: "agent", check: (r) => r?.name === "Nguyen Van A" && r?.email === "a@example.com" },
 ];
 
@@ -89,6 +98,12 @@ for (const c of CASES.filter((c) => !only || c.site.includes(only) || c.name?.in
   await ui.click("[data-dd=mode]");
   await ui.click(`.dd-menu [data-value=${c.mode}]`);
   await ui.fill("textarea", c.task);
+  if (c.attachFile) {
+    const p = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "fa-up-")), c.attachFile.name);
+    fs.writeFileSync(p, c.attachFile.text);
+    await ui.setInputFiles("[data-attach-input]", [p]);
+    await ui.waitForSelector(".composer .att:not(.reading)");
+  }
   if (c.attach) {
     const f = makeFiles();
     const png = path.join(f.dir, "anh.png");
@@ -145,7 +160,7 @@ for (const c of CASES.filter((c) => !only || c.site.includes(only) || c.name?.in
   const pass = callsOk && (c.check ? c.check(result, metrics, log) : (result?.score ?? 0) >= c.min);
   results.push({ site: c.name || c.site, pass, score: result ? `${result.score ?? ""}/${result.total ?? ""}` : "-", ms, metrics: metrics.replace("⏱ ", "") });
   console.log(`${pass ? "PASS" : "FAIL"}  ${(c.name || c.site).padEnd(22)} score=${results.at(-1).score}  ${ms}ms  ${results.at(-1).metrics}`);
-  if (!pass || process.env.VERBOSE) console.log(log.split("\n").map((l) => "      " + l).join("\n"));
+  if (!pass || process.env.VERBOSE) console.log(log.split("\n").map((l) => "      " + l).join("\n") + (c.attachFile ? "\n      result: " + JSON.stringify(result) : ""));
   await ui.close();
   await page.close();
 }

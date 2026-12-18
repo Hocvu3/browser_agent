@@ -16,6 +16,8 @@ export interface Attachment {
   meta?: string;
   /** The text was cut to fit the prompt. */
   truncated?: boolean;
+  /** The original file, kept in memory only, so the agent can upload it to a page. */
+  file?: Blob;
 }
 
 /** What the chat keeps of an attachment (no full data). */

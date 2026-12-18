@@ -2,7 +2,7 @@
 // task (no read tool), actions come in batches, and each step returns only a
 // diff. Tool calls run while the model is still streaming.
 
-import type { Command } from "../../../shared/types";
+import type { Command, Modifier } from "../../../shared/types";
 import type { Msg, ToolCall, ToolSpec } from "../../llm/types";
 import { LLMError } from "../../llm/types";
 import { parseJsonLoose } from "../../llm/stream";
@@ -19,14 +19,25 @@ import { attachmentContext } from "../../../shared/attachments";
 const ACTION_SCHEMA = {
   type: "object",
   properties: {
-    do: { type: "string", enum: ["click", "dblclick", "hover", "type", "select", "check", "press", "scroll", "wait", "navigate", "back"] },
+    do: {
+      type: "string",
+      enum: ["click", "dblclick", "right_click", "hover", "type", "select", "check", "press", "scroll", "drag", "upload", "wait", "navigate", "back", "forward", "reload"],
+    },
     ref: { type: "integer", description: "Element ref from the page state" },
-    text: { type: "string", description: "type: text to enter" },
+    x: { type: "number", description: "Instead of ref, for canvas/maps/images: x in CSS pixels of the latest screenshot" },
+    y: { type: "number", description: "Instead of ref: y in CSS pixels of the latest screenshot" },
+    modifiers: { type: "array", items: { type: "string", enum: ["ctrl", "shift", "alt", "meta"] }, description: "click: keys held (multi-select, open in new tab)" },
+    text: { type: "string", description: "type: text to enter (empty clears the field)" },
     submit: { type: "boolean", description: "type: press Enter after typing" },
     value: { type: "string", description: "select: option text" },
     on: { type: "boolean", description: "check: desired state" },
-    keys: { type: "string", description: 'press: e.g. "Enter", "Escape", "Ctrl+A"' },
-    direction: { type: "string", enum: ["up", "down", "top", "bottom"] },
+    keys: { type: "string", description: 'press: e.g. "Enter", "Escape", "Ctrl+A", "ArrowDown"' },
+    direction: { type: "string", enum: ["up", "down", "left", "right", "top", "bottom"], description: "scroll: with ref, scrolls that list/box; ref without direction brings it into view" },
+    amount: { type: "integer", description: "scroll: pixels (default: most of a screen)" },
+    to_ref: { type: "integer", description: "drag: drop on this element" },
+    to_x: { type: "number", description: "drag: drop point x (instead of to_ref)" },
+    to_y: { type: "number", description: "drag: drop point y" },
+    files: { type: "array", items: { type: "string" }, description: "upload: names of files the user attached in this chat" },
     ms: { type: "integer", description: "wait: milliseconds (max 10000)" },
     url: { type: "string", description: "navigate: http(s) URL" },
   },
@@ -280,9 +291,12 @@ export class GeneralAgentSkill implements Skill {
       }
       case "screenshot": {
         const tab = await chrome.tabs.get(ctx.bridge.tabId);
-        const image = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "jpeg", quality: 60 });
+        const shot = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "jpeg", quality: 60 });
+        // Scale to the page's CSS pixels, so x / y read off the image work in act.
+        const vp = await ctx.bridge.rpc("viewport", {}).catch(() => null);
+        const image = vp ? await scaleImage(shot, vp.w, vp.h) : shot;
         ctx.emit({ type: "step", text: tr("Chụp màn hình", "Took a screenshot"), icon: "read", ok: true, image });
-        return { content: "Screenshot attached below.", image };
+        return { content: vp ? `Screenshot attached below: ${vp.w}×${vp.h} CSS pixels (x / y in act use these pixels).` : "Screenshot attached below.", image };
       }
       case "answer_quiz": {
         if (!this.opts.quiz) return { content: "answer_quiz is not available here." };
@@ -333,27 +347,44 @@ export class GeneralAgentSkill implements Skill {
         break;
       }
       const node = "ref" in cmd && cmd.ref != null ? byRef.get(cmd.ref) : undefined;
+      // A click at a point: name the element there, so the consent check below still applies.
+      const pointName = !node && (cmd.do === "click" || cmd.do === "dblclick") && cmd.x != null && cmd.y != null ? await ctx.bridge.rpc("nameAt", { x: cmd.x, y: cmd.y }).then((r) => r.name, () => "") : "";
+      const target = node || (pointName ? { name: pointName } : undefined);
       // Pay / delete / send: do it if the user asked, skip it if they said not to, otherwise ask.
-      const kind = cmd.do === "click" || cmd.do === "dblclick" || (cmd.do === "press" && /enter/i.test(cmd.keys)) ? actionKind(node?.name) : null;
+      const kind = cmd.do === "click" || cmd.do === "dblclick" || (cmd.do === "press" && /enter/i.test(cmd.keys)) ? actionKind(target?.name) : null;
       if (kind) {
         const consent = consentFor(kind, ctx.userMessages.at(-1) || "");
-        const ok = consent === "yes" || (consent === "ask" && (await ctx.confirm(tr(`Bấm "${node?.name}"? Bạn chưa yêu cầu bước ${kindName(kind)} này.`, `Click "${node?.name}"? You did not ask for this ${kindName(kind)} step.`))));
+        const ok = consent === "yes" || (consent === "ask" && (await ctx.confirm(tr(`Bấm "${target?.name}"? Bạn chưa yêu cầu bước ${kindName(kind)} này.`, `Click "${target?.name}"? You did not ask for this ${kindName(kind)} step.`))));
         if (!ok) {
-          lines.push(`${i + 1}. ${cmd.do} [${(cmd as { ref?: number }).ref}] "${node?.name}": ${consent === "no" ? "the user's request says not to do this" : "declined by the user"}. Don't retry it.`);
-          ctx.emit({ type: "step", text: tr(`Không bấm "${node?.name}" (${consent === "no" ? "theo yêu cầu của bạn" : "bạn từ chối"})`, `Did not click "${node?.name}" (${consent === "no" ? "as you asked" : "you declined"})`), ok: false, icon: "warn" });
+          lines.push(`${i + 1}. ${cmd.do} [${(cmd as { ref?: number }).ref}] "${target?.name}": ${consent === "no" ? "the user's request says not to do this" : "declined by the user"}. Don't retry it.`);
+          ctx.emit({ type: "step", text: tr(`Không bấm "${target?.name}" (${consent === "no" ? "theo yêu cầu của bạn" : "bạn từ chối"})`, `Did not click "${target?.name}" (${consent === "no" ? "as you asked" : "you declined"})`), ok: false, icon: "warn" });
           break;
         }
       }
+      // Upload: the files come from what the user attached in this chat.
+      if (cmd.do === "upload") {
+        const names = (raw[i] as { files?: unknown }).files;
+        const wanted = Array.isArray(names) ? names.map(String) : [];
+        const pool = ctx.chatFiles.filter((f) => f.file);
+        const picked = wanted.length ? pool.filter((f) => wanted.some((w) => f.name === w || f.name.toLowerCase().includes(w.toLowerCase()))) : pool.slice(-1);
+        if (!picked.length) {
+          lines.push(`${i + 1}. upload: FAILED: no attached file matches ${JSON.stringify(wanted)}. Attached: ${pool.map((f) => f.name).join(", ") || "none — ask the user to attach the file (📎)"}.`);
+          break;
+        }
+        cmd.files = await Promise.all(picked.map(async (f) => ({ name: f.name, type: f.mime, data: await blobToDataUrl(f.file!) })));
+      }
       const secretOk = cmd.do === "type" && node?.secret ? userGaveSecret(ctx.userMessages, cmd.text) : false;
-      const r = await ctx.exec.run(cmd, { secretOk });
-      const label = node?.name ? ` "${node.name.slice(0, 40)}"` : "";
+      // Clicks that change nothing are redone with real input; not for links (a second click opens a second tab).
+      const verify = !(node?.role === "link" || node?.href);
+      const r = await ctx.exec.run(cmd, { secretOk, verify });
+      const label = target?.name ? ` "${target.name.slice(0, 40)}"` : "";
       ctx.emit({ type: "step", text: `${describe(cmd)}${label}${r.ok ? "" : ` — ${r.error}`}`, ok: r.ok, icon: "act" });
       lines.push(`${i + 1}. ${cmd.do}${"ref" in cmd ? ` [${cmd.ref}]` : ""}: ${r.ok ? "ok" : `FAILED: ${r.error}`}${r.detail ? ` (${r.detail})` : ""}`);
       if (!r.ok) {
         if (i < raw.length - 1) lines.push(`(remaining ${raw.length - i - 1} action(s) not run)`);
         break;
       }
-      if ((cmd.do === "click" || cmd.do === "press") && i < raw.length - 1) await ctx.bridge.settle(80, 1500);
+      if ((cmd.do === "click" || cmd.do === "press" || cmd.do === "right_click" || cmd.do === "hover" || cmd.do === "drag") && i < raw.length - 1) await ctx.bridge.settle(80, 1500);
     }
     await ctx.bridge.settle(s.settleMs, 5000);
     const snap = await ctx.bridge.snapshot();
@@ -367,11 +398,29 @@ export class GeneralAgentSkill implements Skill {
 function toCommand(a: Record<string, unknown>): Command | null {
   const ref = a.ref != null ? Number(a.ref) : undefined;
   const need = (c: Command) => ("ref" in c && (c.ref == null || Number.isNaN(c.ref)) ? null : c);
+  const num = (v: unknown) => (v == null || v === "" || Number.isNaN(Number(v)) ? undefined : Number(v));
+  const x = num(a.x);
+  const y = num(a.y);
+  const mods = Array.isArray(a.modifiers) ? (a.modifiers.map((m) => String(m).toLowerCase().replace("control", "ctrl").replace("cmd", "meta")).filter((m) => ["ctrl", "shift", "alt", "meta"].includes(m)) as Modifier[]) : undefined;
   switch (a.do) {
     case "click":
     case "dblclick":
+    case "right_click":
     case "hover":
-      return need({ do: a.do, ref: ref! });
+      if (ref == null || Number.isNaN(ref)) return x != null && y != null ? { do: a.do, x, y, modifiers: mods } : null;
+      return { do: a.do, ref, modifiers: mods };
+    case "drag": {
+      const to_ref = num(a.to_ref);
+      const from = ref != null && !Number.isNaN(ref) ? { ref } : x != null && y != null ? { x, y } : null;
+      const to = to_ref != null ? { to_ref } : num(a.to_x) != null && num(a.to_y) != null ? { to_x: num(a.to_x), to_y: num(a.to_y) } : null;
+      return from && to ? { do: "drag", ...from, ...to } : null;
+    }
+    case "upload":
+      return need({ do: "upload", ref: ref!, files: [] });
+    case "forward":
+      return { do: "forward" };
+    case "reload":
+      return { do: "reload" };
     case "type":
       return need({ do: "type", ref: ref!, text: String(a.text ?? ""), submit: !!a.submit });
     case "select":
@@ -380,8 +429,11 @@ function toCommand(a: Record<string, unknown>): Command | null {
       return need({ do: "check", ref: ref!, on: a.on !== false });
     case "press":
       return { do: "press", keys: String(a.keys || "Enter"), ref };
-    case "scroll":
-      return { do: "scroll", direction: (a.direction as "up" | "down") || "down", ref };
+    case "scroll": {
+      const dir = ["up", "down", "left", "right", "top", "bottom"].includes(String(a.direction)) ? (String(a.direction) as "up") : undefined;
+      // A ref alone brings it into view; otherwise scroll down by default.
+      return { do: "scroll", direction: dir ?? (ref != null ? undefined : "down"), amount: num(a.amount), ref, x, y };
+    }
     case "wait":
       return { do: "wait", ms: Number(a.ms) || 500 };
     case "navigate":
@@ -402,14 +454,33 @@ function describe(c: Command): string {
       return tr(`Mở ${c.url}`, `Opened ${c.url}`);
     case "press":
       return tr(`Nhấn ${c.keys}`, `Pressed ${c.keys}`);
-    case "scroll":
-      return tr(`Cuộn ${c.direction === "up" ? "lên" : "xuống"}`, `Scrolled ${c.direction || "down"}`);
+    case "scroll": {
+      if (!c.direction) return tr("Cuộn tới phần tử", "Scrolled into view");
+      const vi = { up: "lên", down: "xuống", left: "sang trái", right: "sang phải", top: "lên đầu", bottom: "xuống cuối" }[c.direction];
+      return tr(`Cuộn ${vi}${c.ref != null ? " trong khung" : ""}`, `Scrolled ${c.direction}${c.ref != null ? " in the box" : ""}`);
+    }
+    case "right_click":
+      return tr("Chuột phải", "Right-clicked");
+    case "dblclick":
+      return tr("Nháy đúp", "Double-clicked");
+    case "hover":
+      return tr("Rê chuột", "Hovered");
+    case "drag":
+      return tr("Kéo thả", "Dragged");
+    case "upload":
+      return tr(`Tải lên ${c.files.map((f) => f.name).join(", ")}`, `Uploaded ${c.files.map((f) => f.name).join(", ")}`);
+    case "forward":
+      return tr("Tiến tới", "Went forward");
+    case "reload":
+      return tr("Tải lại trang", "Reloaded");
+    case "click":
+      return `${c.modifiers?.length ? c.modifiers.map((m) => m[0].toUpperCase() + m.slice(1)).join("+") + "+" : ""}Click${c.ref == null && c.x != null ? ` (${Math.round(c.x)}, ${Math.round(c.y!)})` : ""}`;
     case "wait":
       return tr(`Chờ ${c.ms}ms`, `Waited ${c.ms}ms`);
     case "back":
       return tr("Quay lại", "Went back");
     default:
-      return c.do === "click" ? "Click" : c.do;
+      return c.do;
   }
 }
 
@@ -420,4 +491,27 @@ function compact(messages: Msg[]): Msg[] {
     if (m.content.includes("<page>")) last = i;
   });
   return messages.map((m, i) => (i < last && m.content.includes("<page>") ? { ...m, content: m.content.replace(/<page>[\s\S]*?<\/page>/g, "<page>(older page state omitted)</page>") } : m));
+}
+
+function blobToDataUrl(b: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(r.result as string);
+    r.onerror = () => reject(r.error);
+    r.readAsDataURL(b);
+  });
+}
+
+/** Resize a screenshot to w×h (the viewport in CSS pixels); unchanged when it already is. */
+async function scaleImage(dataUrl: string, w: number, h: number): Promise<string> {
+  try {
+    const bmp = await createImageBitmap(await (await fetch(dataUrl)).blob());
+    if (Math.abs(bmp.width - w) <= 1) return dataUrl;
+    const c = new OffscreenCanvas(w, h);
+    c.getContext("2d")!.drawImage(bmp, 0, 0, w, h);
+    const out = await c.convertToBlob({ type: "image/jpeg", quality: 0.7 });
+    return await blobToDataUrl(out);
+  } catch {
+    return dataUrl;
+  }
 }

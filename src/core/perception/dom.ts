@@ -181,6 +181,9 @@ export function accessibleName(el: Element): string {
   return clean(el.getAttribute("title") || "", 120);
 }
 
+/** Elements whose style the extension itself is changing (the action highlight): not page changes. */
+export const selfStyled = new WeakSet<Element>();
+
 const INTERACTIVE_SELECTOR = [
   "a[href]",
   "button",
@@ -203,13 +206,15 @@ export function resetPointerBudget(n = 4000): void {
 /** Interactive by semantics, or a custom "clickable div" (cursor:pointer). */
 export function isInteractive(el: Element): boolean {
   if (el.matches(INTERACTIVE_SELECTOR)) return true;
+  // Cards on a board, items in a sortable list: things to drag.
+  if (el.getAttribute("draggable") === "true" && !!textOf(el, 10)) return true;
   const tag = el.localName;
   if (!/^(div|span|li|td|label|p|img|section|article|i|svg|h[1-6])$/.test(tag)) return false;
   const he = el as HTMLElement;
   const hinted = he.onclick != null || el.hasAttribute("onclick") || el.hasAttribute("tabindex") || HINT_CLASS.test(typeof he.className === "string" ? he.className : "") || el.hasAttribute("data-answer") || el.hasAttribute("data-option");
   if (!hinted) return false;
   if (pointerBudget-- <= 0) return false;
-  if (getComputedStyle(el).cursor !== "pointer") return false;
+  if (!/^(pointer|grab|move)$/.test(getComputedStyle(el).cursor)) return false;
   // only the outermost pointer element of a cluster
   const p = parentOf(el);
   if (p && p !== document.body && getComputedStyle(p).cursor === "pointer" && isInteractiveHinted(p)) return false;
