@@ -1,0 +1,14 @@
+<!doctype html><html lang="vi"><head><meta charset="utf-8"><title>Next không chạy (stuck-next)</title>
+<style>body{font-family:sans-serif;max-width:640px;margin:20px auto}label{display:block;padding:4px}</style>
+<script src="bank.js"></script></head><body>
+<h2>Câu 1/5</h2>
+<form onsubmit="return false">
+  <fieldset><legend>Thủ đô của Việt Nam là thành phố nào?</legend>
+    <label><input type="radio" name="cap" value="Hồ Chí Minh"> Hồ Chí Minh</label>
+    <label><input type="radio" name="cap" value="Hà Nội"> Hà Nội</label>
+    <label><input type="radio" name="cap" value="Đà Nẵng"> Đà Nẵng</label>
+  </fieldset>
+  <!-- A broken Next button: the page never moves on, so the quiz must stop within its call budget. -->
+  <button type="button" onclick="window.nextClicks=(window.nextClicks||0)+1">Next</button>
+</form>
+</body></html>

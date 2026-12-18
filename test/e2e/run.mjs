@@ -19,16 +19,18 @@ const REAL = process.env.LLM === "9router";
 // Submitting follows the user's words: "nộp/submit" → submit; "đừng nộp" → don't; not mentioned → the agent asks
 // (accept: the harness clicks "Đồng ý" on that question).
 const CASES = [
-  { site: "forms-aria.html", task: "Làm bài khảo sát này rồi nộp. Tên tôi là Nguyen Van A.", mode: "quiz", min: 6 },
-  { site: "native-paged.html", task: "Làm bài quiz này, tên tôi là Nguyen Van A", mode: "quiz", min: 6, accept: true },
-  { site: "one-per-page.html", task: "Answer this survey and submit it. My name is Nguyen Van A.", mode: "quiz", min: 6 },
-  { site: "tiles-timer.html", task: "Trả lời các câu hỏi trong game này", mode: "quiz", min: 6 },
-  { site: "live-paced.html", task: "Chơi game đố vui này, trả lời từng câu", mode: "quiz", min: 6 },
-  { site: "check-continue.html", task: "Answer all questions", mode: "quiz", min: 6 },
-  { site: "iframe-shadow.html", task: "Làm bài tập trong khung này rồi nộp. Tên: Nguyen Van A", mode: "quiz", min: 6 },
-  { site: "forms-aria.html", name: "forms-aria (đừng nộp)", task: "Điền bài khảo sát này nhưng đừng nộp. Tên tôi là Nguyen Van A.", mode: "quiz", check: (r, m) => !r && m !== "TIMEOUT" },
+  { site: "forms-aria.html", calls: 1, task: "Làm bài khảo sát này rồi nộp. Tên tôi là Nguyen Van A.", mode: "quiz", min: 6 },
+  { site: "native-paged.html", calls: 2, task: "Làm bài quiz này, tên tôi là Nguyen Van A", mode: "quiz", min: 6, accept: true },
+  { site: "one-per-page.html", calls: 6, task: "Answer this survey and submit it. My name is Nguyen Van A.", mode: "quiz", min: 6 },
+  { site: "tiles-timer.html", calls: 4, task: "Trả lời các câu hỏi trong game này", mode: "quiz", min: 6 },
+  { site: "live-paced.html", calls: 3, task: "Chơi game đố vui này, trả lời từng câu", mode: "quiz", min: 6 },
+  { site: "check-continue.html", calls: 4, task: "Answer all questions", mode: "quiz", min: 6 },
+  { site: "iframe-shadow.html", calls: 3, task: "Làm bài tập trong khung này rồi nộp. Tên: Nguyen Van A", mode: "quiz", min: 6 },
+  { site: "forms-aria.html", name: "forms-aria (đừng nộp)", calls: 1, task: "Điền bài khảo sát này nhưng đừng nộp. Tên tôi là Nguyen Van A.", mode: "quiz", check: (r, m) => !r && m !== "TIMEOUT" },
   { site: "choose-plan.html", task: "Đăng ký giúp tôi một gói dịch vụ", mode: "agent", choose: { pick: "Gói Pro" }, check: (r) => r?.plan === "Gói Pro" },
   { site: "choose-plan.html", name: "choose-plan (Khác)", task: "Đăng ký giúp tôi một gói dịch vụ", mode: "agent", choose: { other: "lấy gói team" }, check: (r) => r?.plan === "Gói Team" },
+  // Quiz mode stops within its per-screen call budget when the page never moves on (Next is broken).
+  { site: "stuck-next.html", name: "stuck-next (budget)", task: "Làm bài quiz này", mode: "quiz", calls: 3, check: (_r, _m, log) => /Dừng: đã gọi model 3 lần/.test(log) },
   // Attachments: picked (txt, pdf, docx, xlsx, png, and an unsupported .bin) plus one dropped onto the panel.
   {
     site: "hello.html",
@@ -136,7 +138,11 @@ for (const c of CASES.filter((c) => !only || c.site.includes(only) || c.name?.in
   const ms = Date.now() - t0;
   const result = await page.evaluate(() => window.__result || null);
   const log = await ui.evaluate(() => [...document.querySelectorAll(".msg,.step")].map((e) => e.textContent).join("\n"));
-  const pass = c.check ? c.check(result, metrics, log) : (result?.score ?? 0) >= c.min;
+  // Quiz mode: one model call per screen of questions (checked with the deterministic mock only).
+  const calls = Number(/^(\d+) lượt gọi LLM/.exec(metrics)?.[1] ?? -1);
+  const callsOk = REAL || c.calls == null || calls === c.calls;
+  if (!callsOk) console.log(`      expected ${c.calls} LLM calls, got ${calls}`);
+  const pass = callsOk && (c.check ? c.check(result, metrics, log) : (result?.score ?? 0) >= c.min);
   results.push({ site: c.name || c.site, pass, score: result ? `${result.score ?? ""}/${result.total ?? ""}` : "-", ms, metrics: metrics.replace("⏱ ", "") });
   console.log(`${pass ? "PASS" : "FAIL"}  ${(c.name || c.site).padEnd(22)} score=${results.at(-1).score}  ${ms}ms  ${results.at(-1).metrics}`);
   if (!pass || process.env.VERBOSE) console.log(log.split("\n").map((l) => "      " + l).join("\n"));

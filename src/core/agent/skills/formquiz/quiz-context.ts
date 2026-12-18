@@ -26,6 +26,19 @@ export interface QuizRun {
   notes: string[];
   /** Questions already filled on the current screen (never re-answer them: a second click un-ticks a box). */
   filled: Set<string>;
+  /** Model calls made before the current screen (gateway stats length when it appeared). */
+  callMark: number;
+}
+
+/**
+ * Model calls allowed on one screen of questions. Normally 1 (all its questions in one call);
+ * the rest covers a retry for questions left open, learning an unknown layout, or getting unstuck.
+ */
+export const MAX_CALLS_PER_SCREEN = 3;
+
+/** Calls still allowed before the page shows new questions. */
+export function callsLeft(r: QuizRun): number {
+  return MAX_CALLS_PER_SCREEN - (r.ctx.llm.stats.length - r.callMark);
 }
 
 export function qKey(q: { text: string; options?: { label: string }[] }): string {
@@ -50,6 +63,7 @@ export async function newRun(ctx: AgentContext, instruction: string): Promise<Qu
     checked: new Set(),
     notes: [],
     filled: new Set(),
+    callMark: ctx.llm.stats.length,
   };
 }
 

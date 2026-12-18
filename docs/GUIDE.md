@@ -94,6 +94,8 @@ Mở trang cần làm việc, mở side panel, gõ yêu cầu và nhấn Enter. 
 - **Quiz chiếu từng câu** (kiểu Kahoot / Quizizz / Blooket: hiện 1 câu → màn "đang chờ" / bảng xếp hạng → câu tiếp): agent trả lời câu đang hiện rồi **đứng chờ câu tiếp theo**, kể cả màn chờ chủ phòng bắt đầu, tối đa 2 phút không có câu mới. Màn chờ không tốn lượt gọi model. Thấy màn kết quả ("Kết quả", "Your score", "Game over"…) thì dừng ngay. Bấm ■ để dừng sớm.
 - **Nộp bài theo đúng câu bạn gõ**: có "nộp", "gửi", "submit" (vd. "làm bài này rồi nộp") thì agent tự nộp; có "đừng nộp", "chưa gửi", "don't submit" thì agent điền xong và dừng; không nhắc gì thì agent hỏi bạn trước khi bấm Nộp.
 - Layout lạ: model đang chọn được gọi **1 lần** để nhận diện cấu trúc. Selector được lưu lại, nên các trang sau và lần sau không phải gọi nữa. Xem và xoá trong **Cài đặt → Sites đã học**.
+- **Số lượt gọi model**: mỗi màn hình câu hỏi **1 lượt** cho tất cả câu đang hiện (trang 10 câu = 1 lượt; quiz hiện từng câu = 1 lượt mỗi câu). Màn chờ, bấm Next / Check / Nộp và trang kết quả không tốn lượt nào. Chỉ khi cần thì mới gọi thêm: trả lời lại câu bị sót, nhận diện layout lạ, hoặc gỡ kẹt. Mỗi màn hình **tối đa 3 lượt**; nếu trang vẫn không sang câu mới thì quiz dừng và báo, bạn chuyển sang chế độ **Agent** để xử lý.
+- Chế độ **Agent** không giới hạn số lượt gọi: chạy đến khi xong việc, hỏi bạn, hoặc bạn bấm ■.
 
 ### Thanh trên cùng và lịch sử
 

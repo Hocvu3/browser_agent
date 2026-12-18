@@ -11,7 +11,7 @@ import { serialize } from "../../observe";
 import { LEARN_SYSTEM } from "../../prompts";
 import { GeneralAgentSkill } from "../general";
 import { answerQuestions, fillAnswer, verifyAndRepair, type FillReport } from "./answerer";
-import { qKey, saveProfile, type QuizRun } from "./quiz-context";
+import { callsLeft, MAX_CALLS_PER_SCREEN, qKey, saveProfile, type QuizRun } from "./quiz-context";
 import { tr } from "../../../../shared/i18n";
 
 export abstract class QuizState {
@@ -38,6 +38,16 @@ async function pageSays(r: QuizRun, re: RegExp): Promise<boolean> {
 const looksFinished = (r: QuizRun) => pageSays(r, END_RE);
 
 const RESULT_RE = /(score|điểm|correct|đúng|kết quả|result|thank|cảm ơn|đã ghi nhận|submitted|recorded|hoàn thành|completed|\b\d+\s*\/\s*\d+\b)/i;
+
+/** The screen used up its model calls without moving on: stop instead of spending more. */
+function outOfCalls(r: QuizRun): DoneState {
+  return new DoneState(
+    tr(
+      `Dừng: đã gọi model ${MAX_CALLS_PER_SCREEN} lần trên màn hình này mà trang không chuyển sang câu mới. Đã điền ${r.answered} câu. Bạn có thể chuyển sang chế độ Agent để xử lý trang này.`,
+      `Stopped: ${MAX_CALLS_PER_SCREEN} model calls on this screen and the page did not move on to new questions. Filled ${r.answered} questions. Switch to Agent mode to handle this page.`,
+    ),
+  );
+}
 
 async function click(r: QuizRun, ref: number): Promise<boolean> {
   const res = await r.ctx.exec.run({ do: "click", ref }, { trusted: !!r.profile?.preferCdp });
@@ -85,6 +95,8 @@ export class ObserveState extends QuizState {
       r.idleSince = undefined;
       const n = (r.seen.get(pm.fingerprint) || 0) + 1;
       r.seen.set(pm.fingerprint, n);
+      // New questions on screen: this screen gets its own model-call budget.
+      if (n === 1) r.callMark = ctx.llm.stats.length;
       if (n > 4) return new StuckState("the same questions keep coming back");
     }
 
@@ -142,6 +154,7 @@ export class AnswerState extends QuizState {
   async run(r: QuizRun): Promise<QuizState | null> {
     const { ctx } = r;
     const s = ctx.settings();
+    if (callsLeft(r) <= 0) return outOfCalls(r);
     ctx.emit({ type: "status", text: tr(`Đang trả lời ${this.qs.length} câu…`, `Answering ${this.qs.length} questions…`) });
     const reports: FillReport[] = [];
     const answers = await answerQuestions(r, this.qs, async (q, a) => {
@@ -284,6 +297,7 @@ export class LearnState extends QuizState {
 
   async run(r: QuizRun): Promise<QuizState | null> {
     const { ctx } = r;
+    if (callsLeft(r) <= 0) return outOfCalls(r);
     r.llmLearned = true;
     ctx.emit({ type: "status", text: tr("Layout lạ → nhờ model nhận diện cấu trúc (1 lần, sẽ được lưu cho site này)…", "Unknown layout → asking the model to map it (once; saved for this site)…") });
     const snap = await ctx.bridge.snapshot();
@@ -377,8 +391,11 @@ export class StuckState extends QuizState {
     const { ctx } = r;
     r.stuckRounds++;
     if (r.stuckRounds > 3) return new DoneState(tr(`Dừng lại: ${this.reason}. Đã điền ${r.answered} câu.`, `Stopped: ${this.reason}. Filled ${r.answered} questions.`));
+    const left = callsLeft(r);
+    if (left <= 0) return outOfCalls(r);
     ctx.emit({ type: "step", text: tr(`Kẹt: ${this.reason} → để agent tổng quát xử lý vài bước`, `Stuck: ${this.reason} → letting the general agent handle it`), icon: "warn" });
     const helper = new GeneralAgentSkill({
+      maxCalls: left,
       hide: ["answer_quiz", "open_tab", "switch_tab", "list_tabs"],
       extraSystem:
         "You are helping an automatic quiz filler that got stuck. Your only job: bring the page to the next question(s) or to the end — close popups, press Start/Next/Continue/OK, scroll, or answer a missed required field. Do NOT press the final Submit / Nộp bài / Finish button of the quiz. Call finish as soon as new questions are visible, or explain why it is impossible.",

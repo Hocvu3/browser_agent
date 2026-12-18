@@ -108,6 +108,8 @@ export interface GeneralOptions {
   extraSystem?: string;
   /** Tools to hide (e.g. answer_quiz when called from the quiz skill). */
   hide?: string[];
+  /** Most model calls this run may make (the quiz's "unstuck" helper). Agent mode has no limit. */
+  maxCalls?: number;
 }
 
 interface Outcome {
@@ -149,6 +151,11 @@ export class GeneralAgentSkill implements Skill {
     // No step limit: the run ends when the model finishes, asks the user, or the user presses Stop.
     for (let step = 0; ; step++) {
       checkAbort(ctx);
+      if (this.opts.maxCalls != null && step >= this.opts.maxCalls) {
+        const summary = `Stopped after ${this.opts.maxCalls} model calls.`;
+        this.transcript.push({ role: "assistant", content: summary });
+        return { summary };
+      }
       ctx.emit({ type: "status", text: step === 0 ? tr("Đang đọc trang và suy nghĩ…", "Reading the page and thinking…") : tr("Đang suy nghĩ bước tiếp…", "Thinking about the next step…") });
 
       const outcomes = new Map<string, Promise<Outcome>>();
