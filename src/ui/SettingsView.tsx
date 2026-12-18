@@ -29,6 +29,8 @@ const key = (x: Settings) => JSON.stringify({ ...x, activeModelId: "" });
 export function SettingsView({ settings, onSave }: { settings: Settings; onSave: (s: Settings) => Promise<void> }) {
   const [s, setS] = useState<Settings>(settings);
   const [open, setOpen] = useState<string | null>(null);
+  // Providers / Models sections: collapsed like the others, open when still empty.
+  const [sec, setSec] = useState({ providers: !settings.providers.length, models: !settings.models.length });
   const [models, setModels] = useState<Record<string, string[]>>({});
   const [msg, setMsg] = useState<Record<string, string>>({});
   const [base, setBase] = useState(() => key(settings));
@@ -68,11 +70,12 @@ export function SettingsView({ settings, onSave }: { settings: Settings; onSave:
   const updModel = (id: string, patch: Partial<ModelEntry>) => upd({ models: s.models.map((m) => (m.id === id ? { ...m, ...patch } : m)) });
   const note = (k: string, v: string) => setMsg((m) => ({ ...m, [k]: v }));
   const toggle = (id: string) => setOpen(open === id ? null : id);
-  const provName = (id: string) => s.providers.find((p) => p.id === id)?.name || "?";
+  const provName = (id: string) => s.providers.find((p) => p.id === id)?.name || "chưa chọn provider";
 
   function addModel() {
     const m: ModelEntry = { id: uid("m"), label: "Model mới", providerId: s.providers[0]?.id || "", model: "", reasoning: "default" };
     upd({ models: [...s.models, m] });
+    setSec((x) => ({ ...x, models: true }));
     setOpen(m.id);
   }
 
@@ -80,6 +83,7 @@ export function SettingsView({ settings, onSave }: { settings: Settings; onSave:
     const pr = getPreset(presetId);
     const p: ProviderConfig = { id: uid("p"), name: pr.name, preset: pr.id, protocol: pr.protocol, baseUrl: pr.baseUrl, apiKey: "", headers: pr.headers };
     upd({ providers: [...s.providers, p] });
+    setSec((x) => ({ ...x, providers: true }));
     setOpen(p.id);
   }
 
@@ -120,11 +124,96 @@ export function SettingsView({ settings, onSave }: { settings: Settings; onSave:
         </div>
       </section>
 
-      <section class="sec">
-        <div class="sec-h">
-          Models
-          <button class="icon ghost" title="Thêm model" onClick={addModel}><IconPlus size={15} /></button>
-        </div>
+      <details class="sec" open={sec.providers} onToggle={(e) => setSec((x) => ({ ...x, providers: (e.target as HTMLDetailsElement).open }))}>
+        <summary class="sec-h">
+          <span class="grow">Providers{s.providers.length ? ` (${s.providers.length})` : ""}</span>
+          <span onClick={(e) => e.preventDefault()}>
+          <Dropdown
+            name="add-provider"
+            title="Thêm provider"
+            align="right"
+            value=""
+            trigger={<IconPlus size={15} />}
+            options={PRESETS.map((x) => ({ value: x.id, label: x.name, hint: x.baseUrl ? shortUrl(x.baseUrl) : undefined }))}
+            onChange={addProvider}
+          />
+          </span>
+          <IconChevron size={14} />
+        </summary>
+        {!s.providers.length && <div class="hint">Chưa có provider. Bấm + và chọn loại; 9router chọn "OpenAI-compatible", Base URL http://localhost:20128/v1.</div>}
+        {s.providers.map((p) => {
+          const pr = getPreset(p.preset);
+          const keyOk = !pr.needsKey || !!p.apiKey;
+          return (
+            <div key={p.id}>
+              <div class={`li ${open === p.id ? "open" : ""}`} onClick={() => toggle(p.id)}>
+                <span class={`dot ${keyOk ? "ok" : "warn"}`} title={keyOk ? "" : "Chưa có API key"} />
+                <div class="main">
+                  <div class="name">{p.name}</div>
+                  <div class="sub">{msg[p.id] || `${shortUrl(p.baseUrl)}${keyOk ? "" : " · chưa có key"}`}</div>
+                </div>
+                <div class="acts" onClick={(e) => e.stopPropagation()}>
+                  <button class="icon ghost" title="Kiểm tra kết nối" onClick={() => fetchModels(p)}><IconRefresh size={15} /></button>
+                  <button class="icon ghost" title="Sửa" onClick={() => toggle(p.id)}><IconPencil size={15} /></button>
+                  <button class="icon ghost" title="Xoá" onClick={() => upd({ providers: s.providers.filter((x) => x.id !== p.id) })}><IconTrash size={15} /></button>
+                </div>
+              </div>
+              {open === p.id && (
+                <div class="edit">
+                  <div class="grid2">
+                    <div class="f">
+                      <label>Tên</label>
+                      <input value={p.name} onInput={(e) => updProv(p.id, { name: (e.target as HTMLInputElement).value })} />
+                    </div>
+                    <div class="f">
+                      <label>Loại</label>
+                      <Dropdown
+                        variant="field"
+                        value={p.preset}
+                        options={PRESETS.map((x) => ({ value: x.id, label: x.name }))}
+                        onChange={(v) => {
+                          const np = getPreset(v);
+                          updProv(p.id, { preset: np.id, protocol: np.protocol, baseUrl: np.baseUrl || p.baseUrl, headers: np.headers });
+                        }}
+                      />
+                    </div>
+                  </div>
+                  <div class="f">
+                    <label>Base URL</label>
+                    <input value={p.baseUrl} placeholder="vd. http://localhost:20128/v1" onInput={(e) => updProv(p.id, { baseUrl: (e.target as HTMLInputElement).value })} />
+                  </div>
+                  <div class="f">
+                    <label>API key</label>
+                    <input type="password" value={p.apiKey} placeholder={pr.needsKey ? "sk-…" : "không bắt buộc"} onInput={(e) => updProv(p.id, { apiKey: (e.target as HTMLInputElement).value })} />
+                  </div>
+                  {pr.help && <div class="hint">{pr.help}</div>}
+                  {(pr.suggest.fast || pr.suggest.smart) && (
+                    <button class="link" onClick={() => addSuggested(p)}>+ Thêm model gợi ý</button>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </details>
+
+      <details class="sec" open={sec.models} onToggle={(e) => setSec((x) => ({ ...x, models: (e.target as HTMLDetailsElement).open }))}>
+        <summary class="sec-h">
+          <span class="grow">Models{s.models.length ? ` (${s.models.length})` : ""}</span>
+          <button
+            class="icon ghost"
+            title={s.providers.length ? "Thêm model" : "Thêm provider trước"}
+            disabled={!s.providers.length}
+            onClick={(e) => {
+              e.preventDefault();
+              addModel();
+            }}
+          >
+            <IconPlus size={15} />
+          </button>
+          <IconChevron size={14} />
+        </summary>
+        {!s.models.length && <div class="hint">{s.providers.length ? "Chưa có model. Bấm + để thêm." : "Thêm provider ở trên trước, rồi thêm model."}</div>}
         {s.models.map((m) => (
           <div key={m.id}>
             <div class={`li ${open === m.id ? "open" : ""}`} onClick={() => toggle(m.id)}>
@@ -136,7 +225,7 @@ export function SettingsView({ settings, onSave }: { settings: Settings; onSave:
               <div class="acts" onClick={(e) => e.stopPropagation()}>
                 <button class="icon ghost" title="Benchmark" onClick={() => bench(m)}><IconGauge size={15} /></button>
                 <button class="icon ghost" title="Sửa" onClick={() => toggle(m.id)}><IconPencil size={15} /></button>
-                <button class="icon ghost" title="Xoá" disabled={s.models.length <= 1} onClick={() => upd({ models: s.models.filter((x) => x.id !== m.id) })}><IconTrash size={15} /></button>
+                <button class="icon ghost" title="Xoá" onClick={() => upd({ models: s.models.filter((x) => x.id !== m.id) })}><IconTrash size={15} /></button>
               </div>
             </div>
             {open === m.id && (
@@ -173,76 +262,8 @@ export function SettingsView({ settings, onSave }: { settings: Settings; onSave:
             )}
           </div>
         ))}
-      </section>
+      </details>
 
-      <section class="sec">
-        <div class="sec-h">
-          Providers
-          <Dropdown
-            name="add-provider"
-            title="Thêm provider"
-            align="right"
-            value=""
-            trigger={<IconPlus size={15} />}
-            options={PRESETS.map((x) => ({ value: x.id, label: x.name, hint: x.baseUrl ? shortUrl(x.baseUrl) : undefined }))}
-            onChange={addProvider}
-          />
-        </div>
-        {s.providers.map((p) => {
-          const pr = getPreset(p.preset);
-          const keyOk = !pr.needsKey || !!p.apiKey;
-          return (
-            <div key={p.id}>
-              <div class={`li ${open === p.id ? "open" : ""}`} onClick={() => toggle(p.id)}>
-                <span class={`dot ${keyOk ? "ok" : "warn"}`} title={keyOk ? "" : "Chưa có API key"} />
-                <div class="main">
-                  <div class="name">{p.name}</div>
-                  <div class="sub">{msg[p.id] || `${shortUrl(p.baseUrl)}${keyOk ? "" : " · chưa có key"}`}</div>
-                </div>
-                <div class="acts" onClick={(e) => e.stopPropagation()}>
-                  <button class="icon ghost" title="Kiểm tra kết nối" onClick={() => fetchModels(p)}><IconRefresh size={15} /></button>
-                  <button class="icon ghost" title="Sửa" onClick={() => toggle(p.id)}><IconPencil size={15} /></button>
-                  <button class="icon ghost" title="Xoá" disabled={s.providers.length <= 1} onClick={() => upd({ providers: s.providers.filter((x) => x.id !== p.id) })}><IconTrash size={15} /></button>
-                </div>
-              </div>
-              {open === p.id && (
-                <div class="edit">
-                  <div class="grid2">
-                    <div class="f">
-                      <label>Tên</label>
-                      <input value={p.name} onInput={(e) => updProv(p.id, { name: (e.target as HTMLInputElement).value })} />
-                    </div>
-                    <div class="f">
-                      <label>Loại</label>
-                      <Dropdown
-                        variant="field"
-                        value={p.preset}
-                        options={PRESETS.map((x) => ({ value: x.id, label: x.name }))}
-                        onChange={(v) => {
-                          const np = getPreset(v);
-                          updProv(p.id, { preset: np.id, protocol: np.protocol, baseUrl: np.baseUrl || p.baseUrl, headers: np.headers });
-                        }}
-                      />
-                    </div>
-                  </div>
-                  <div class="f">
-                    <label>Base URL</label>
-                    <input value={p.baseUrl} onInput={(e) => updProv(p.id, { baseUrl: (e.target as HTMLInputElement).value })} />
-                  </div>
-                  <div class="f">
-                    <label>API key</label>
-                    <input type="password" value={p.apiKey} placeholder={pr.needsKey ? "sk-…" : "không bắt buộc"} onInput={(e) => updProv(p.id, { apiKey: (e.target as HTMLInputElement).value })} />
-                  </div>
-                  {pr.help && <div class="hint">{pr.help}</div>}
-                  {(pr.suggest.fast || pr.suggest.smart) && (
-                    <button class="link" onClick={() => addSuggested(p)}>+ Thêm model gợi ý</button>
-                  )}
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </section>
 
       <details class="sec">
         <summary class="sec-h">

@@ -27,6 +27,12 @@ const ui = await ctx.newPage();
 await ui.setViewportSize({ width: 400, height: 720 });
 await ui.goto(`chrome-extension://${id}/sidepanel.html`);
 const tabId = await ui.evaluate(async () => (await chrome.tabs.query({ url: "http://localhost:5173/*" }))[0].id);
+// Fresh install: nothing configured yet.
+await ui.waitForSelector("textarea");
+await ui.screenshot({ path: path.join(OUT, "fresh-1-chat.png") });
+await ui.click("button[title='Cài đặt']");
+await ui.waitForSelector(".set");
+await ui.screenshot({ path: path.join(OUT, "fresh-2-settings.png") });
 await ui.evaluate(() =>
   chrome.storage.local.set({
     fa_settings: {
@@ -67,15 +73,19 @@ for (const theme of ["dark", "light"]) {
   await ui.click("button[title='Cài đặt']");
   await ui.waitForSelector(".set");
   await ui.screenshot({ path: path.join(OUT, `${theme}-4-settings.png`) });
-  await ui.click(".sec .li >> nth=0");
-  await ui.fill(".edit input >> nth=0", theme === "dark" ? "9Router Turbo ⚡" : "9Router Turbo");
+  for (const sum of await ui.$$("details:not([open]) > summary")) {
+    if (/Providers|Models/.test(await sum.textContent())) await sum.click();
+  }
+  const MODELS = "details:has(> summary:has-text('Models'))";
+  await ui.click(`${MODELS} .li >> nth=0`);
+  await ui.fill(`${MODELS} .edit input >> nth=0`, theme === "dark" ? "9Router Turbo ⚡" : "9Router Turbo");
   await ui.waitForSelector(".saved.show", { timeout: 3000 });
   await ui.screenshot({ path: path.join(OUT, `${theme}-4b-autosaved.png`) });
-  await ui.click(".edit .dd.field .dd-btn >> nth=1");
+  await ui.click(`${MODELS} .edit .dd.field .dd-btn >> nth=1`);
   await ui.waitForTimeout(250);
   await ui.screenshot({ path: path.join(OUT, `${theme}-5-settings-model-open.png`) });
   await ui.keyboard.press("Escape");
-  await ui.click(".sec .li >> nth=0");
+  await ui.click(`${MODELS} .li >> nth=0`);
   for (const sum of await ui.$$("details > summary")) await sum.click();
   await ui.waitForTimeout(250);
   await ui.evaluate(() => document.querySelector(".set").scrollTo(0, 1e6));

@@ -138,8 +138,10 @@ input.switch:checked::after { transform: translateX(14px); }
 .sec-h { display: flex; align-items: center; justify-content: space-between; min-height: 28px; margin-bottom: 4px; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
 details > summary { list-style: none; cursor: pointer; }
 details > summary::-webkit-details-marker { display: none; }
-details > summary .ic { transition: transform .15s; transform: rotate(-90deg); }
-details[open] > summary .ic { transform: none; }
+details > summary > .ic { transition: transform .15s; transform: rotate(-90deg); }
+details[open] > summary > .ic { transform: none; }
+.sec-h .grow { flex: 1; }
+.sec-h button.icon { padding: 4px; }
 details[open] > summary { margin-bottom: 6px; }
 .li { display: flex; align-items: center; gap: 10px; margin: 0 -8px; padding: 6px 8px; border-radius: 8px; cursor: pointer; }
 .li:hover, .li.open { background: var(--hover); }
@@ -189,3 +191,4 @@ input:focus, select:focus { outline: none; border-color: var(--accent); }
 
 textarea.code { font: 11.5px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; resize: vertical; word-break: break-all; }
 button.on-outline { border-color: var(--accent); color: var(--accent); }
+.dd-btn.add-model { color: var(--accent); }

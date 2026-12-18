@@ -46,7 +46,7 @@ export class LLMGateway {
     let a = this.adapters.get(providerId);
     if (!a) {
       const cfg = this.settings.providers.find((p) => p.id === providerId);
-      if (!cfg) throw new LLMError(`Provider ${providerId} is not configured. Open Settings.`, 0, false, "bad_request");
+      if (!cfg) throw new LLMError("Model đang chọn chưa gắn provider (hoặc provider đã bị xoá). Vào Cài đặt → Models để chọn provider.", 0, false, "bad_request");
       a = createAdapter(cfg);
       this.adapters.set(providerId, a);
     }
@@ -55,7 +55,7 @@ export class LLMGateway {
 
   entry(modelId?: string): ModelEntry {
     const m = modelId ? this.settings.models.find((x) => x.id === modelId) : activeModel(this.settings);
-    if (!m?.providerId || !m.model) throw new LLMError("No model selected. Add one in Settings → Models.", 0, false, "bad_request");
+    if (!m?.providerId || !m.model) throw new LLMError("Chưa có model nào. Vào Cài đặt → Providers để thêm provider, rồi Models để thêm model.", 0, false, "bad_request");
     return m;
   }
 

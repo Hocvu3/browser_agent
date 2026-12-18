@@ -33,22 +33,11 @@ export interface Settings {
   language: "vi" | "en";
 }
 
+/** A fresh install starts empty: the user adds their own providers and models. */
 export const DEFAULT_SETTINGS: Settings = {
-  providers: [
-    {
-      id: "p_9router",
-      name: "9router",
-      preset: "custom",
-      protocol: "openai",
-      baseUrl: "http://localhost:20128/v1",
-      apiKey: "",
-    },
-  ],
-  models: [
-    { id: "m_turbo", label: "9Router Turbo", providerId: "p_9router", model: "9Router_Turbo", reasoning: "default" },
-    { id: "m_normal", label: "9Router Normal", providerId: "p_9router", model: "9Router_Normal", reasoning: "default" },
-  ],
-  activeModelId: "m_turbo",
+  providers: [],
+  models: [],
+  activeModelId: "",
   cdpMode: "fallback",
   vision: true,
   settleMs: 200,
@@ -89,8 +78,7 @@ function migrate(s: Record<string, unknown>): Partial<Settings> {
 export function normalizeSettings(raw: unknown): Settings {
   const s = migrate({ ...((raw as Record<string, unknown>) || {}) });
   const out: Settings = { ...DEFAULT_SETTINGS, ...s };
-  if (!out.models.length) out.models = DEFAULT_SETTINGS.models;
-  if (!out.models.some((m) => m.id === out.activeModelId)) out.activeModelId = out.models[0].id;
+  if (!out.models.some((m) => m.id === out.activeModelId)) out.activeModelId = out.models[0]?.id || "";
   return out;
 }
 

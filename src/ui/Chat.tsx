@@ -4,7 +4,7 @@ import { AgentOrchestrator, type Mode } from "../core/agent/orchestrator";
 import type { Settings } from "../shared/settings";
 import { ChoiceCard, type ChoiceItem } from "./ChoiceCard";
 import { Dropdown } from "./Dropdown";
-import { IconListChecks, IconPointer, IconSend, IconSettings, IconStop, IconWand, IconZap } from "./icons";
+import { IconListChecks, IconPlus, IconPointer, IconSend, IconSettings, IconStop, IconWand, IconZap } from "./icons";
 import { sessions, type Session } from "./sessions";
 
 type Item =
@@ -253,15 +253,21 @@ export function Chat({ settings, session, onPickModel, onBusy, onManageModels }:
           <div class="row">
             <Dropdown name="mode" title="Chế độ" value={mode} options={MODES} onChange={setMode} />
             <span class="grow" />
-            <Dropdown
-              name="model"
-              title="Model"
-              align="right"
-              value={settings.activeModelId}
-              options={settings.models.map((m) => ({ value: m.id, label: m.label, hint: m.model }))}
-              onChange={onPickModel}
-              footer={{ label: <><IconSettings size={14} /> Quản lý model</>, onClick: onManageModels }}
-            />
+            {settings.models.length ? (
+              <Dropdown
+                name="model"
+                title="Model"
+                align="right"
+                value={settings.activeModelId}
+                options={settings.models.map((m) => ({ value: m.id, label: m.label, hint: m.model }))}
+                onChange={onPickModel}
+                footer={{ label: <><IconSettings size={14} /> Quản lý model</>, onClick: onManageModels }}
+              />
+            ) : (
+              <button class="dd-btn add-model" data-dd="model" onClick={onManageModels} title="Chưa có model: mở Cài đặt để thêm">
+                <IconPlus size={14} /> Thêm model
+              </button>
+            )}
             {busy ? (
               <button class="danger icon round" onClick={() => orch.current!.stop()} title="Dừng"><IconStop /></button>
             ) : (

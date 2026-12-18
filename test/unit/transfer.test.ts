@@ -3,7 +3,9 @@ import { exportSettings, importSettings } from "../../src/shared/transfer";
 
 const settings = {
   ...DEFAULT_SETTINGS,
-  providers: [{ ...DEFAULT_SETTINGS.providers[0], apiKey: "sk-secret-123" }],
+  providers: [{ id: "p", name: "9router", preset: "custom", protocol: "openai" as const, baseUrl: "http://localhost:20128/v1", apiKey: "sk-secret-123" }],
+  models: [{ id: "m", label: "Turbo", providerId: "p", model: "9Router_Turbo" }],
+  activeModelId: "m",
   theme: "dark" as const,
 };
 

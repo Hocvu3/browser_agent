@@ -25,13 +25,13 @@ Sau khi publish (xem [PUBLISHING.md](PUBLISHING.md)), người dùng chỉ cần
 
 ## 2. Cấu hình model (9router)
 
-Mở side panel, bấm icon ⚙ (Cài đặt) ở góc phải trên. Trên cùng là **Giao diện** (Auto / Tối / Sáng). Mọi thay đổi **tự lưu** sau nửa giây và hiện ✓ **Đã lưu** ở dưới, không cần bấm nút. Mỗi model và provider là một dòng: bấm vào dòng để mở phần sửa; rê chuột để hiện các icon: đo tốc độ (benchmark), sửa, xoá.
+Mở side panel, bấm icon ⚙ (Cài đặt) ở góc phải trên. Trên cùng là **Giao diện** (Auto / Tối / Sáng). Mọi thay đổi **tự lưu** sau nửa giây và hiện ✓ **Đã lưu** ở dưới, không cần bấm nút. Cài mới thì **chưa có provider và model nào** (ô model dưới khung chat hiện **+ Thêm model**). **Providers** và **Models** là hai mục gập/mở như các mục khác, tiêu đề có số lượng và nút **+**. Mỗi model và provider là một dòng: bấm vào dòng để mở phần sửa; rê chuột để hiện các icon: đo tốc độ (benchmark), sửa, xoá.
 
-1. **Providers**: provider `9router` đã có sẵn với Base URL `http://localhost:20128/v1` (loại **OpenAI-compatible**: 9router không cần loại riêng). Chấm vàng nghĩa là chưa có key, chấm xanh là đã đủ.
-   - Mở dòng `9router`, điền **API key**. Nếu 9router báo `401 Missing API key` nghĩa là bản 9router của bạn đang bật xác thực, bắt buộc phải có key.
+1. **Providers**: bấm **+** cạnh PROVIDERS → **OpenAI-compatible (9router, custom)**, đặt tên `9router`, Base URL `http://localhost:20128/v1`. Chấm vàng nghĩa là chưa có key, chấm xanh là đã đủ.
+   - Điền **API key**. Nếu 9router báo `401 Missing API key` nghĩa là bản 9router của bạn đang bật xác thực, bắt buộc phải có key.
    - Nếu 9router chạy trên máy khác hoặc server, sửa lại Base URL, ví dụ `https://router.example.com/v1`.
    - Bấm icon ↻ để kiểm tra kết nối; kết quả hiện ngay dưới tên provider.
-2. **Models**: danh sách model để chọn ở ô dưới khung chat, giống chọn Opus hay Sonnet. Mặc định có sẵn `9Router Turbo` (nhanh) và `9Router Normal` (chậm mà chắc). Chấm tím là model đang dùng.
+2. **Models**: danh sách model để chọn ở ô dưới khung chat, giống chọn Opus hay Sonnet. Bấm **+** cạnh MODELS, đặt tên (vd. `9Router Turbo`), chọn provider và model id (vd. `9Router_Turbo` cho nhanh, `9Router_Normal` cho chậm mà chắc). Chấm cam là model đang dùng. Model đầu tiên bạn thêm sẽ được chọn sẵn.
    - Mỗi model gồm: tên, model id (bấm vào ô sẽ tự tải danh sách model của provider để chọn), provider và mức **Reasoning** (Mặc định / Tắt / Thấp / Cao; chỉ có tác dụng với provider hỗ trợ, như OpenAI hay OpenRouter).
    - Bấm **+** cạnh chữ MODELS để thêm. Nếu bạn có **hai key khác nhau** (vd. một key cho model nhanh, một key cho model reasoning): bấm **+** cạnh PROVIDERS → **OpenAI-compatible (9router, custom)** để tạo provider thứ hai cùng URL nhưng khác key, rồi chọn provider đó cho model tương ứng.
    - **Không có tự động chuyển model.** Mọi bước (hành động, trả lời quiz, nhận diện layout lạ) đều chạy bằng đúng model đang chọn. Nếu model lỗi, agent chỉ thử lại trên chính model đó rồi báo lỗi, không tự đổi sang model khác.

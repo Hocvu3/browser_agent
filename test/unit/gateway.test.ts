@@ -41,6 +41,13 @@ describe("LLMGateway", () => {
     expect("roles" in s).toBe(false);
   });
 
+  it("starts empty and explains how to add a model", async () => {
+    const s = normalizeSettings(undefined);
+    expect(s.providers).toEqual([]);
+    expect(s.models).toEqual([]);
+    await expect(new LLMGateway(s).complete({ messages: [] })).rejects.toThrow(/Chưa có model/);
+  });
+
   it("drops the step limit and folds the 9router preset into OpenAI-compatible", () => {
     const s = normalizeSettings({ maxSteps: 40, providers: [{ id: "p", name: "9router", preset: "9router", protocol: "openai", baseUrl: "http://x/v1", apiKey: "" }] });
     expect("maxSteps" in s).toBe(false);
