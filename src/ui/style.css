@@ -268,7 +268,7 @@ button.on-outline { border-color: var(--accent); color: var(--accent); }
 .guide-h b { flex: 1; color: var(--text); }
 .guide ol { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; color: var(--muted); line-height: 1.45; }
 .guide > button { align-self: flex-end; }
-.quiz-line { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 12px; background: var(--hover); color: var(--muted); font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+.quiz-line { white-space: pre-line; display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 12px; background: var(--hover); color: var(--muted); font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
 .quiz-line .qi { flex: none; display: inline-flex; margin-top: 1px; }
 .quiz-line.is-busy .qi { color: var(--accent); animation: qpulse 1s ease-in-out infinite; }
 .quiz-line.is-ok { color: var(--text); background: color-mix(in srgb, var(--ok) 13%, transparent); }

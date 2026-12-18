@@ -38,6 +38,8 @@ Chat → AgentOrchestrator.run(text, mode, tabId)
         └─ không nhận ra → 1 lượt gọi trên snapshot (SCREEN_SYSTEM: pick ref / điền / none)
              none → chờ quizRetryMs rồi đọc lại, tối đa QUIZ_TRIES = 3 lần
         Không bao giờ bấm Next / Check / Submit: người dùng tự chuyển câu.
+        Ghi chú của user nằm trong cùng lượt gọi: model trả {"fill":false} ở dòng đầu nếu user chỉ
+        muốn xem đáp án (không điền), và {"say":"…"} nếu user muốn được giải thích.
 ```
 
 Side panel nói chuyện **trực tiếp** với content script của từng frame (`chrome.tabs.sendMessage` với `frameId`). Service worker không nằm trên đường đi nóng. `TabBridge` đánh số ref toàn cục cho phần tử ở mọi frame.

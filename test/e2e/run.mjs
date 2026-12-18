@@ -44,6 +44,16 @@ const CASES = [
     calls: 6,
     min: 6,
   },
+  // The note is a request: "don't fill, just show me (and explain)" → answers shown, nothing filled.
+  {
+    site: "forms-aria.html",
+    name: "forms-aria (chỉ xem)",
+    task: "Đừng điền, chỉ cho tôi xem đáp án và giải thích ngắn",
+    mode: "quiz",
+    flow: ["solve", { expect: "ok" }],
+    calls: 1,
+    check: (r, lines) => r?.score === 0 && /Hà Nội/.test(lines.join()) && /Giải thích/.test(lines.join()),
+  },
   // A layout no extractor recognises: one model call on the page state finds and picks the answer
   // (and never the site's "Tiếp tục" button).
   { site: "odd-layout.html", task: "", mode: "quiz", flow: ["solve", { expect: "ok" }], calls: 1, check: (r) => r?.picked === "5" && !r.next },
@@ -79,6 +89,9 @@ const CASES = [
     check: (r) =>
       r && r.rc && r.rename && r.hover && r.hidden && r.dbl && r.multi.join() === "Dòng 1,Dòng 3" && r.scrolled && r.deep && r.dropped && r.slider >= 95 && r.canvas && r.upload === "anh-dai-dien.txt:UPLOAD-OK-7777" && r.page && r.css && r.trusted,
   },
+  // Agent mode follows the request's scope on a paged quiz: everything (moving on itself) or this page only.
+  { site: "native-paged.html", name: "agent: làm hết", task: "Làm hết bài này nhưng đừng nộp", mode: "agent", score: true, check: (r) => r?.score === 6 && !r.submitted },
+  { site: "native-paged.html", name: "agent: trang này", task: "Làm trang này thôi", mode: "agent", score: true, check: (r) => r?.score === 3 },
   { site: "hello.html", task: "Điền form liên hệ: tên Nguyen Van A, email a@example.com rồi gửi", mode: "agent", check: (r) => r?.name === "Nguyen Van A" && r?.email === "a@example.com" },
 ];
 
@@ -191,7 +204,9 @@ for (const c of CASES.filter((c) => !only || c.site.includes(only) || c.name?.in
     }
   }
   const ms = Date.now() - t0;
-  const result = await page.evaluate(() => window.__result || null);
+  const result = c.score
+    ? await page.evaluate(() => ({ ...window.score(), submitted: !!window.__result }))
+    : await page.evaluate(() => window.__result || null);
   const log = await ui.evaluate(() => [...document.querySelectorAll(".msg,.step")].map((e) => e.textContent).join("\n"));
   // Quiz mode: one model call per screen of questions (checked with the deterministic mock only).
   const calls = Number(/^(\d+) lượt gọi LLM/.exec(metrics)?.[1] ?? -1);
@@ -244,7 +259,7 @@ async function runQuiz(c, page, ui) {
   const result = await frame().evaluate(() => window.__result || (window.score ? window.score() : null));
   const callsOk = REAL || c.calls == null || calls === c.calls;
   if (!callsOk) console.log(`      expected ${c.calls} LLM calls, got ${calls}`);
-  const pass = ok && callsOk && (c.check ? c.check(result) : (result?.score ?? 0) >= c.min);
+  const pass = ok && callsOk && (c.check ? c.check(result, lines) : (result?.score ?? 0) >= c.min);
   results.push({ site: c.name || c.site, pass, score: result?.score != null ? `${result.score}/${result.total}` : "-", ms, metrics: `${calls} lượt gọi LLM` });
   console.log(`${pass ? "PASS" : "FAIL"}  ${(c.name || c.site).padEnd(22)} score=${results.at(-1).score}  ${ms}ms  ${calls} lượt gọi LLM`);
   if (!pass || process.env.VERBOSE) console.log(lines.map((l) => "      " + l).join("\n"));

@@ -5,6 +5,8 @@
 // One press:
 //   1. read the screen (questions found from the page structure: no model call);
 //   2. questions found → one model call, each answer filled as it streams in, then verified;
+//   The user's note is followed by the same call: "don't fill, just tell me" → the answers are
+//   shown, not filled; "explain" → a line of explanation comes with them.
 //   3. none found (an unusual layout) → one model call on the page state that both checks for
 //      questions and answers them; "no question yet" → wait (Settings) and read again, at most
 //      QUIZ_TRIES reads in all.
@@ -14,7 +16,7 @@ import { serialize } from "../../observe";
 import { SCREEN_SYSTEM } from "../../prompts";
 import { JsonObjectStream } from "../../../llm/stream";
 import { isNavLabel } from "../../../perception/extractors/controls";
-import { answerQuestions, fillAnswer, verifyAndRepair, type FillReport } from "./answerer";
+import { answerQuestions, answerText, fillAnswer, verifyAndRepair, type FillReport } from "./answerer";
 import { newRun, QUIZ_TRIES, saveProfile, type QuizRun } from "./quiz-context";
 import { attachmentContext } from "../../../../shared/attachments";
 import type { Command } from "../../../../shared/types";
@@ -53,10 +55,19 @@ async function solveFound(run: QuizRun): Promise<SkillResult> {
   const qs = run.pm!.questions;
   ctx.emit({ type: "status", text: tr(`Đang giải ${qs.length} câu…`, `Solving ${qs.length} question(s)…`) });
   const reports: FillReport[] = [];
-  const answers = await answerQuestions(run, qs, async (q, a) => {
+  const reply = await answerQuestions(run, qs, async (q, a) => {
     reports.push(await fillAnswer(run, q, a));
   });
-  return finishFills(run, reports, qs.length - answers.length);
+  if (!reply.fill) {
+    const lines = reply.answers.map((a) => answerText(qs.find((q) => q.qid === a.q)!, a));
+    return { summary: shown(lines, reply.say) };
+  }
+  return finishFills(run, reports, qs.length - reply.answers.length, reply.say);
+}
+
+/** The answers as text, not filled in (the user asked so). */
+function shown(lines: string[], say: string[]): string {
+  return [tr("Đáp án (chưa điền vào trang):", "Answers (not filled in):"), ...lines, ...say].join("\n");
 }
 
 /**
@@ -72,16 +83,33 @@ async function solveFromPage(run: QuizRun): Promise<SkillResult | null> {
   const media = run.pm?.media?.length ? `\n\nMedia on the page:\n${run.pm.media.join("\n")}` : "";
   const parser = new JsonObjectStream();
   const reports: FillReport[] = [];
+  const shownLines: string[] = [];
+  const say: string[] = [];
+  let doFill = true;
   let none = false;
   let chain: Promise<void> = Promise.resolve();
   let n = 0;
   const handle = (obj: unknown) => {
-    const o = (obj || {}) as { none?: unknown; pick?: unknown; ref?: unknown; t?: unknown };
+    const o = (obj || {}) as { none?: unknown; pick?: unknown; ref?: unknown; t?: unknown; fill?: unknown; say?: unknown };
     if (o.none) {
       none = true;
       return;
     }
+    if (o.fill === false) {
+      doFill = false;
+      return;
+    }
+    if (typeof o.say === "string" && o.say.trim()) {
+      say.push(o.say.trim());
+      return;
+    }
     const qid = `q${++n}`;
+    if (!doFill) {
+      // Only tell: name what would be picked or typed.
+      const what = Array.isArray(o.pick) ? o.pick.map((g) => byRef.get(Number(g))?.name || `[${g}]`).join(", ") : o.t != null ? String(o.t) : "";
+      if (what) shownLines.push(`${tr("Câu", "Q")} ${n}: ${what}`);
+      return;
+    }
     chain = chain.then(async () => {
       if (Array.isArray(o.pick)) reports.push(await pick(run, qid, o.pick.map(Number), byRef));
       else if (o.ref != null && o.t != null) reports.push(await fill(run, qid, Number(o.ref), String(o.t), byRef));
@@ -105,8 +133,9 @@ async function solveFromPage(run: QuizRun): Promise<SkillResult | null> {
   );
   await chain;
   checkAbort(ctx);
+  if (!doFill && shownLines.length) return { summary: shown(shownLines, say) };
   if (!reports.length && (none || !n)) return null;
-  return finishFills(run, reports, 0);
+  return finishFills(run, reports, 0, say);
 }
 
 type Node = GlobalNode;
@@ -143,7 +172,7 @@ async function fill(run: QuizRun, qid: string, g: number, text: string, byRef: M
 }
 
 /** Check what was filled (redo with real input where the page ignored it) and sum up. */
-async function finishFills(run: QuizRun, reports: FillReport[], skipped: number): Promise<SkillResult> {
+async function finishFills(run: QuizRun, reports: FillReport[], skipped: number, say: string[] = []): Promise<SkillResult> {
   const { ctx } = run;
   await ctx.bridge.settle(80, 1000);
   const fixed = await verifyAndRepair(run, reports);
@@ -153,5 +182,6 @@ async function finishFills(run: QuizRun, reports: FillReport[], skipped: number)
   let summary = tr(`Đã điền ${ok} câu.`, `Filled ${ok} question(s).`);
   if (failed.length) summary += " " + tr("Không điền được: ", "Could not fill: ") + failed.map((f) => `${f.qid} (${f.error || tr("không xác nhận được", "not confirmed")})`).join(", ") + ".";
   if (skipped > 0) summary += " " + tr(`Model bỏ qua ${skipped} câu.`, `The model skipped ${skipped}.`);
+  if (say.length) summary += "\n" + say.join("\n");
   return { summary };
 }

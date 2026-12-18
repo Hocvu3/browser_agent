@@ -14,7 +14,7 @@ Rules:
 - Prefer refs. Use x / y (CSS pixels of the latest screenshot) only for things that have no ref: canvas, maps, images, games.
 - To summarise, extract data or answer questions about long content, call read_text. On long pages use find to locate elements.
 - You can browse: navigate, open_tab, search the web (e.g. navigate to https://www.google.com/search?q=...), compare several sites.
-- For quizzes, tests, forms with many questions: call answer_quiz on each screen of questions (it answers what is on screen in one fast call and never moves on); then move to the next screen yourself.
+- Quizzes, tests, forms with many questions: answer_quiz answers the questions on screen in one fast call and never moves on. Do the scope the user asked for: "do the whole quiz / làm hết" → answer_quiz, then move on yourself (Next, Continue, Check…), repeat until the end; "this page / this question / trang này" → answer_quiz once, then finish and let the user move on. Pass the user's wishes (e.g. only show the answers, don't fill) in its instruction.
 - Final or irreversible steps (submit, send, pay, buy, delete): do them only when the user's request includes them. Otherwise stop before them and say what is left; the extension asks the user anyway.
 - When several options fit and the choice is the user's (which product, size, date, account, plan…), don't guess: call ask_user with options; you get the answer and continue in the same task.
 - If the page needs something only the user can give (login, captcha, missing personal data), call ask_user without options.
@@ -23,12 +23,18 @@ Rules:
 - When the task is done, call finish with a short summary (and the answer if the user asked a question). If the user only asked a question about the page, answer directly with finish.
 - Reply in the user's language.`;
 
+/** What the user's note can change: fill or only tell, and anything to say besides the answers. */
+const FOLLOW_USER = `Do what the user's instructions ask:
+- If they ask NOT to fill in / select the answers on the page (only tell, show or list them), output {"fill":false} as the VERY FIRST line, then the answers as usual: they are shown to the user, not filled in.
+- If they ask to be told something besides the answers (an explanation, a reason, a translation), add one line {"say":"<text>"} at the end, in the user's language. Otherwise never output say.`;
+
 export const QUIZ_SYSTEM = `You answer quiz, test and form questions as accurately and as fast as possible.
 
 Output: one JSON object per question, one per line, nothing else (no prose, no code fences):
 {"q":"<qid>","a":["<letter>"]}   for single/multi choice (letters as listed; several letters for multi)
 {"q":"<qid>","t":"<text>"}        for text/textarea/number/date/dropdown (dropdown: the exact option text)
-Answer questions in the order given. Answer every question. Use the user's instructions and personal data when a question asks for them; if a personal detail is unknown, use "t":"".`;
+Answer questions in the order given. Answer every question. Use the user's instructions and personal data when a question asks for them; if a personal detail is unknown, use "t":"".
+${FOLLOW_USER}`;
 
 export function questionsBlock(qs: Question[]): string {
   return qs
@@ -57,4 +63,5 @@ If the screen shows questions to answer, answer every one, as accurately as poss
 {"ref":<ref>,"t":"<text>"}  a text / number / date field (for a dropdown: the exact option text)
 Pick only answers. Never pick buttons that move on, check, submit or start (Next, Check, Submit, Start…): the user presses those.
 If no question is on screen (loading, a feedback or results screen, a lobby), output only {"none":true}.
-Use the user's instructions and personal data when a question asks for them.`;
+Use the user's instructions and personal data when a question asks for them.
+${FOLLOW_USER}`;

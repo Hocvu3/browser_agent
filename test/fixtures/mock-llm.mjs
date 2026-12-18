@@ -11,8 +11,13 @@ const CORRECT = [
   [/trình duyệt web/i, ["JavaScript"]],
 ];
 
+// The user's note, as a real model would read it: only tell / explain.
+const onlyTell = (user) => /User instructions:[^\n]*(đừng điền|không điền|chỉ (cho|hiện|trả)|don'?t fill|only (tell|show))/i.test(user);
+const explain = (user) => /User instructions:[^\n]*(giải thích|explain)/i.test(user);
+
 function answerQuiz(user) {
   const out = [];
+  if (onlyTell(user)) out.push({ fill: false });
   const blocks = user.split(/\n(?=q\d+|f\d+q\d+ )/i);
   for (const b of blocks) {
     const m = /^(f?\d*q\d+) \[(\w+)[^\]]*\] (.*)$/im.exec(b);
@@ -27,19 +32,20 @@ function answerQuiz(user) {
     const letters = opts.filter((o) => want.some((w) => o.label === w || o.label.endsWith(". " + w) || o.label.endsWith(" " + w))).map((o) => o.l);
     out.push({ q: qid, a: letters.length ? letters : [opts[0]?.l || "A"], c: letters.length ? 0.95 : 0.2 });
   }
+  if (explain(user)) out.push({ say: "Giải thích: Hà Nội là thủ đô, 2 + 3 = 5." });
   return out.map((o) => JSON.stringify(o)).join("\n");
 }
 
 // Quiz on an unrecognised layout: the page state comes as "[ref] role "name"" lines. Pick the
 // refs of the right answers, or say there is no question yet.
 function solveScreen(user) {
-  const out = [];
+  const out = onlyTell(user) ? [{ fill: false }] : [];
   for (const [re, want] of CORRECT) {
     if (!re.test(user)) continue;
     const refs = [...user.matchAll(/\[(\d+)\] [\w-]+ "([^"]*)"/g)].filter((m) => want.includes(m[2].trim())).map((m) => Number(m[1]));
     if (refs.length) out.push({ pick: refs });
   }
-  return out.length ? out.map((o) => JSON.stringify(o)).join("\n") : '{"none":true}';
+  return out.some((o) => o.pick) ? out.map((o) => JSON.stringify(o)).join("\n") : '{"none":true}';
 }
 
 const textOf = (m) => (typeof m.content === "string" ? m.content : (m.content || []).map((p) => p.text || "").join("\n"));
@@ -102,6 +108,16 @@ function generalStep(messages) {
       };
     if (process.env.DEBUG_MOCK) console.error(messages.filter((m) => m.role === "tool").map(textOf).join("\n----\n"));
     return { tool: { name: "finish", args: { summary: "Đã làm xong các thao tác." } } };
+  }
+  // A paged quiz in Agent mode: the scope follows the request ("làm hết" → every page, else this page).
+  if (/"Next page"|"Finish attempt/.test(page)) {
+    const task = textOf(messages.find((m) => m.role === "user") || {});
+    const tools = messages.filter((m) => m.role === "tool").length;
+    const all = /làm hết|cả bài|whole/i.test(task);
+    if (tools === 0) return { tool: { name: "answer_quiz", args: { instruction: "" } } };
+    if (all && tools === 1) return { tool: { name: "act", args: { actions: [{ do: "click", ref: ref(/\[(\d+)\] button "Next page"/) }] } } };
+    if (all && tools === 2) return { tool: { name: "answer_quiz", args: { instruction: "" } } };
+    return { tool: { name: "finish", args: { summary: all ? "Đã làm hết 2 trang, chưa nộp." : "Đã làm trang này." } } };
   }
   // choose-plan: several plans fit → ask the user with options, then click the answer.
   if (/button "Gói Pro"/.test(page)) {

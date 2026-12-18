@@ -25,22 +25,44 @@ export interface FillReport {
   error?: string;
 }
 
-/** Ask the model; call `onAnswer` for each answer while streaming. */
-export async function answerQuestions(run: QuizRun, qs: Question[], onAnswer: (q: Question, a: Answer) => Promise<void>): Promise<Answer[]> {
+/** What the model replied: the answers, whether to fill them in, and anything to tell the user. */
+export interface Reply {
+  answers: Answer[];
+  /** false: the user only wants to see the answers ({"fill":false}). */
+  fill: boolean;
+  say: string[];
+}
+
+/**
+ * Ask the model; call `onAnswer` for each answer while streaming, unless the model said first
+ * that the user doesn't want them filled in.
+ */
+export async function answerQuestions(run: QuizRun, qs: Question[], onAnswer: (q: Question, a: Answer) => Promise<void>): Promise<Reply> {
   const { ctx } = run;
   const pm = run.pm!;
   const parser = new JsonObjectStream();
   const byId = new Map(qs.map((q) => [q.qid.toLowerCase(), q]));
   const got: Answer[] = [];
+  const say: string[] = [];
+  let fill = true;
   let chain: Promise<void> = Promise.resolve();
   const handle = (obj: unknown) => {
+    const o = (obj || {}) as { fill?: unknown; say?: unknown };
+    if (o.fill === false) {
+      fill = false;
+      return;
+    }
+    if (typeof o.say === "string" && o.say.trim()) {
+      say.push(o.say.trim());
+      return;
+    }
     const a = normalize(obj);
     if (!a) return;
     const q = byId.get(a.q.toLowerCase());
     if (!q || got.some((g) => g.q === q.qid)) return;
     a.q = q.qid;
     got.push(a);
-    chain = chain.then(() => onAnswer(q, a));
+    if (fill) chain = chain.then(() => onAnswer(q, a));
   };
   const files = attachmentContext(ctx.chatFiles);
   await ctx.llm.complete(
@@ -57,7 +79,22 @@ export async function answerQuestions(run: QuizRun, qs: Question[], onAnswer: (q
   );
   await chain;
   checkAbort(ctx);
-  return got;
+  return { answers: got, fill, say };
+}
+
+/** "Câu 1: B. Hà Nội — Thủ đô của…": an answer as text (answer first), when shown instead of filled in. */
+export function answerText(q: Question, a: Answer): string {
+  const n = q.qid.replace(/^f\d+/, "").replace(/^q/, "");
+  const about = q.text && !q.text.startsWith("(") ? ` — ${q.text.slice(0, 40)}${q.text.length > 40 ? "…" : ""}` : "";
+  let ans = a.t ?? (a.a || []).join(", ");
+  if (q.options?.length && a.a?.length) {
+    const picks = a.a
+      .map(letterIndex)
+      .filter((i) => i >= 0 && i < q.options!.length)
+      .map((i) => `${String.fromCharCode(65 + i)}. ${q.options![i].label}`);
+    if (picks.length) ans = picks.join(", ");
+  }
+  return `${tr("Câu", "Q")} ${n}: ${ans}${about}`;
 }
 
 function normalize(obj: unknown): Answer | null {

@@ -220,6 +220,12 @@ for (const theme of ["dark", "light"]) {
   await ui.evaluate(() => document.querySelector("[data-solve=go]").click());
   await ui.waitForSelector("[data-quiz-line=empty]", { timeout: 20000 });
   await ui.screenshot({ path: path.join(OUT, `${theme}-17-quiz-empty.png`) });
+  // The note asks only to see the answers: they are listed, not filled in.
+  await site.goto("http://localhost:5173/forms-aria.html");
+  await ui.fill("textarea", "Đừng điền, chỉ cho tôi xem đáp án và giải thích ngắn");
+  await ui.evaluate(() => document.querySelector("[data-solve=go]").click());
+  await ui.waitForSelector("[data-quiz-line=ok]", { timeout: 20000 });
+  await ui.screenshot({ path: path.join(OUT, `${theme}-18-quiz-show-only.png`) });
 }
 await ui.evaluate(async () => { const s = (await chrome.storage.local.get("fa_settings")).fa_settings; await chrome.storage.local.set({ fa_settings: { ...s, mode: "agent", quizGuideSeen: false } }); });
 

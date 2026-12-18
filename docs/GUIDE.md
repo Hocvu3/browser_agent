@@ -98,12 +98,20 @@ Lần đầu chọn Quiz, panel hiện một thẻ hướng dẫn ngắn (theo n
 
 - **Bố cục lạ** (agent không tự nhận ra câu hỏi): trạng thái trang được gửi cho model trong cùng 1 lượt gọi để model vừa tìm vừa giải câu hỏi. Model chỉ được chọn đáp án; nút chuyển câu hoặc nộp bài mà model chọn sẽ bị bỏ qua.
 - **Bấm khi câu hỏi chưa hiện** (màn chờ, màn kết quả): agent chờ một chút rồi đọc lại, tối đa 3 lần. Thời gian chờ mặc định 200ms, chỉnh trong **Cài đặt → Quiz**. Vẫn không có thì báo "Chưa thấy câu hỏi trên trang".
-- **Ô ghi chú và 📎** (tuỳ chọn): thông tin của bạn (tên, lớp…) hoặc tài liệu tham khảo. Chúng được giữ lại và gửi kèm mỗi lần giải.
+- **Ô ghi chú là yêu cầu của bạn**, model đọc nó trong cùng lượt gọi (không tốn thêm lượt, không dò từ khoá):
+  - để trống hoặc không nói gì về việc điền: agent **tự điền** đáp án vào trang;
+  - "đừng điền, chỉ cho tôi xem đáp án": đáp án hiện thành chữ trong panel (vd. "Câu 1: B. Hà Nội — Thủ đô của…"), **trang không bị đụng vào**;
+  - "giải thích ngắn", "dịch câu hỏi"…: thêm phần giải thích dưới kết quả;
+  - thông tin của bạn (tên, lớp…) dùng cho các câu hỏi cần đến.
+- **📎** (tuỳ chọn): tài liệu tham khảo. Ghi chú và file được giữ lại, gửi kèm mỗi lần giải.
 - Nhận diện được: form HTML chuẩn (Moodle, Canvas, Jotform), widget ARIA (Google Forms, MS Forms), quiz làm bằng div / ô màu / nút A-B-C-D (Kahoot, Quizizz, Azota, OLM), shadow DOM, iframe kể cả khác domain (H5P / SCORM trong LMS).
 - Site chỉ nhận click thật: agent điền lại bằng CDP và ghi nhớ site đó (**Cài đặt → Site đã ghi nhớ**).
 - Ảnh, âm thanh, video: model nhận được mô tả và tên file, không xem hay nghe được nội dung. Câu hỏi chỉ có trong ảnh thì model có thể trả lời sai.
 
-Ở chế độ Agent, agent cũng dùng bộ giải này (tool `answer_quiz`) cho từng màn hình câu hỏi, còn việc chuyển câu thì agent tự làm.
+Ở chế độ Agent, agent cũng dùng bộ giải này (tool `answer_quiz`) cho từng màn hình câu hỏi và làm theo đúng phạm vi bạn yêu cầu:
+- "Làm hết bài này" → giải từng màn, **tự bấm Next / Continue** cho đến hết. Chỉ nộp bài khi bạn yêu cầu.
+- "Làm trang này thôi" → giải màn đang hiện rồi dừng, bạn tự chuyển trang.
+- "Chỉ cho tôi đáp án, đừng điền" → đáp án được báo lại trong chat, trang không bị đụng vào.
 
 ### Thanh trên cùng và lịch sử
 
