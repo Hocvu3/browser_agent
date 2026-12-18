@@ -5,7 +5,7 @@
 import type { Command, CommandResult, FrameSnapshot, PageModel, Point, SiteProfile, SnapNode } from "./types";
 
 export interface ContentRpc {
-  ping: { req: {}; res: { ok: true; url: string; top: boolean } };
+  ping: { req: {}; res: { ok: true; url: string; top: boolean; overlay: boolean } };
   snapshot: { req: { maxNodes?: number }; res: FrameSnapshot };
   pageModel: { req: { profile?: SiteProfile | null }; res: PageModel };
   exec: { req: { cmd: Command }; res: CommandResult };
@@ -16,7 +16,10 @@ export interface ContentRpc {
   /** Selector for a ref, so a learnt profile can store it. */
   selectorOf: { req: { ref: number }; res: { selector?: string } };
   events: { req: { clear?: boolean }; res: { events: string[] } };
-  overlay: { req: { state: "show" | "hide"; label?: string }; res: { ok: true } };
+  /** peek / unpeek: hide the frame and cursor for a screenshot, then bring them back. */
+  overlay: { req: { state: "show" | "hide" | "peek" | "unpeek"; label?: string; stop?: string }; res: { ok: true } };
+  /** Move the on-page cursor to a top-frame viewport point; resolves once it is there. */
+  cursor: { req: { x: number; y: number; act?: "move" | "click" | "dbl" | "right" | "down" | "up"; ms?: number }; res: { ok: true } };
   highlight: { req: { ref: number }; res: { ok: true } };
   selection: { req: {}; res: { text: string } };
   /** Main readable text of the page (articles, results, tables). */

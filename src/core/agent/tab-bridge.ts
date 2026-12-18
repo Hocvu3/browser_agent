@@ -28,11 +28,15 @@ export class TabBridge {
   private l2g = new Map<string, number>();
   private nextG = 1;
   private frames: number[] = [0];
+  /** The working frame shown on the page (label, Stop text), to restore after a navigation or on another tab. */
+  private shown: { label?: string; stop?: string } | null = null;
 
   constructor(public tabId: number) {}
 
   setTab(tabId: number): void {
     if (tabId === this.tabId) return;
+    // The frame follows the agent to the tab it works on.
+    if (this.shown) chrome.tabs.sendMessage(this.tabId, { ...envelope("overlay", { state: "hide" }), frameId: 0 }, { frameId: 0 }).catch(() => {});
     this.tabId = tabId;
     this.g2l.clear();
     this.l2g.clear();
@@ -83,13 +87,15 @@ export class TabBridge {
   async ensureInjected(frameId = 0): Promise<void> {
     await this.waitForLoad(8000);
     try {
-      await chrome.tabs.sendMessage(this.tabId, { ...envelope("ping", {}), frameId }, { frameId });
+      const r = (await chrome.tabs.sendMessage(this.tabId, { ...envelope("ping", {}), frameId }, { frameId })) as { res?: { overlay?: boolean } } | undefined;
+      if (frameId === 0 && this.shown && r?.res && !r.res.overlay) void this.overlay("show", this.shown.label, this.shown.stop);
       return;
     } catch {
       /* inject below */
     }
     try {
       await chrome.scripting.executeScript({ target: { tabId: this.tabId, frameIds: [frameId] }, files: [CONTENT_FILE] });
+      if (frameId === 0 && this.shown) void this.overlay("show", this.shown.label, this.shown.stop);
     } catch (e) {
       throw new Error(`Can't access this page (${(e as Error).message}). Browser pages (chrome://, Web Store) are off-limits to extensions.`);
     }
@@ -211,7 +217,15 @@ export class TabBridge {
     return all.flatMap((e) => e.events);
   }
 
-  async overlay(state: "show" | "hide", label?: string): Promise<void> {
-    await this.rpc("overlay", { state, label }, 0, 2000).catch(() => {});
+  async overlay(state: "show" | "hide" | "peek" | "unpeek", label?: string, stop?: string): Promise<void> {
+    if (state === "show") this.shown = { label, stop };
+    if (state === "hide") this.shown = null;
+    await this.rpc("overlay", { state, label, stop }, 0, 2000).catch(() => {});
+  }
+
+  /** Glide the page cursor to a point (top-frame viewport pixels) before a mouse action. */
+  async cursor(p: { x: number; y: number }, act: "move" | "click" | "dbl" | "right" | "down" | "up" = "move", ms?: number): Promise<void> {
+    if (!this.shown) return;
+    await this.rpc("cursor", { x: p.x, y: p.y, act, ms }, 0, 3000).catch(() => {});
   }
 }

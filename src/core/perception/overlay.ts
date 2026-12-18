@@ -1,50 +1,154 @@
-// On-page activity badge with a Stop button, plus a short highlight of the
-// element being acted on. Lives in a closed shadow root so pages can't style it
-// and the snapshotter skips it (OVERLAY_ID).
+// What the user sees on the page while the agent works: a glowing frame around the page, a
+// small Stop tab on its bottom edge, and a cursor that travels to every element the agent
+// clicks, types into, hovers or drags. Lives in a closed shadow root so pages can't style it,
+// ignores the mouse (except the Stop tab), and the snapshotter skips it (OVERLAY_ID).
 
 import { OVERLAY_ID, refs, selfStyled } from "./dom";
 
 let host: HTMLElement | null = null;
 let label: HTMLElement | null = null;
+let stopBtn: HTMLElement | null = null;
+let pill: HTMLElement | null = null;
+let cursor: HTMLElement | null = null;
+let fx: HTMLElement | null = null;
+let shown = false;
+let pos: { x: number; y: number } | null = null;
 
-export function showOverlay(text: string): void {
+const ACCENT = "#d97757";
+
+function build(): void {
+  if (host) return;
+  host = document.createElement("div");
+  host.id = OVERLAY_ID;
+  host.style.cssText = "all:initial;position:fixed;inset:0;z-index:2147483647;pointer-events:none;display:none;";
+  const root = host.attachShadow({ mode: "closed" });
+  root.innerHTML = `
+    <style>
+      .frame{position:fixed;inset:0;pointer-events:none;box-shadow:inset 0 0 0 2px ${ACCENT},inset 0 0 18px 3px rgba(217,119,87,.55);animation:glow 2.2s ease-in-out infinite}
+      @keyframes glow{50%{box-shadow:inset 0 0 0 2px rgba(217,119,87,.75),inset 0 0 34px 8px rgba(217,119,87,.28)}}
+      .pill{position:fixed;left:50%;bottom:0;transform:translateX(-50%);pointer-events:auto;display:flex;align-items:center;gap:10px;
+        font:500 12px/1.2 system-ui,-apple-system,"Segoe UI",sans-serif;color:#fff;background:${ACCENT};border-radius:10px 10px 0 0;
+        padding:5px 5px 5px 12px;box-shadow:0 -2px 10px rgba(0,0,0,.12);transition:opacity .15s,transform .15s;white-space:nowrap}
+      .pill.away{opacity:0;pointer-events:none;transform:translateX(-50%) translateY(100%)}
+      .dot{width:6px;height:6px;border-radius:50%;background:#fff;animation:blink 1s infinite}
+      @keyframes blink{50%{opacity:.35}}
+      button{all:unset;cursor:pointer;background:rgba(0,0,0,.2);border-radius:6px;padding:3px 9px;font-weight:600}
+      button:hover{background:rgba(0,0,0,.32)}
+      .cur{position:fixed;left:0;top:0;width:24px;height:24px;pointer-events:none;opacity:0;
+        transition-property:transform,opacity;transition-timing-function:cubic-bezier(.25,.8,.25,1);will-change:transform}
+      .cur.on{opacity:1}
+      .cur svg{display:block;transform-origin:3px 3px;transition:transform .09s;filter:drop-shadow(0 1px 2px rgba(0,0,0,.4))}
+      .cur.down svg{transform:scale(.82)}
+      .ring{position:fixed;width:30px;height:30px;margin:-15px 0 0 -15px;border-radius:50%;border:2px solid ${ACCENT};pointer-events:none;animation:ring .45s ease-out forwards}
+      .ring.right{border-color:#3b82f6}
+      @keyframes ring{from{transform:scale(.3);opacity:1}to{transform:scale(1.5);opacity:0}}
+      @media (prefers-reduced-motion:reduce){.frame,.dot{animation:none}.cur{transition-duration:0s!important}}
+    </style>
+    <div class="frame"></div>
+    <div class="fx"></div>
+    <div class="cur"><svg width="24" height="24" viewBox="0 0 24 24"><path d="M3 2.5 L3 19 L7.4 14.9 L10.3 21.3 L13.2 20 L10.4 13.8 L16.5 13.6 Z" fill="${ACCENT}" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg></div>
+    <div class="pill"><span class="dot"></span><span class="t"></span><button>Stop</button></div>`;
+  label = root.querySelector(".t");
+  stopBtn = root.querySelector("button");
+  pill = root.querySelector(".pill");
+  cursor = root.querySelector(".cur");
+  fx = root.querySelector(".fx");
+  stopBtn!.addEventListener("click", () => {
+    chrome.runtime.sendMessage({ __fa_event: "stop" }).catch(() => {});
+  });
+  document.documentElement.appendChild(host);
+}
+
+export function showOverlay(text: string, stop = "Stop"): void {
   if (window !== window.top) return;
-  if (!host) {
-    host = document.createElement("div");
-    host.id = OVERLAY_ID;
-    host.style.cssText = "all:initial;position:fixed;z-index:2147483647;right:16px;bottom:16px;";
-    const root = host.attachShadow({ mode: "closed" });
-    root.innerHTML = `
-      <style>
-        .b{font:12px/1.2 system-ui,sans-serif;background:#1f1e1c;color:#ecebe6;border-radius:999px;padding:8px 10px 8px 14px;display:flex;gap:10px;align-items:center;box-shadow:0 4px 16px rgba(0,0,0,.3)}
-        .d{width:8px;height:8px;border-radius:50%;background:#d97757;animation:p 1s infinite}
-        @keyframes p{50%{opacity:.3}}
-        button{all:unset;cursor:pointer;background:#c6613f;color:#fff;border-radius:999px;padding:4px 10px;font-weight:600}
-      </style>
-      <div class="b"><span class="d"></span><span class="t"></span><button>Stop</button></div>`;
-    label = root.querySelector(".t");
-    root.querySelector("button")!.addEventListener("click", () => {
-      chrome.runtime.sendMessage({ __fa_event: "stop" }).catch(() => {});
-    });
-    document.documentElement.appendChild(host);
-  }
+  build();
   if (label) label.textContent = text;
-  host.style.display = "block";
+  if (stopBtn) stopBtn.textContent = stop;
+  // Pages that replace <html> children (SPAs) can drop it: put it back.
+  if (!host!.isConnected) document.documentElement.appendChild(host!);
+  host!.style.display = "block";
+  shown = true;
 }
 
 export function hideOverlay(): void {
   if (host) host.style.display = "none";
+  shown = false;
+  pos = null;
+  cursor?.classList.remove("on", "down");
 }
 
+export function overlayShown(): boolean {
+  return shown;
+}
+
+/** Hide everything for a screenshot, so the model sees the page and not our frame. */
+export async function peekOverlay(hidden: boolean): Promise<void> {
+  if (!host || !shown) return;
+  host.style.visibility = hidden ? "hidden" : "visible";
+  if (hidden) await nextPaint();
+}
+
+export type CursorAct = "move" | "click" | "dbl" | "right" | "down" | "up";
+
+/**
+ * Glide the cursor to a viewport point, then show the press. Resolves when it has arrived, so
+ * the action happens under it. Only in the top frame and only while the agent is working.
+ */
+export async function cursorTo(x: number, y: number, act: CursorAct = "move", ms?: number): Promise<void> {
+  if (window !== window.top || !shown || !cursor) return;
+  // Keep the Stop tab out of the way of a real click near the bottom edge.
+  const r = pill!.getBoundingClientRect();
+  pill!.classList.toggle("away", x > r.left - 30 && x < r.right + 30 && y > r.top - 30);
+  const from = pos || { x: x - 60, y: y + 60 };
+  const dist = Math.hypot(x - from.x, y - from.y);
+  // Hidden tabs throttle timers to ~1s: jump instead of gliding.
+  const dur = document.hidden ? 0 : (ms ?? Math.round(Math.min(260, Math.max(dist > 2 ? 90 : 0, dist / 3))));
+  if (!pos) {
+    cursor.style.transitionDuration = "0ms";
+    cursor.style.transform = `translate(${from.x - 3}px,${from.y - 3}px)`;
+    void cursor.offsetWidth;
+  }
+  cursor.classList.add("on");
+  cursor.style.transitionDuration = `${dur}ms, 150ms`;
+  cursor.style.transform = `translate(${x - 3}px,${y - 3}px)`;
+  pos = { x, y };
+  if (dur) await sleep(dur);
+  if (act === "down") cursor.classList.add("down");
+  else if (act === "up") cursor.classList.remove("down");
+  else if (act === "click" || act === "dbl" || act === "right") {
+    cursor.classList.add("down");
+    ring(x, y, act === "right");
+    if (act === "dbl") setTimeout(() => ring(x, y, false), 110);
+    setTimeout(() => cursor?.classList.remove("down"), 120);
+  }
+}
+
+function ring(x: number, y: number, right: boolean): void {
+  if (!fx) return;
+  const el = document.createElement("div");
+  el.className = right ? "ring right" : "ring";
+  el.style.left = `${x}px`;
+  el.style.top = `${y}px`;
+  fx.appendChild(el);
+  setTimeout(() => el.remove(), 500);
+}
+
+/** Fallback marker for an element the cursor can't reach (a cross-origin frame). */
 export function highlight(ref: number): void {
   const el = refs.get(ref) as HTMLElement | null;
   if (!el?.style) return;
   const prev = el.style.outline;
   selfStyled.add(el);
-  el.style.outline = "2px solid #d97757";
+  el.style.outline = `2px solid ${ACCENT}`;
   setTimeout(() => {
     el.style.outline = prev;
     // After the observer has seen the reset.
     queueMicrotask(() => setTimeout(() => selfStyled.delete(el), 0));
   }, 400);
+}
+
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+function nextPaint(): Promise<void> {
+  return Promise.race([new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))), sleep(120)]);
 }

@@ -291,7 +291,9 @@ export class GeneralAgentSkill implements Skill {
       }
       case "screenshot": {
         const tab = await chrome.tabs.get(ctx.bridge.tabId);
-        const shot = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "jpeg", quality: 60 });
+        // Without our frame and cursor on it.
+        await ctx.bridge.overlay("peek");
+        const shot = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "jpeg", quality: 60 }).finally(() => ctx.bridge.overlay("unpeek"));
         // Scale to the page's CSS pixels, so x / y read off the image work in act.
         const vp = await ctx.bridge.rpc("viewport", {}).catch(() => null);
         const image = vp ? await scaleImage(shot, vp.w, vp.h) : shot;

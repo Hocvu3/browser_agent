@@ -140,7 +140,14 @@ Mỗi thao tác của agent hiện thành một dòng trong chat: click, gõ, ch
 
 ### Dừng
 
-Bấm nút ■ (thay cho nút gửi khi đang chạy) trong side panel, hoặc nút **Stop** trên badge góc phải dưới của trang.
+Bấm nút ■ (thay cho nút gửi khi đang chạy) trong side panel, hoặc nút **Dừng** ở giữa cạnh dưới của trang.
+
+### Trang đang được agent điều khiển trông thế nào
+
+- Viền cam phát sáng quanh trang, kèm thẻ nhỏ "FastAgent đang làm việc… · Dừng" ở giữa cạnh dưới. Khi agent chuyển sang tab khác, viền đi theo tab đó. Nếu trang tải lại hoặc chuyển trang, viền tự hiện lại.
+- Một **con trỏ ảo** màu cam lướt tới từng chỗ agent click, gõ, rê chuột, chuột phải hoặc kéo thả, rồi hiện vòng tròn khi bấm (vòng xanh là chuột phải). Ở mode quiz con trỏ lướt nhanh hơn để không chậm bài.
+- Con trỏ ảo chỉ để bạn nhìn: chuột thật của bạn không bị giữ hay điều khiển. Kể cả khi dùng thao tác thật (CDP), Chrome nhận sự kiện qua debugger còn con trỏ trên màn hình vẫn đứng yên.
+- Khi agent chụp màn hình để gửi cho model, viền và con trỏ được ẩn đi trong lúc chụp.
 
 ### Agent làm được những thao tác nào
 

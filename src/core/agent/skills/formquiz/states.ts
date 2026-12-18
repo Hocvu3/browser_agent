@@ -200,7 +200,7 @@ export class TransitionState extends QuizState {
     const { ctx } = r;
     // Auto-advance? Give the page a moment to move on by itself. Skip the wait only when this site
     // is known to need a button and this screen has one (some sites mix both kinds of screens).
-    const hasButton = !!(r.pm?.controls?.next || r.pm?.controls?.submit);
+    const hasButton = !!(r.pm?.controls?.next || r.pm?.controls?.submit || r.pm?.controls?.check);
     const wait = !this.acted ? 0 : r.profile?.autoAdvance === false ? (hasButton ? 0 : 900) : r.profile?.autoAdvance ? 2500 : 900;
     let pm: PageModel | null = wait ? await waitForChange(r, this.fp, wait) : null;
     if (pm) {

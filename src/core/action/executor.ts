@@ -22,6 +22,8 @@ export class ActionExecutor {
   preferTrusted = false;
   /** The last click that changed nothing on the page; asking for it again means "use the real mouse". */
   private ignored = new Set<string>();
+  /** How long the page cursor glides before an action (ms); unset = by distance, up to 260. Quiz mode keeps it short. */
+  cursorMs?: number;
 
   constructor(
     private bridge: TabBridge,
@@ -39,6 +41,7 @@ export class ActionExecutor {
     const key = cmdKey(cmd);
     const again = !!key && this.ignored.delete(key);
     try {
+      await this.aim(cmd);
       if (again && this.cdpAllowed()) {
         const p = "ref" in cmd && cmd.ref != null ? await this.steadyPoint(cmd.ref) : "x" in cmd && cmd.x != null ? { x: cmd.x, y: cmd.y! } : undefined;
         if (p) {
@@ -88,7 +91,6 @@ export class ActionExecutor {
         return { ok: false, error: "Missing ref (or x and y)" };
       }
       const ref = cmd.ref;
-      void this.bridge.onRef("highlight", ref, (r) => ({ ref: r })).catch(() => {});
 
       if (this.useCdp(opts) && (cmd.do === "click" || cmd.do === "type" || cmd.do === "dblclick" || cmd.do === "hover")) {
         return await this.trusted(cmd, opts);
@@ -158,7 +160,37 @@ export class ActionExecutor {
     if (!p) return undefined;
     await this.cdp.move(this.bridge.tabId, p);
     await new Promise((r) => setTimeout(r, 30));
-    return (await at()) || p;
+    const q = (await at()) || p;
+    if (Math.hypot(q.x - p.x, q.y - p.y) > 3) await this.bridge.cursor(q, "move", 80);
+    return q;
+  }
+
+  /**
+   * Show the action on the page: the cursor glides to the element (or point) first, the way a
+   * person would move the mouse, then the action runs under it. Elements in a cross-origin
+   * frame, which the cursor can't locate, get a short outline instead.
+   */
+  private async aim(cmd: Command): Promise<void> {
+    const act =
+      cmd.do === "click" || cmd.do === "check" || cmd.do === "type" || cmd.do === "select"
+        ? "click"
+        : cmd.do === "dblclick"
+          ? "dbl"
+          : cmd.do === "right_click"
+            ? "right"
+            : cmd.do === "hover" || cmd.do === "scroll" || cmd.do === "press"
+              ? "move"
+              : null;
+    if (!act) return;
+    if ("x" in cmd && cmd.x != null && cmd.y != null && (!("ref" in cmd) || cmd.ref == null)) return this.bridge.cursor({ x: cmd.x, y: cmd.y }, act, this.cursorMs);
+    if (!("ref" in cmd) || cmd.ref == null) return;
+    const ref = cmd.ref;
+    const p = await this.bridge
+      .onRef("point", ref, (r) => ({ ref: r }))
+      .then((x) => x.res.point)
+      .catch(() => undefined);
+    if (p && (p.x || p.y)) return this.bridge.cursor(p, act, this.cursorMs);
+    void this.bridge.onRef("highlight", ref, (r) => ({ ref: r })).catch(() => {});
   }
 
   /** Real mouse input at a point. */
@@ -229,7 +261,19 @@ export class ActionExecutor {
     }
     // HTML5 drag-and-drop is more reliable simulated (real mouse drags need drag interception), so
     // it is tried first even when real input is preferred; only across frames does it go straight to CDP.
-    if (frameId === -1) return this.trustedDrag(cmd, pointOf);
+    // The cursor presses at the start, then travels with the drag.
+    const [from, to] = await Promise.all([pointOf(cmd.ref, cmd.x, cmd.y).catch(() => undefined), pointOf(cmd.to_ref, cmd.to_x, cmd.to_y).catch(() => undefined)]);
+    if (from) await this.bridge.cursor(from, "down");
+    const travel = to ? this.bridge.cursor(to, "up", 260) : Promise.resolve();
+    try {
+      if (frameId === -1) return await this.trustedDrag(cmd, pointOf);
+      return await this.syntheticDrag(cmd, local, frameId, pointOf);
+    } finally {
+      await travel;
+    }
+  }
+
+  private async syntheticDrag(cmd: Extract<Command, { do: "drag" }>, local: Command, frameId: number, pointOf: (ref?: number, x?: number, y?: number) => Promise<Point | undefined>): Promise<CommandResult> {
     const res = (await this.bridge.rpc("exec", { cmd: local }, frameId)) as CommandResult;
     if (!res.ok || !this.cdpAllowed()) return res;
     const mutations = await this.bridge.settle(150, 1500, frameId);

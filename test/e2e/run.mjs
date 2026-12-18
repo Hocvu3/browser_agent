@@ -125,6 +125,12 @@ for (const c of CASES.filter((c) => !only || c.site.includes(only) || c.name?.in
   }
   const t0 = Date.now();
   await ui.click("button.primary");
+  // SHOT=dir: a picture of the site while the agent works (frame, cursor).
+  if (process.env.SHOT) {
+    await page.bringToFront();
+    await page.waitForTimeout(Number(process.env.SHOT_MS || 700));
+    await page.screenshot({ path: path.join(process.env.SHOT, `${(c.name || c.site).replace(/[^\w.-]+/g, "_")}.png`), caret: "initial" });
+  }
   // The panel publishes per-task metrics on <html data-metrics> when a task ends (not shown in the UI).
   let metrics = "TIMEOUT";
   for (const end = Date.now() + (REAL ? 240_000 : 60_000); Date.now() < end; await new Promise((r) => setTimeout(r, 150))) {

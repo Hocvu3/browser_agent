@@ -6,7 +6,7 @@ import { buildSnapshot, findNodes, readText } from "../core/perception/snapshot"
 import { extractPageModel } from "../core/perception/extractors";
 import { eventBuffer } from "../core/perception/events";
 import { elementAt, execCommand, pointOf, verify } from "../core/action/dom-driver";
-import { hideOverlay, highlight, showOverlay } from "../core/perception/overlay";
+import { cursorTo, hideOverlay, highlight, overlayShown, peekOverlay, showOverlay } from "../core/perception/overlay";
 import { accessibleName, cssPath, refs } from "../core/perception/dom";
 import { learnProfile } from "../core/perception/learn";
 import { pageTheme } from "../core/perception/theme";
@@ -27,7 +27,7 @@ export default defineContentScript({
     let frameId = 0;
 
     const handlers: Handlers = {
-      ping: () => ({ ok: true, url: location.href, top: window === window.top }),
+      ping: () => ({ ok: true, url: location.href, top: window === window.top, overlay: overlayShown() }),
       snapshot: (req) => buildSnapshot(frameId, req.maxNodes),
       pageModel: (req) => extractPageModel(frameId, req.profile),
       exec: (req) => {
@@ -42,9 +42,14 @@ export default defineContentScript({
         return { selector: el ? cssPath(el) : undefined };
       },
       events: (req) => ({ events: eventBuffer.take(req.clear !== false) }),
-      overlay: (req) => {
-        if (req.state === "show") showOverlay(req.label || "FastAgent is working…");
-        else hideOverlay();
+      overlay: async (req) => {
+        if (req.state === "show") showOverlay(req.label || "FastAgent is working…", req.stop);
+        else if (req.state === "hide") hideOverlay();
+        else await peekOverlay(req.state === "peek");
+        return { ok: true };
+      },
+      cursor: async (req) => {
+        await cursorTo(req.x, req.y, req.act, req.ms);
         return { ok: true };
       },
       highlight: (req) => {

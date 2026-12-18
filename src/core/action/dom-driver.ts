@@ -462,11 +462,20 @@ export function pointOf(ref: number, focus = false): { ok: boolean; point?: Poin
   let el = refs.get(ref);
   if (!el) return { ok: false, error: "gone" };
   if (el instanceof HTMLInputElement && /^(radio|checkbox)$/.test(el.type) && !isVisible(el)) el = labelElOf(el) || el;
-  (el as HTMLElement).scrollIntoView?.({ block: "center", behavior: "instant" as ScrollBehavior });
+  // Scroll only when it is not fully on screen, as a person would.
+  const b = el.getBoundingClientRect();
+  if (b.top < 0 || b.left < 0 || b.bottom > innerHeight || b.right > innerWidth) (el as HTMLElement).scrollIntoView?.({ block: "center", behavior: "instant" as ScrollBehavior });
   if (focus) (el as HTMLElement).focus?.({ preventScroll: true });
   const r = el.getBoundingClientRect();
   let x = r.left + r.width / 2;
   let y = r.top + r.height / 2;
+  // A wide row (an answer spanning the page): aim near its start, at the radio or the text, where a
+  // person clicks, rather than at the empty middle. Only if that spot still belongs to the element.
+  if (r.width > 240 && !(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement)) {
+    const nx = r.left + 48;
+    const hit = elementAt(nx, y);
+    if (hit && (hit === el || el.contains(hit))) x = nx;
+  }
   // Add the offsets of same-origin parent frames.
   let w: Window = window;
   try {

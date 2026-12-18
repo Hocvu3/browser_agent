@@ -113,8 +113,10 @@ export class AgentOrchestrator {
     let summary = "";
     try {
       await bridge.ensureInjected();
-      await bridge.overlay("show", tr("FastAgent đang làm việc…", "FastAgent is working…"));
+      await bridge.overlay("show", tr("FastAgent đang làm việc…", "FastAgent is working…"), tr("Dừng", "Stop"));
       const skill = await this.route(ctx, text, mode);
+      // Quiz mode races timers: the cursor still shows each click, but barely waits.
+      if (!(skill instanceof GeneralAgentSkill)) exec.cursorMs = 60;
       this.emit({ type: "step", text: skill.name === "formquiz" ? tr("Chế độ quiz/form (nhanh)", "Quiz/form mode (fast)") : tr("Chế độ agent", "Agent mode"), icon: "llm" });
       const res = await skill.run(ctx, text);
       summary = res.summary;
