@@ -30,17 +30,19 @@ export function App({ initialView = "chat", standalone = false }: { initialView?
     await saveSettings(s);
   };
   const toggle = (v: View) => setView(view === v ? "chat" : v);
-  const title = view === "settings" ? "Cài đặt" : view === "history" ? "Lịch sử" : "FastAgent";
+  const title = view === "settings" ? "Cài đặt" : "Lịch sử";
 
   return (
     <div class="app">
-      <div class="top">
-        {view !== "chat" && !standalone ? (
-          <button class="icon ghost" title="Quay lại chat" onClick={() => setView("chat")}><IconBack /></button>
-        ) : (
+      {/* Chrome already shows the extension's name and icon above the side panel, so the chat view
+          shows only the action icons; other views show ← and the page title. */}
+      <div class={`top ${view === "chat" && !standalone ? "bare" : ""}`}>
+        {standalone ? (
           <span class="logo"><IconZap /></span>
+        ) : (
+          view !== "chat" && <button class="icon ghost" title="Quay lại chat" onClick={() => setView("chat")}><IconBack /></button>
         )}
-        <span class="title">{standalone ? "FastAgent · Cài đặt" : title}</span>
+        <span class="title">{standalone ? "FastAgent · Cài đặt" : view === "chat" ? "" : title}</span>
         {!standalone && (
           <>
             <button class="icon ghost" title="Chat mới" disabled={busy} onClick={() => { setSession(blank()); setView("chat"); }}><IconPlus /></button>
