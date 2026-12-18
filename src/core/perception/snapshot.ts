@@ -117,3 +117,28 @@ function shortHref(href: string): string {
     return href.slice(0, 80);
   }
 }
+
+/** Readable text of the page: <main>/<article> if present, else the body. */
+export function readText(maxChars = 20_000): { text: string; truncated: boolean } {
+  const root = (document.querySelector("main,[role=main],article") as HTMLElement | null) || document.body;
+  const raw = (root?.innerText || "").replace(/\n{3,}/g, "\n\n").trim();
+  return { text: raw.slice(0, maxChars), truncated: raw.length > maxChars };
+}
+
+/** Elements (interactive or text) whose name contains all query words. */
+export function findNodes(query: string, limit = 20): SnapNode[] {
+  resetPointerBudget();
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const out: SnapNode[] = [];
+  for (const el of walk(document.body)) {
+    if (out.length >= limit) break;
+    const interactive = isInteractive(el);
+    const name = interactive ? accessibleName(el) : ownText(el, 300);
+    if (!name) continue;
+    const low = name.toLowerCase();
+    if (!words.every((w) => low.includes(w))) continue;
+    if (!isVisible(el)) continue;
+    out.push(interactive ? describeEl(el) : { ref: refs.refOf(el), kind: "text", tag: el.localName, name });
+  }
+  return out;
+}

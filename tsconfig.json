@@ -5,6 +5,7 @@
     "jsxImportSource": "preact",
     "strict": true,
     "noUnusedLocals": true,
+    "noUncheckedIndexedAccess": false,
     "types": ["chrome", "vitest/globals"],
     "skipLibCheck": true
   },

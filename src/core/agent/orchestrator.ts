@@ -1,0 +1,121 @@
+// AgentOrchestrator: the entry point the side panel calls. Routes a request
+// to a skill (IntentRouter, no model call), wires the context, and reports
+// per-task metrics (LLM calls, time, tokens).
+
+import type { Settings } from "../../shared/settings";
+import { LLMGateway } from "../llm/gateway";
+import type { Msg } from "../llm/types";
+import { ActionExecutor } from "../action/executor";
+import { ProfileRepository } from "../memory/profiles";
+import { StopError, type AgentContext, type AgentEvent, type Skill } from "./context";
+import { INTENT_QUIZ } from "./prompts";
+import { FormQuizSkill } from "./skills/formquiz";
+import { GeneralAgentSkill } from "./skills/general";
+import { TabBridge } from "./tab-bridge";
+
+export type Mode = "auto" | "agent" | "quiz";
+
+export class AgentOrchestrator {
+  readonly llm: LLMGateway;
+  readonly profiles = new ProfileRepository();
+  private history: Msg[] = [];
+  private userMessages: string[] = [];
+  private ctrl: AbortController | null = null;
+  private bridge: TabBridge | null = null;
+
+  constructor(
+    private settings: Settings,
+    private emit: (e: AgentEvent) => void,
+    private confirm: (text: string) => Promise<boolean>,
+  ) {
+    this.llm = new LLMGateway(settings);
+  }
+
+  updateSettings(s: Settings): void {
+    this.settings = s;
+    this.llm.updateSettings(s);
+  }
+
+  get running(): boolean {
+    return !!this.ctrl;
+  }
+
+  stop(): void {
+    this.ctrl?.abort();
+  }
+
+  newChat(): void {
+    this.history = [];
+    this.userMessages = [];
+  }
+
+  async run(text: string, mode: Mode, tabId: number): Promise<void> {
+    if (this.ctrl) throw new Error("A task is already running.");
+    const ctrl = (this.ctrl = new AbortController());
+    if (!this.bridge) this.bridge = new TabBridge(tabId);
+    else this.bridge.setTab(tabId);
+    const bridge = this.bridge;
+    const exec = new ActionExecutor(bridge, () => this.settings);
+    this.userMessages.push(text);
+    const ctx: AgentContext = {
+      bridge,
+      exec,
+      llm: this.llm,
+      profiles: this.profiles,
+      settings: () => this.settings,
+      emit: this.emit,
+      confirm: this.confirm,
+      signal: ctrl.signal,
+      userMessages: this.userMessages,
+    };
+    const statsFrom = this.llm.stats.length;
+    const t0 = performance.now();
+    let summary = "";
+    try {
+      await bridge.ensureInjected();
+      await bridge.overlay("show", "FastAgent đang làm việc…");
+      const skill = await this.route(ctx, text, mode);
+      this.emit({ type: "step", text: skill.name === "formquiz" ? "Chế độ quiz/form (nhanh)" : "Chế độ agent", icon: "llm" });
+      const res = await skill.run(ctx, text);
+      summary = res.summary;
+      if (!(skill instanceof GeneralAgentSkill) || res.askedUser) this.emit({ type: "done", summary });
+      else this.emit({ type: "done", summary: "" });
+      if (skill instanceof GeneralAgentSkill) this.history.push(...skill.transcript);
+      else this.history.push({ role: "user", content: text }, { role: "assistant", content: summary });
+      this.history = this.history.slice(-20);
+    } catch (e) {
+      if (e instanceof StopError || ctrl.signal.aborted) this.emit({ type: "done", summary: "Đã dừng." });
+      else this.emit({ type: "error", text: String((e as Error).message || e) });
+    } finally {
+      await bridge.overlay("hide");
+      await exec.end();
+      const calls = this.llm.stats.slice(statsFrom);
+      this.emit({
+        type: "metrics",
+        llmCalls: calls.length,
+        ms: Math.round(performance.now() - t0),
+        tokensIn: calls.reduce((a, c) => a + c.input, 0),
+        tokensOut: calls.reduce((a, c) => a + c.output, 0),
+        ttftAvg: calls.length ? Math.round(calls.reduce((a, c) => a + c.ttft, 0) / calls.length) : 0,
+      });
+      this.ctrl = null;
+    }
+  }
+
+  /** IntentRouter: a regex plus one page read decide; no model call. */
+  private async route(ctx: AgentContext, text: string, mode: Mode): Promise<Skill> {
+    const quiz = new FormQuizSkill();
+    if (mode === "quiz") return quiz;
+    const general = new GeneralAgentSkill({ history: this.history, quiz: (instr) => quiz.run(ctx, instr || text) });
+    if (mode === "agent") return general;
+    if (INTENT_QUIZ.test(text)) {
+      try {
+        const pm = await ctx.bridge.pageModel(await ctx.profiles.get(new URL(await ctx.bridge.url()).hostname.replace(/^www\./, "")));
+        if (pm.questions.length > 0 || pm.controls.start != null) return quiz;
+      } catch {
+        /* fall back to the general agent */
+      }
+    }
+    return general;
+  }
+}

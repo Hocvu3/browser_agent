@@ -2,7 +2,7 @@
 // (snapshot, page model, commands, settle, verify) at DOM speed.
 
 import type { ContentMethod, ContentRpc, RpcEnvelope } from "../shared/messages";
-import { buildSnapshot } from "../core/perception/snapshot";
+import { buildSnapshot, findNodes, readText } from "../core/perception/snapshot";
 import { extractPageModel } from "../core/perception/extractors";
 import { eventBuffer } from "../core/perception/events";
 import { execCommand, pointOf, verify } from "../core/action/dom-driver";
@@ -49,6 +49,8 @@ export default defineContentScript({
       },
       selection: () => ({ text: String(getSelection() || "").slice(0, 4000) }),
       learn: (req) => learnProfile(req.groups, req.controls),
+      readText: (req) => readText(req.maxChars),
+      find: (req) => ({ nodes: findNodes(req.query, req.limit) }),
     };
 
     chrome.runtime.onMessage.addListener((msg: RpcEnvelope & { frameId?: number }, _sender, sendResponse) => {

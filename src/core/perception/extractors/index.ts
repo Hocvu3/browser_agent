@@ -3,7 +3,7 @@
 
 import type { PageModel, Question, SiteProfile } from "../../../shared/types";
 import { clean, hash } from "../../../shared/util";
-import { deepQueryAll, isVisible, refs, textOf } from "../dom";
+import { deepQueryAll, isChecked, isVisible, refs, textOf } from "../dom";
 import type { RawQuestion } from "./base";
 import { AriaExtractor } from "./aria";
 import { findControls } from "./controls";
@@ -64,7 +64,7 @@ export function extractPageModel(frameId: number, profile?: SiteProfile | null):
     options: q.options?.map((o) => ({
       ref: refs.refOf(o.el),
       label: o.label || "(no label)",
-      selected: o.el instanceof HTMLOptionElement ? o.el.selected : undefined,
+      selected: o.el instanceof HTMLOptionElement ? o.el.selected : isChecked(o.el) === true,
     })),
     inputRef: q.input ? refs.refOf(q.input) : undefined,
     answered: q.answered,

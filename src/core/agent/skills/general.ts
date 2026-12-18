@@ -1,0 +1,386 @@
+// GeneralAgentSkill: the open-ended agent. The page state is pushed with the
+// task (no read tool), actions come in batches, and each step returns only a
+// diff. Tool calls run while the model is still streaming.
+
+import type { Command } from "../../../shared/types";
+import type { Msg, ToolCall, ToolSpec } from "../../llm/types";
+import { LLMError } from "../../llm/types";
+import { parseJsonLoose } from "../../llm/stream";
+import { INJECTION_NOTE, isSensitiveLabel, looksLikeInjection, userGaveSecret } from "../../safety/policy";
+import { normalizeUrl } from "../../action/executor";
+import { checkAbort, type AgentContext, type Skill, type SkillResult } from "../context";
+import { diff, nodeLine, serialize } from "../observe";
+import { GENERAL_SYSTEM } from "../prompts";
+import type { MergedSnapshot } from "../tab-bridge";
+
+const ACTION_SCHEMA = {
+  type: "object",
+  properties: {
+    do: { type: "string", enum: ["click", "dblclick", "hover", "type", "select", "check", "press", "scroll", "wait", "navigate", "back"] },
+    ref: { type: "integer", description: "Element ref from the page state" },
+    text: { type: "string", description: "type: text to enter" },
+    submit: { type: "boolean", description: "type: press Enter after typing" },
+    value: { type: "string", description: "select: option text" },
+    on: { type: "boolean", description: "check: desired state" },
+    keys: { type: "string", description: 'press: e.g. "Enter", "Escape", "Ctrl+A"' },
+    direction: { type: "string", enum: ["up", "down", "top", "bottom"] },
+    ms: { type: "integer", description: "wait: milliseconds (max 10000)" },
+    url: { type: "string", description: "navigate: http(s) URL" },
+  },
+  required: ["do"],
+};
+
+export function generalTools(vision: boolean): ToolSpec[] {
+  const t: ToolSpec[] = [
+    {
+      name: "act",
+      description: "Run a batch of browser actions in order. Put every action you can already decide in one call. Returns per-action results and what changed on the page.",
+      parameters: { type: "object", properties: { actions: { type: "array", items: ACTION_SCHEMA, minItems: 1 } }, required: ["actions"] },
+    },
+    {
+      name: "answer_quiz",
+      description: "Answer/fill all questions of the quiz, test, survey or form on this page (handles any layout, auto-advancing or Next buttons). Much faster than doing it with act.",
+      parameters: { type: "object", properties: { instruction: { type: "string", description: "How to answer (e.g. user's personal data, 'answer correctly')" } } },
+    },
+    {
+      name: "read_text",
+      description: "Read the main text of the page (articles, search results, tables, emails) to summarise, extract or answer questions. The page state only shows short text.",
+      parameters: { type: "object", properties: { max_chars: { type: "integer", description: "Default 15000" } } },
+    },
+    {
+      name: "find",
+      description: "Find elements or text on the page by words (useful on long pages where the state was truncated). Returns refs you can act on.",
+      parameters: { type: "object", properties: { query: { type: "string" } }, required: ["query"] },
+    },
+    {
+      name: "open_tab",
+      description: "Open a URL in a new tab and work there.",
+      parameters: { type: "object", properties: { url: { type: "string" } }, required: ["url"] },
+    },
+    {
+      name: "switch_tab",
+      description: "Work in another open tab (ids from list_tabs).",
+      parameters: { type: "object", properties: { tab_id: { type: "integer" } }, required: ["tab_id"] },
+    },
+    { name: "list_tabs", description: "List the open tabs of this window.", parameters: { type: "object", properties: {} } },
+    {
+      name: "ask_user",
+      description: "Ask the user for something only they can provide (login, captcha, a choice, missing data). Ends this turn.",
+      parameters: { type: "object", properties: { question: { type: "string" } }, required: ["question"] },
+    },
+    {
+      name: "finish",
+      description: "The task is done (or impossible). Give the user a short summary / the answer.",
+      parameters: { type: "object", properties: { summary: { type: "string" } }, required: ["summary"] },
+    },
+  ];
+  if (vision) {
+    t.splice(5, 0, {
+      name: "screenshot",
+      description: "See the visible part of the page as an image (for canvas, images, visual layout). Use only when the text state is not enough.",
+      parameters: { type: "object", properties: {} },
+    });
+  }
+  return t;
+}
+
+const JSON_PROTOCOL = `
+
+Your model has no native tool calling. Reply with ONLY one JSON object per turn: {"tool": "<name>", "args": {...}}. Tools: act {actions:[...]}, read_text {max_chars}, find {query}, answer_quiz {instruction}, open_tab {url}, switch_tab {tab_id}, list_tabs {}, ask_user {question}, finish {summary}. Action objects: {"do":"click","ref":12} | {"do":"type","ref":5,"text":"…","submit":false} | {"do":"select","ref":7,"value":"…"} | {"do":"press","keys":"Enter"} | {"do":"scroll","direction":"down"} | {"do":"navigate","url":"…"} | {"do":"wait","ms":500}.`;
+
+export interface GeneralOptions {
+  history?: Msg[];
+  maxSteps?: number;
+  /** Runs the quiz skill on the current page (answer_quiz tool). */
+  quiz?: (instruction: string) => Promise<SkillResult>;
+  /** Extra system text (e.g. constraints when used as a quiz "unstuck" helper). */
+  extraSystem?: string;
+  /** Tools to hide (e.g. answer_quiz when called from the quiz skill). */
+  hide?: string[];
+}
+
+interface Outcome {
+  content: string;
+  end?: SkillResult;
+  image?: string;
+}
+
+export class GeneralAgentSkill implements Skill {
+  readonly name = "general";
+  /** Messages of this run (minus page states), for the chat history. */
+  transcript: Msg[] = [];
+
+  constructor(private opts: GeneralOptions = {}) {}
+
+  async run(ctx: AgentContext, instruction: string): Promise<SkillResult> {
+    const s = ctx.settings();
+    const tools = generalTools(s.vision).filter((t) => !this.opts.hide?.includes(t.name) && (t.name !== "answer_quiz" || this.opts.quiz));
+    let snap = await ctx.bridge.snapshot();
+    await ctx.bridge.events();
+    let pageText = serialize(snap);
+    const warn = looksLikeInjection(pageText) ? `\n${INJECTION_NOTE}` : "";
+    let system = GENERAL_SYSTEM + (this.opts.extraSystem ? `\n\n${this.opts.extraSystem}` : "");
+    const messages: Msg[] = [
+      { role: "system", content: system },
+      ...(this.opts.history || []),
+      { role: "user", content: `${instruction}\n\n<page>\n${pageText}\n</page>${warn}` },
+    ];
+    this.transcript.push({ role: "user", content: instruction });
+    let jsonProtocol = false;
+    const maxSteps = this.opts.maxSteps ?? s.maxSteps;
+
+    for (let step = 0; step < maxSteps; step++) {
+      checkAbort(ctx);
+      ctx.emit({ type: "status", text: step === 0 ? "Đang đọc trang và suy nghĩ…" : "Đang suy nghĩ bước tiếp…" });
+
+      const outcomes = new Map<string, Promise<Outcome>>();
+      let chain: Promise<unknown> = Promise.resolve();
+      let ended: SkillResult | undefined;
+      const schedule = (call: ToolCall) => {
+        const p = chain.then(async () => {
+          if (ended) return { content: "Not run: the turn already ended." } as Outcome;
+          const o = await this.handle(ctx, call, () => snap, (n) => (snap = n));
+          if (o.end) ended = o.end;
+          return o;
+        });
+        chain = p.catch(() => {});
+        outcomes.set(call.id, p);
+      };
+
+      let result;
+      try {
+        result = await ctx.llm.complete(
+          { messages: compact(messages), tools: jsonProtocol ? undefined : tools, maxTokens: 2048, temperature: s.temperature, reasoning: "off", signal: ctx.signal },
+          "fast",
+          {
+            onText: (d) => {
+              if (!jsonProtocol) ctx.emit({ type: "assistant_delta", text: d });
+            },
+            onToolCall: (c) => schedule(c),
+          },
+        );
+      } catch (e) {
+        if (e instanceof LLMError && e.kind === "tools" && !jsonProtocol) {
+          jsonProtocol = true;
+          system += JSON_PROTOCOL;
+          messages[0] = { role: "system", content: system };
+          ctx.emit({ type: "step", text: "Model không hỗ trợ tool calling → chuyển sang giao thức JSON", icon: "warn" });
+          step--;
+          continue;
+        }
+        throw e;
+      }
+
+      let calls = result.toolCalls;
+      if (jsonProtocol) {
+        const obj = parseJsonLoose(result.text) as { tool?: string; args?: Record<string, unknown> } | null;
+        calls = obj?.tool ? [{ id: `j${step}`, name: obj.tool, args: obj.args || {} }] : [];
+        calls.forEach(schedule);
+      }
+      messages.push({ role: "assistant", content: jsonProtocol ? result.text : result.text, toolCalls: jsonProtocol ? undefined : calls, replay: result.replay });
+
+      if (!calls.length) {
+        const text = result.text.trim();
+        ctx.emit({ type: "assistant", text });
+        this.transcript.push({ role: "assistant", content: text });
+        return { summary: text };
+      }
+
+      const images: string[] = [];
+      const parts: string[] = [];
+      for (const c of calls) {
+        let o: Outcome;
+        try {
+          o = await outcomes.get(c.id)!;
+        } catch (e) {
+          o = { content: `Error: ${(e as Error).message}` };
+        }
+        if (o.image) images.push(o.image);
+        if (jsonProtocol) parts.push(`Result of ${c.name}:\n${o.content}`);
+        else messages.push({ role: "tool", toolCallId: c.id, name: c.name, content: o.content });
+      }
+      if (jsonProtocol) messages.push({ role: "user", content: parts.join("\n\n") });
+      if (images.length) messages.push({ role: "user", content: "Screenshot of the visible page:", images });
+      if (ended) {
+        this.transcript.push({ role: "assistant", content: ended.summary });
+        return ended;
+      }
+    }
+    return { summary: `Đã dừng sau ${maxSteps} bước (giới hạn trong Settings).` };
+  }
+
+  private async handle(ctx: AgentContext, call: ToolCall, getSnap: () => MergedSnapshot, setSnap: (s: MergedSnapshot) => void): Promise<Outcome> {
+    checkAbort(ctx);
+    const args = call.args || {};
+    switch (call.name) {
+      case "finish": {
+        const summary = String(args.summary || "Xong.");
+        return { content: "ok", end: { summary } };
+      }
+      case "ask_user": {
+        const q = String(args.question || "Bạn muốn tôi làm gì tiếp?");
+        ctx.emit({ type: "question", text: q });
+        return { content: "Question shown to the user.", end: { summary: q, askedUser: true } };
+      }
+      case "list_tabs": {
+        const tabs = await chrome.tabs.query({ currentWindow: true });
+        return { content: tabs.map((t) => `${t.id}: ${t.title?.slice(0, 60)} — ${t.url?.slice(0, 80)}${t.id === ctx.bridge.tabId ? " (current)" : ""}`).join("\n") };
+      }
+      case "open_tab":
+      case "switch_tab": {
+        let tabId: number;
+        if (call.name === "open_tab") {
+          const url = normalizeUrl(String(args.url || ""));
+          if (!url) return { content: "Error: only http(s) URLs." };
+          const tab = await chrome.tabs.create({ url, active: true });
+          tabId = tab.id!;
+        } else {
+          tabId = Number(args.tab_id);
+          await chrome.tabs.update(tabId, { active: true });
+        }
+        ctx.bridge.setTab(tabId);
+        await ctx.bridge.ensureInjected();
+        const snap = await ctx.bridge.snapshot();
+        setSnap(snap);
+        ctx.emit({ type: "step", text: `${call.name === "open_tab" ? "Mở tab" : "Chuyển tab"}: ${snap.title}`, icon: "read", ok: true });
+        return { content: `<page>\n${serialize(snap)}\n</page>` };
+      }
+      case "screenshot": {
+        const tab = await chrome.tabs.get(ctx.bridge.tabId);
+        const image = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "jpeg", quality: 60 });
+        ctx.emit({ type: "step", text: "Chụp màn hình", icon: "read", ok: true });
+        return { content: "Screenshot attached below.", image };
+      }
+      case "answer_quiz": {
+        if (!this.opts.quiz) return { content: "answer_quiz is not available here." };
+        const r = await this.opts.quiz(String(args.instruction || ""));
+        const snap = await ctx.bridge.snapshot();
+        const d = diff(getSnap(), snap, await ctx.bridge.events());
+        setSnap(snap);
+        return { content: `Quiz filler result: ${r.summary}\n\nPage changes:\n${d.text}`, end: r.askedUser ? r : undefined };
+      }
+      case "act":
+        return this.act(ctx, args, getSnap, setSnap);
+      case "read_text": {
+        const max = Math.min(40_000, Number(args.max_chars) || 15_000);
+        const frames = await ctx.bridge.refreshFrames();
+        const parts = await Promise.all(frames.map((f) => ctx.bridge.rpc("readText", { maxChars: max }, f).catch(() => null)));
+        const text = parts.filter(Boolean).map((p) => p!.text).filter(Boolean).join("\n\n--- frame ---\n").slice(0, max);
+        ctx.emit({ type: "step", text: `Đọc nội dung trang (${text.length} ký tự)`, icon: "read", ok: true });
+        const warn = looksLikeInjection(text) ? `\n${INJECTION_NOTE}` : "";
+        return { content: `<page_text>\n${text}\n</page_text>${parts.some((p) => p?.truncated) ? "\n(truncated)" : ""}${warn}` };
+      }
+      case "find": {
+        const q = String(args.query || "");
+        const frames = await ctx.bridge.refreshFrames();
+        const lines: string[] = [];
+        for (const f of frames) {
+          const r = await ctx.bridge.rpc("find", { query: q, limit: 20 }, f).catch(() => null);
+          for (const n of r?.nodes || []) lines.push(nodeLine({ ...n, g: ctx.bridge.global(f, n.ref), frameId: f }));
+        }
+        return { content: lines.length ? lines.join("\n") : `Nothing matches "${q}".` };
+      }
+      default:
+        return { content: `Unknown tool ${call.name}.` };
+    }
+  }
+
+  private async act(ctx: AgentContext, args: Record<string, unknown>, getSnap: () => MergedSnapshot, setSnap: (s: MergedSnapshot) => void): Promise<Outcome> {
+    const s = ctx.settings();
+    const raw = Array.isArray(args.actions) ? args.actions : args.do ? [args] : [];
+    if (!raw.length) return { content: "Error: act needs a non-empty actions array." };
+    const lines: string[] = [];
+    const prev = getSnap();
+    const byRef = new Map(prev.nodes.map((n) => [n.g, n]));
+    for (let i = 0; i < raw.length; i++) {
+      checkAbort(ctx);
+      const cmd = toCommand(raw[i] as Record<string, unknown>);
+      if (!cmd) {
+        lines.push(`${i + 1}. invalid action ${JSON.stringify(raw[i]).slice(0, 80)}`);
+        break;
+      }
+      const node = "ref" in cmd && cmd.ref != null ? byRef.get(cmd.ref) : undefined;
+      if ((cmd.do === "click" || cmd.do === "dblclick" || (cmd.do === "press" && /enter/i.test(cmd.keys))) && s.confirmSensitive && isSensitiveLabel(node?.name)) {
+        const ok = await ctx.confirm(`Cho phép bấm "${node?.name}"? (hành động có thể thanh toán / xoá / gửi đi)`);
+        if (!ok) {
+          lines.push(`${i + 1}. ${cmd.do} [${(cmd as { ref?: number }).ref}] declined by the user. Don't retry it.`);
+          break;
+        }
+      }
+      const secretOk = cmd.do === "type" && node?.secret ? userGaveSecret(ctx.userMessages, cmd.text) : false;
+      const r = await ctx.exec.run(cmd, { secretOk });
+      const label = node?.name ? ` "${node.name.slice(0, 40)}"` : "";
+      ctx.emit({ type: "step", text: `${describe(cmd)}${label}${r.ok ? "" : ` — ${r.error}`}`, ok: r.ok, icon: "act" });
+      lines.push(`${i + 1}. ${cmd.do}${"ref" in cmd ? ` [${cmd.ref}]` : ""}: ${r.ok ? "ok" : `FAILED: ${r.error}`}${r.detail ? ` (${r.detail})` : ""}`);
+      if (!r.ok) {
+        if (i < raw.length - 1) lines.push(`(remaining ${raw.length - i - 1} action(s) not run)`);
+        break;
+      }
+      if ((cmd.do === "click" || cmd.do === "press") && i < raw.length - 1) await ctx.bridge.settle(80, 1500);
+    }
+    await ctx.bridge.settle(s.settleMs, 5000);
+    const snap = await ctx.bridge.snapshot();
+    const d = diff(prev, snap, await ctx.bridge.events());
+    setSnap(snap);
+    const warn = looksLikeInjection(d.text) ? `\n${INJECTION_NOTE}` : "";
+    return { content: `${lines.join("\n")}\n\n${d.full ? "<page>\n" + d.text + "\n</page>" : "Page changes:\n" + d.text}${warn}` };
+  }
+}
+
+function toCommand(a: Record<string, unknown>): Command | null {
+  const ref = a.ref != null ? Number(a.ref) : undefined;
+  const need = (c: Command) => ("ref" in c && (c.ref == null || Number.isNaN(c.ref)) ? null : c);
+  switch (a.do) {
+    case "click":
+    case "dblclick":
+    case "hover":
+      return need({ do: a.do, ref: ref! });
+    case "type":
+      return need({ do: "type", ref: ref!, text: String(a.text ?? ""), submit: !!a.submit });
+    case "select":
+      return need({ do: "select", ref: ref!, value: String(a.value ?? a.text ?? "") });
+    case "check":
+      return need({ do: "check", ref: ref!, on: a.on !== false });
+    case "press":
+      return { do: "press", keys: String(a.keys || "Enter"), ref };
+    case "scroll":
+      return { do: "scroll", direction: (a.direction as "up" | "down") || "down", ref };
+    case "wait":
+      return { do: "wait", ms: Number(a.ms) || 500 };
+    case "navigate":
+      return { do: "navigate", url: String(a.url || "") };
+    case "back":
+      return { do: "back" };
+  }
+  return null;
+}
+
+function describe(c: Command): string {
+  switch (c.do) {
+    case "type":
+      return `Gõ "${c.text.slice(0, 30)}"`;
+    case "select":
+      return `Chọn "${c.value}"`;
+    case "navigate":
+      return `Mở ${c.url}`;
+    case "press":
+      return `Nhấn ${c.keys}`;
+    case "scroll":
+      return `Cuộn ${c.direction || "down"}`;
+    case "wait":
+      return `Chờ ${c.ms}ms`;
+    case "back":
+      return "Quay lại";
+    default:
+      return c.do === "click" ? "Click" : c.do;
+  }
+}
+
+/** Keep only the newest full page state; older ones are replaced by a stub. */
+function compact(messages: Msg[]): Msg[] {
+  let last = -1;
+  messages.forEach((m, i) => {
+    if (m.content.includes("<page>")) last = i;
+  });
+  return messages.map((m, i) => (i < last && m.content.includes("<page>") ? { ...m, content: m.content.replace(/<page>[\s\S]*?<\/page>/g, "<page>(older page state omitted)</page>") } : m));
+}

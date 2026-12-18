@@ -48,7 +48,7 @@ export function findControls(exclude: Set<Element>, profile?: SiteProfile | null
   const found: Partial<Record<Kind, { el: Element; score: number }>> = {};
   // Learnt selectors win.
   for (const k of ["next", "submit", "check", "start"] as Kind[]) {
-    const el = bySelector(profile?.[k]);
+    const el = bySelector(profile?.[k as "next" | "submit" | "check" | "start"]);
     if (el) found[k] = { el, score: 100 };
   }
   resetPointerBudget(1500);

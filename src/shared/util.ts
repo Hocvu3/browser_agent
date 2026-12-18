@@ -13,7 +13,7 @@ export function hash(s: string): string {
 /** Collapse whitespace and control characters; cap the length. */
 export function clean(s: string | null | undefined, max = 200): string {
   const t = String(s ?? "")
-    .replace(/[\u0000-\u001f\u007f-\u009f​  ]+/g, " ")
+    .replace(/[\u0000-\u001f\u007f-\u009f\u200b\u2028\u2029]+/g, " ")
     .replace(/\s+/g, " ")
     .trim();
   return t.length > max ? t.slice(0, max - 1) + "…" : t;

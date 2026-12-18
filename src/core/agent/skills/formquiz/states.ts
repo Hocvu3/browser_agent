@@ -1,0 +1,369 @@
+// FormQuiz state machine (State pattern). Each state does one thing and
+// returns the next state; the page decides the path (auto-advance, Check →
+// Continue, Next, Submit), the agent only observes fingerprints.
+
+import type { PageModel, Question } from "../../../../shared/types";
+import { hash, sleep } from "../../../../shared/util";
+import { parseJsonLoose } from "../../../llm/stream";
+import { checkAbort } from "../../context";
+import { serialize } from "../../observe";
+import { LEARN_SYSTEM } from "../../prompts";
+import { GeneralAgentSkill } from "../general";
+import { answerQuestions, fillAnswer, verifyAndRepair, type FillReport } from "./answerer";
+import { saveProfile, type QuizRun } from "./quiz-context";
+
+export abstract class QuizState {
+  abstract readonly name: string;
+  abstract run(r: QuizRun): Promise<QuizState | null>;
+}
+
+const RESULT_RE = /(score|điểm|correct|đúng|kết quả|result|thank|cảm ơn|đã ghi nhận|submitted|recorded|hoàn thành|completed|\b\d+\s*\/\s*\d+\b)/i;
+
+async function click(r: QuizRun, ref: number): Promise<boolean> {
+  const res = await r.ctx.exec.run({ do: "click", ref }, { trusted: !!r.profile?.preferCdp });
+  return res.ok;
+}
+
+/** Wait until the page fingerprint differs from `fp` (or timeout). */
+async function waitForChange(r: QuizRun, fp: string, timeoutMs: number): Promise<PageModel | null> {
+  const t0 = performance.now();
+  for (;;) {
+    checkAbort(r.ctx);
+    await r.ctx.bridge.settle(r.ctx.settings().settleMs, 3000);
+    const pm = await r.ctx.bridge.pageModel(r.profile);
+    if (pm.fingerprint !== fp) return pm;
+    if (performance.now() - t0 > timeoutMs) return null;
+    await sleep(150);
+  }
+}
+
+async function learnControl(r: QuizRun, kind: "next" | "submit" | "check" | "start", g?: number): Promise<void> {
+  if (g == null || r.profile?.[kind]) return;
+  const l = r.ctx.bridge.local(g);
+  if (!l) return;
+  const patch = await r.ctx.bridge.rpc("learn", { groups: [], controls: { [kind]: l.ref } }, l.frameId).catch(() => ({}));
+  if (Object.keys(patch).length) await saveProfile(r, patch);
+}
+
+export class ObserveState extends QuizState {
+  readonly name = "observe";
+  constructor(private cached?: PageModel) {
+    super();
+  }
+
+  async run(r: QuizRun): Promise<QuizState | null> {
+    const { ctx } = r;
+    const pm = this.cached || (await ctx.bridge.pageModel(r.profile));
+    r.pm = pm;
+    const n = (r.seen.get(pm.fingerprint) || 0) + 1;
+    r.seen.set(pm.fingerprint, n);
+    if (n > 4) return new StuckState("the same questions keep coming back");
+
+    if (!pm.questions.length) {
+      if (pm.controls.start != null && r.startClicks < 2) {
+        r.startClicks++;
+        ctx.emit({ type: "step", text: `Bấm "${pm.controls.labels?.start}" để bắt đầu`, icon: "act", ok: true });
+        await click(r, pm.controls.start);
+        const next = await waitForChange(r, pm.fingerprint, 4000);
+        return new ObserveState(next || undefined);
+      }
+      if (r.answered > 0) return new DoneState(await resultText(r));
+      if (!r.llmLearned) return new LearnState();
+      return new StuckState("no questions found on the page");
+    }
+    ctx.emit({
+      type: "status",
+      text: `Trang ${r.pages + 1}: ${pm.questions.length} câu (${pm.extractor}${pm.progress ? `, ${pm.progress}` : ""})`,
+    });
+    const todo = pm.questions.filter((q) => !q.answered);
+    if (todo.length) return new AnswerState(todo);
+    return new TransitionState(pm.fingerprint, false);
+  }
+}
+
+export class AnswerState extends QuizState {
+  readonly name = "answer";
+  constructor(private qs: Question[]) {
+    super();
+  }
+
+  async run(r: QuizRun): Promise<QuizState | null> {
+    const { ctx } = r;
+    const s = ctx.settings();
+    const role = s.answerWithSmart ? "smart" : "fast";
+    ctx.emit({ type: "status", text: `Đang trả lời ${this.qs.length} câu (${role === "fast" ? "model nhanh" : "model reasoning"})…` });
+    const reports: FillReport[] = [];
+    const answers = await answerQuestions(r, this.qs, role, async (q, a) => {
+      reports.push(await fillAnswer(r, q, a));
+    });
+
+    // Second opinion from the reasoning model for unsure answers.
+    if (s.recheckLowConfidence && role === "fast") {
+      const unsure = answers.filter((a) => typeof a.c === "number" && a.c < 0.5).map((a) => this.qs.find((q) => q.qid === a.q)!).filter((q) => q && q.kind !== "multi");
+      if (unsure.length) {
+        ctx.emit({ type: "step", text: `${unsure.length} câu chưa chắc → hỏi lại model reasoning`, icon: "llm" });
+        await answerQuestions(r, unsure, "smart", async (q, a) => {
+          reports.push(await fillAnswer(r, q, a));
+        }).catch(() => {});
+      }
+    }
+    const missing = this.qs.filter((q) => !answers.some((a) => a.q === q.qid));
+    if (missing.length) r.notes.push(`model bỏ qua ${missing.map((q) => q.qid).join(", ")}`);
+
+    await ctx.bridge.settle(s.settleMs, 3000);
+    const fixed = await verifyAndRepair(r, reports);
+    if (fixed > 0 && !r.profile?.preferCdp) await saveProfile(r, { preferCdp: true });
+    const ok = reports.filter((x) => x.ok).length;
+    r.answered += ok;
+    const failed = reports.filter((x) => !x.ok);
+    if (failed.length) {
+      r.notes.push(`không điền được ${failed.map((f) => `${f.qid} (${f.error || "không xác nhận được"})`).join(", ")}`);
+      if (r.pm?.extractor === "structural" && !r.llmLearned && ok === 0) return new LearnState();
+    }
+    return new TransitionState(r.pm!.fingerprint, true);
+  }
+}
+
+export class TransitionState extends QuizState {
+  readonly name = "transition";
+  constructor(
+    private fp: string,
+    private acted: boolean,
+  ) {
+    super();
+  }
+
+  async run(r: QuizRun): Promise<QuizState | null> {
+    const { ctx } = r;
+    // Auto-advance? Give the page a moment to move on by itself, unless this
+    // site is known to need a button.
+    const wait = !this.acted ? 0 : r.profile?.autoAdvance === false ? 0 : r.profile?.autoAdvance ? 2500 : 900;
+    let pm: PageModel | null = wait ? await waitForChange(r, this.fp, wait) : null;
+    if (pm) {
+      if (pm.questions.length && !r.profile?.autoAdvance) await saveProfile(r, { autoAdvance: true });
+      r.pages++;
+      return new ObserveState(pm);
+    }
+    pm = await ctx.bridge.pageModel(r.profile);
+    if (pm.fingerprint !== this.fp) {
+      r.pages++;
+      return new ObserveState(pm);
+    }
+    r.pm = pm;
+    // Questions still open (lazy-loaded below, or a fill that failed once)?
+    const open = pm.questions.filter((q) => !q.answered);
+    const tries = (r.seen.get(`answer:${pm.fingerprint}`) || 0) + 1;
+    if (open.length && tries <= 1) {
+      r.seen.set(`answer:${pm.fingerprint}`, tries);
+      return new AnswerState(open);
+    }
+
+    const c = pm.controls;
+    if (c.check != null && !r.checked.has(this.fp)) {
+      r.checked.add(this.fp);
+      ctx.emit({ type: "step", text: `Bấm "${c.labels?.check}"`, icon: "act", ok: true });
+      await click(r, c.check);
+      await learnControl(r, "check", c.check);
+      const moved = await waitForChange(r, this.fp, 1200);
+      if (!r.profile?.needsCheck) await saveProfile(r, { needsCheck: true, autoAdvance: false });
+      if (moved && moved.questions.length && moved.controls.next == null) {
+        r.pages++;
+        return new ObserveState(moved);
+      }
+      // Feedback is shown; a Continue/Next button follows.
+      return new TransitionState(moved?.fingerprint || this.fp, false);
+    }
+    if (c.next != null) {
+      ctx.emit({ type: "step", text: `Bấm "${c.labels?.next}"`, icon: "act", ok: true });
+      await click(r, c.next);
+      const moved = await waitForChange(r, pm.fingerprint, 3000);
+      if (moved) {
+        if (r.profile?.autoAdvance !== false) await saveProfile(r, { autoAdvance: false });
+        await learnControl(r, "next", c.next);
+        r.pages++;
+        return new ObserveState(moved);
+      }
+      const events = await ctx.bridge.events();
+      return new StuckState(`clicked "${c.labels?.next}" but the page did not change${events.length ? ` (page events: ${events.join("; ")})` : ""}`);
+    }
+    if (c.submit != null) return new SubmitState(c.submit, c.labels?.submit || "Submit");
+    if (pm.questions.length && pm.questions.every((q) => q.answered)) {
+      return new DoneState(`Đã điền ${r.answered} câu. Không thấy nút Next/Nộp bài trên trang.`);
+    }
+    return new StuckState("no Next / Check / Submit control found");
+  }
+}
+
+export class SubmitState extends QuizState {
+  readonly name = "submit";
+  constructor(
+    private ref: number,
+    private label: string,
+  ) {
+    super();
+  }
+
+  async run(r: QuizRun): Promise<QuizState | null> {
+    const { ctx } = r;
+    if (!ctx.settings().autoSubmit) {
+      const ok = await ctx.confirm(`Đã trả lời ${r.answered} câu. Bấm "${this.label}" để nộp bài?`);
+      if (!ok) return new DoneState(`Đã điền ${r.answered} câu, chưa nộp (bạn chọn không nộp).`);
+    }
+    ctx.emit({ type: "step", text: `Bấm "${this.label}"`, icon: "act", ok: true });
+    const before = r.pm!.fingerprint;
+    await click(r, this.ref);
+    await learnControl(r, "submit", this.ref);
+    r.submitted = true;
+    // Confirmation dialogs ("Submit all and finish?", "Bạn chắc chắn nộp bài?")
+    for (let i = 0; i < 2; i++) {
+      const pm = await waitForChange(r, before, 2500);
+      const cur = pm || (await ctx.bridge.pageModel(r.profile));
+      if (cur.questions.length && cur.fingerprint !== before) return new ObserveState(cur); // multi-section form
+      if (cur.controls.submit != null && cur.controls.submit !== this.ref && !cur.questions.length) {
+        ctx.emit({ type: "step", text: `Xác nhận "${cur.controls.labels?.submit}"`, icon: "act", ok: true });
+        await click(r, cur.controls.submit);
+        continue;
+      }
+      break;
+    }
+    await ctx.bridge.settle(300, 5000);
+    return new DoneState(await resultText(r));
+  }
+}
+
+export class LearnState extends QuizState {
+  readonly name = "learn";
+
+  async run(r: QuizRun): Promise<QuizState | null> {
+    const { ctx } = r;
+    r.llmLearned = true;
+    ctx.emit({ type: "status", text: "Layout lạ → nhờ model reasoning nhận diện cấu trúc (1 lần, sẽ được lưu cho site này)…" });
+    const snap = await ctx.bridge.snapshot();
+    const res = await ctx.llm.complete(
+      { messages: [{ role: "system", content: LEARN_SYSTEM }, { role: "user", content: serialize(snap) }], maxTokens: 2000, temperature: 0, signal: ctx.signal },
+      "smart",
+    );
+    const j = parseJsonLoose(res.text) as {
+      is_quiz?: boolean;
+      questions?: { text_ref?: number | null; text?: string; option_refs?: number[]; input_ref?: number | null; kind?: string }[];
+      next_ref?: number | null;
+      submit_ref?: number | null;
+      check_ref?: number | null;
+      start_ref?: number | null;
+    } | null;
+    if (!j?.is_quiz) {
+      if (j && j.start_ref != null && r.startClicks < 2) {
+        r.startClicks++;
+        await click(r, j.start_ref);
+        return new ObserveState(await waitForChange(r, "", 3000) || undefined);
+      }
+      return new StuckState("the page doesn't look like a quiz or form");
+    }
+    const byG = new Map(snap.nodes.map((n) => [n.g, n]));
+    const questions: Question[] = (j.questions || [])
+      .map((q, i): Question | null => {
+        const opts = (q.option_refs || []).filter((g) => byG.has(g));
+        const input = q.input_ref != null && byG.has(q.input_ref) ? q.input_ref : undefined;
+        if (!opts.length && input == null) return null;
+        const kind = (["single", "multi", "text", "textarea", "dropdown"].includes(q.kind || "") ? q.kind : opts.length ? "single" : "text") as Question["kind"];
+        return {
+          qid: `q${i + 1}`,
+          text: q.text || (q.text_ref != null ? byG.get(q.text_ref)?.name : "") || "(question)",
+          kind,
+          options: opts.length ? opts.map((g) => ({ ref: g, label: byG.get(g)?.name || "", selected: !!byG.get(g)?.checked })) : undefined,
+          inputRef: input,
+          answered: opts.some((g) => byG.get(g)?.checked) || (input != null && !!byG.get(input)?.value),
+          source: "llm",
+        };
+      })
+      .filter((q): q is Question => !!q);
+    if (!questions.length) return new StuckState("the model found no answerable questions");
+
+    // Teach the profile (selectors) so the next pages need no model call.
+    const firstOpt = questions.find((q) => q.options?.length)?.options?.[0]?.ref;
+    const frame = firstOpt != null ? ctx.bridge.local(firstOpt)?.frameId : undefined;
+    if (frame != null) {
+      const loc = (g?: number | null) => (g != null ? ctx.bridge.local(g)?.ref : undefined);
+      const groups = (j.questions || [])
+        .map((q) => ({ optionRefs: (q.option_refs || []).map((g) => loc(g)).filter((x): x is number => x != null), textRef: loc(q.text_ref) }))
+        .filter((g) => g.optionRefs.length);
+      const controls = { next: loc(j.next_ref), submit: loc(j.submit_ref), check: loc(j.check_ref), start: loc(j.start_ref) };
+      const patch = await ctx.bridge.rpc("learn", { groups, controls }, frame).catch(() => ({}));
+      if (Object.keys(patch).length) {
+        await saveProfile(r, patch);
+        ctx.emit({ type: "step", text: `Đã học layout của ${r.host} (lần sau không cần gọi model để nhận diện)`, icon: "llm", ok: true });
+      }
+    }
+    const pm: PageModel = {
+      frameId: frame ?? 0,
+      url: snap.url,
+      title: snap.title,
+      questions,
+      controls: {
+        next: j.next_ref ?? undefined,
+        submit: j.submit_ref ?? undefined,
+        check: j.check_ref ?? undefined,
+        start: j.start_ref ?? undefined,
+        labels: {
+          next: j.next_ref != null ? byG.get(j.next_ref)?.name : undefined,
+          submit: j.submit_ref != null ? byG.get(j.submit_ref)?.name : undefined,
+          check: j.check_ref != null ? byG.get(j.check_ref)?.name : undefined,
+        },
+      },
+      confidence: 0.8,
+      fingerprint: (await ctx.bridge.pageModel(r.profile)).fingerprint || hash(questions.map((q) => q.text).join("\n")),
+      extractor: "llm",
+    };
+    r.pm = pm;
+    const todo = questions.filter((q) => !q.answered);
+    return todo.length ? new AnswerState(todo) : new TransitionState(pm.fingerprint, false);
+  }
+}
+
+export class StuckState extends QuizState {
+  readonly name = "stuck";
+  constructor(private reason: string) {
+    super();
+  }
+
+  async run(r: QuizRun): Promise<QuizState | null> {
+    const { ctx } = r;
+    r.stuckRounds++;
+    if (r.stuckRounds > 3) return new DoneState(`Dừng lại: ${this.reason}. Đã điền ${r.answered} câu.`);
+    ctx.emit({ type: "step", text: `Kẹt: ${this.reason} → để agent tổng quát xử lý vài bước`, icon: "warn" });
+    const helper = new GeneralAgentSkill({
+      maxSteps: 6,
+      hide: ["answer_quiz", "open_tab", "switch_tab", "list_tabs"],
+      extraSystem:
+        "You are helping an automatic quiz filler that got stuck. Your only job: bring the page to the next question(s) or to the end — close popups, press Start/Next/Continue/OK, scroll, or answer a missed required field. Do NOT press the final Submit / Nộp bài / Finish button of the quiz. Call finish as soon as new questions are visible, or explain why it is impossible.",
+    });
+    const res = await helper.run(ctx, `Quiz filler stuck: ${this.reason}. The user's instruction for the quiz: ${r.instruction || "answer all questions"}`);
+    if (res.askedUser) return new DoneState(res.summary, true);
+    return new ObserveState();
+  }
+}
+
+export class DoneState extends QuizState {
+  readonly name = "done";
+  constructor(
+    readonly summary: string,
+    readonly askedUser = false,
+  ) {
+    super();
+  }
+  async run(): Promise<QuizState | null> {
+    return null;
+  }
+}
+
+async function resultText(r: QuizRun): Promise<string> {
+  let tail = "";
+  try {
+    const snap = await r.ctx.bridge.snapshot(200);
+    const hits = snap.nodes.filter((n) => n.kind === "text" && RESULT_RE.test(n.name || "")).slice(0, 3).map((n) => n.name);
+    if (hits.length) tail = ` Trang kết quả: ${hits.join(" · ")}`;
+  } catch {
+    /* ignore */
+  }
+  return `Đã trả lời ${r.answered} câu trên ${r.pages + 1} trang${r.submitted ? ", đã nộp" : ""}.${tail}`;
+}

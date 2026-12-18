@@ -1,0 +1,54 @@
+// What every skill gets to work with, and the events it reports to the UI.
+
+import type { LLMGateway } from "../llm/gateway";
+import type { ActionExecutor } from "../action/executor";
+import type { ProfileRepository } from "../memory/profiles";
+import type { Settings } from "../../shared/settings";
+import type { TabBridge } from "./tab-bridge";
+
+export type AgentEvent =
+  | { type: "status"; text: string }
+  | { type: "assistant_delta"; text: string }
+  | { type: "assistant"; text: string }
+  | { type: "step"; text: string; ok?: boolean; icon?: "act" | "read" | "llm" | "quiz" | "warn" }
+  | { type: "question"; text: string }
+  | { type: "done"; summary: string }
+  | { type: "error"; text: string }
+  | { type: "metrics"; llmCalls: number; ms: number; tokensIn: number; tokensOut: number; ttftAvg: number };
+
+export interface AgentContext {
+  bridge: TabBridge;
+  exec: ActionExecutor;
+  llm: LLMGateway;
+  profiles: ProfileRepository;
+  settings: () => Settings;
+  emit: (e: AgentEvent) => void;
+  /** Ask the user to confirm an action; resolves true when they allow it. */
+  confirm: (text: string) => Promise<boolean>;
+  signal: AbortSignal;
+  /** Everything the user typed in this chat (secret-field check). */
+  userMessages: string[];
+}
+
+export class StopError extends Error {
+  constructor() {
+    super("Stopped");
+  }
+}
+
+export function checkAbort(ctx: AgentContext): void {
+  if (ctx.signal.aborted) throw new StopError();
+}
+
+/** Outcome of a skill run. */
+export interface SkillResult {
+  summary: string;
+  /** The skill needs the user (question shown); the run ends. */
+  askedUser?: boolean;
+}
+
+/** Strategy interface implemented by every skill. */
+export interface Skill {
+  readonly name: string;
+  run(ctx: AgentContext, instruction: string): Promise<SkillResult>;
+}

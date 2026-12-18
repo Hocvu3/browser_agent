@@ -2,7 +2,7 @@
 // The side panel talks to each frame directly with chrome.tabs.sendMessage;
 // the service worker stays out of the hot path.
 
-import type { Command, CommandResult, FrameSnapshot, PageModel, Point, SiteProfile } from "./types";
+import type { Command, CommandResult, FrameSnapshot, PageModel, Point, SiteProfile, SnapNode } from "./types";
 
 export interface ContentRpc {
   ping: { req: {}; res: { ok: true; url: string; top: boolean } };
@@ -19,6 +19,10 @@ export interface ContentRpc {
   overlay: { req: { state: "show" | "hide"; label?: string }; res: { ok: true } };
   highlight: { req: { ref: number }; res: { ok: true } };
   selection: { req: {}; res: { text: string } };
+  /** Main readable text of the page (articles, results, tables). */
+  readText: { req: { maxChars?: number }; res: { text: string; truncated: boolean } };
+  /** Find elements whose name/text matches a query (beyond the snapshot cap). */
+  find: { req: { query: string; limit?: number }; res: { nodes: SnapNode[] } };
   /** Turn LLM-identified refs into reusable selectors for a SiteProfile. */
   learn: {
     req: { groups: { optionRefs: number[]; textRef?: number }[]; controls: Partial<Record<"next" | "submit" | "check" | "start", number>> };
