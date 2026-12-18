@@ -1,0 +1,68 @@
+// Content script: runs in every frame. Answers the side panel's RPC calls
+// (snapshot, page model, commands, settle, verify) at DOM speed.
+
+import type { ContentMethod, ContentRpc, RpcEnvelope } from "../shared/messages";
+import { buildSnapshot } from "../core/perception/snapshot";
+import { extractPageModel } from "../core/perception/extractors";
+import { eventBuffer } from "../core/perception/events";
+import { execCommand, pointOf, verify } from "../core/action/dom-driver";
+import { hideOverlay, highlight, showOverlay } from "../core/perception/overlay";
+import { cssPath, refs } from "../core/perception/dom";
+import { learnProfile } from "../core/perception/learn";
+
+type Handlers = { [M in ContentMethod]: (req: ContentRpc[M]["req"]) => ContentRpc[M]["res"] | Promise<ContentRpc[M]["res"]> };
+
+export default defineContentScript({
+  matches: ["<all_urls>"],
+  allFrames: true,
+  matchAboutBlank: true,
+  runAt: "document_idle",
+  main() {
+    const w = window as unknown as { __fastagent?: boolean };
+    if (w.__fastagent) return;
+    w.__fastagent = true;
+    eventBuffer.start();
+    // frameId is only known to the extension side; the panel passes it back.
+    let frameId = 0;
+
+    const handlers: Handlers = {
+      ping: () => ({ ok: true, url: location.href, top: window === window.top }),
+      snapshot: (req) => buildSnapshot(frameId, req.maxNodes),
+      pageModel: (req) => extractPageModel(frameId, req.profile),
+      exec: (req) => execCommand(req.cmd),
+      verify: (req) => verify(req.ref, req.expect, req.value),
+      point: (req) => pointOf(req.ref, req.focus),
+      settle: async (req) => ({ ok: true, ...(await eventBuffer.settle(req.quietMs, req.timeoutMs)) }),
+      selectorOf: (req) => {
+        const el = refs.get(req.ref);
+        return { selector: el ? cssPath(el) : undefined };
+      },
+      events: (req) => ({ events: eventBuffer.take(req.clear !== false) }),
+      overlay: (req) => {
+        if (req.state === "show") showOverlay(req.label || "FastAgent is working…");
+        else hideOverlay();
+        return { ok: true };
+      },
+      highlight: (req) => {
+        highlight(req.ref);
+        return { ok: true };
+      },
+      selection: () => ({ text: String(getSelection() || "").slice(0, 4000) }),
+      learn: (req) => learnProfile(req.groups, req.controls),
+    };
+
+    chrome.runtime.onMessage.addListener((msg: RpcEnvelope & { frameId?: number }, _sender, sendResponse) => {
+      if (!msg || msg.__fa !== true) return false;
+      if (typeof msg.frameId === "number") frameId = msg.frameId;
+      const h = handlers[msg.method] as (req: unknown) => unknown;
+      if (!h) return false;
+      Promise.resolve()
+        .then(() => h(msg.req))
+        .then(
+          (res) => sendResponse({ ok: true, res }),
+          (e) => sendResponse({ ok: false, error: String((e as Error)?.message || e) }),
+        );
+      return true;
+    });
+  },
+});

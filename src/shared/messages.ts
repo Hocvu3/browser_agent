@@ -19,6 +19,11 @@ export interface ContentRpc {
   overlay: { req: { state: "show" | "hide"; label?: string }; res: { ok: true } };
   highlight: { req: { ref: number }; res: { ok: true } };
   selection: { req: {}; res: { text: string } };
+  /** Turn LLM-identified refs into reusable selectors for a SiteProfile. */
+  learn: {
+    req: { groups: { optionRefs: number[]; textRef?: number }[]; controls: Partial<Record<"next" | "submit" | "check" | "start", number>> };
+    res: Partial<SiteProfile>;
+  };
 }
 
 export type ContentMethod = keyof ContentRpc;
