@@ -18,6 +18,7 @@
     "shots": "node test/e2e/ui-shots.mjs"
   },
   "devDependencies": {
+    "@lobehub/icons-static-svg": "^1.107.0",
     "@preact/preset-vite": "^2.10.6",
     "@types/chrome": "^0.3.10",
     "happy-dom": "^21.0.4",

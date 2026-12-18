@@ -73,7 +73,27 @@ function migrate(s: Record<string, unknown>): Partial<Settings> {
   delete s.confirmSensitive;
   // The "9router" preset was folded into the generic OpenAI-compatible one.
   if (Array.isArray(s.providers)) s.providers = (s.providers as ProviderConfig[]).map((p) => (p.preset === "9router" ? { ...p, preset: "custom" } : p));
+  dropSample(s);
   return s as Partial<Settings>;
+}
+
+/**
+ * Older versions shipped a sample provider ("9router", no key) and two sample models. Remove them
+ * while still untouched: a provider with an API key, or a renamed / edited model, is the user's own.
+ */
+function dropSample(s: Record<string, unknown>): void {
+  if (!Array.isArray(s.providers)) return;
+  const providers = s.providers as ProviderConfig[];
+  const sample = providers.find((p) => p.id === "p_9router" && !p.apiKey && p.baseUrl === "http://localhost:20128/v1");
+  if (!sample) return;
+  s.providers = providers.filter((p) => p !== sample);
+  const SAMPLE_MODELS: Record<string, [string, string]> = { m_turbo: ["9Router Turbo", "9Router_Turbo"], m_normal: ["9Router Normal", "9Router_Normal"] };
+  if (Array.isArray(s.models)) {
+    s.models = (s.models as ModelEntry[]).filter((m) => {
+      const want = SAMPLE_MODELS[m.id];
+      return !(want && m.providerId === sample.id && m.label === want[0] && m.model === want[1]);
+    });
+  }
 }
 
 export function normalizeSettings(raw: unknown): Settings {

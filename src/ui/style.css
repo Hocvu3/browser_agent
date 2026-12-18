@@ -221,3 +221,16 @@ button.on-outline { border-color: var(--accent); color: var(--accent); }
 .drop-in { height: 100%; border: 2px dashed var(--accent); border-radius: 16px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; color: var(--accent); text-align: center; padding: 20px; }
 .drop-in b { color: var(--text); font-size: 15px; }
 .drop-in span { color: var(--muted); font-size: 12px; }
+
+/* Provider logos */
+.logo { display: inline-flex; flex: none; }
+.logo svg { width: 100%; height: 100%; display: block; }
+.dd-item .dd-ic .logo, .dd-btn .dd-ic .logo { color: var(--text); }
+.li .plogo { position: relative; flex: none; width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; background: var(--hover); color: var(--text); }
+.li .plogo.warn::after { content: ""; position: absolute; top: -2px; right: -2px; width: 8px; height: 8px; border-radius: 50%; background: var(--warn); border: 2px solid var(--panel); }
+.li .plogo.on { box-shadow: 0 0 0 1.5px var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.dd.field .dd-btn { padding: 7px 10px; border-radius: 10px; gap: 8px; }
+.dd.field .dd-btn:hover:not(:disabled), .dd.field .dd-btn[aria-expanded=true] { border-color: var(--accent); background: var(--panel); }
+/* A menu opened from a section header must not inherit its small-caps look. */
+.sec-h .dd-menu { font-size: 13px; font-weight: 400; letter-spacing: normal; text-transform: none; color: var(--text); }
+.sec-h .dd-menu .dd-hint { font-size: 11.5px; }

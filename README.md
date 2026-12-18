@@ -55,3 +55,8 @@ Hướng dẫn sử dụng chi tiết: [docs/GUIDE.md](docs/GUIDE.md)
 | `LLM=9router ROUTER_KEY=… npm run test:e2e` | Eval với model thật qua 9router |
 | `npm run fixtures` | Mở các site giả lập tại http://localhost:5173 để thử tay |
 | `npm run assets` | Render icon và ảnh cho Chrome Web Store |
+
+## Ghi công
+
+- Logo các provider lấy từ [@lobehub/icons](https://github.com/lobehub/lobe-icons) (MIT). Logo và tên thương hiệu thuộc về chủ sở hữu tương ứng, chỉ dùng để nhận diện provider.
+- Đọc PDF bằng [pdf.js](https://github.com/mozilla/pdf.js) (Apache-2.0), đọc file Office bằng [fflate](https://github.com/101arrowz/fflate) (MIT).

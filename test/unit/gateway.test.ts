@@ -53,4 +53,21 @@ describe("LLMGateway", () => {
     expect("maxSteps" in s).toBe(false);
     expect(s.providers[0].preset).toBe("custom");
   });
+
+  it("removes the old sample provider and models while untouched", () => {
+    const sampleP = { id: "p_9router", name: "9router", preset: "custom", protocol: "openai", baseUrl: "http://localhost:20128/v1", apiKey: "" };
+    const sampleM = [
+      { id: "m_turbo", label: "9Router Turbo", providerId: "p_9router", model: "9Router_Turbo" },
+      { id: "m_normal", label: "9Router Normal", providerId: "p_9router", model: "9Router_Normal" },
+    ];
+    const mine = { id: "m_mine", label: "Mine", providerId: "p_9router", model: "x" };
+    const s = normalizeSettings({ providers: [sampleP], models: [...sampleM, mine], activeModelId: "m_turbo" });
+    expect(s.providers).toEqual([]);
+    expect(s.models.map((m) => m.id)).toEqual(["m_mine"]);
+    expect(s.activeModelId).toBe("m_mine");
+    // With an API key the provider is the user's own: keep everything.
+    const kept = normalizeSettings({ providers: [{ ...sampleP, apiKey: "sk-1" }], models: sampleM });
+    expect(kept.providers).toHaveLength(1);
+    expect(kept.models).toHaveLength(2);
+  });
 });

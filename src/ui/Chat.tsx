@@ -9,6 +9,7 @@ import { chip, FILES_ONLY_INSTRUCTION, formatSize, MAX_FILES, type Attachment, t
 import { AttachError, readAttachment } from "./attach";
 import { sessions, type Session } from "./sessions";
 import { tr } from "../shared/i18n";
+import { ProviderLogo } from "./logos";
 
 type Item =
   | { kind: "user"; text: string; files?: AttachmentChip[] }
@@ -402,7 +403,7 @@ export function Chat({ settings, session, onPickModel, onBusy, onManageModels }:
                 title="Model"
                 align="right"
                 value={settings.activeModelId}
-                options={settings.models.map((m) => ({ value: m.id, label: m.label, hint: m.model }))}
+                options={settings.models.map((m) => ({ value: m.id, label: m.label, hint: m.model, icon: <ProviderLogo preset={settings.providers.find((p) => p.id === m.providerId)?.preset || "custom"} size={15} /> }))}
                 onChange={onPickModel}
                 footer={{ label: <><IconSettings size={14} /> {tr("Quản lý model", "Manage models")}</>, onClick: onManageModels }}
               />

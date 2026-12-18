@@ -61,8 +61,8 @@ const panel = await ctx.newPage();
 await panel.goto(`chrome-extension://${extId}/sidepanel.html`);
 const settings = REAL
   ? {
-      providers: [{ id: "p_9router", name: "9router", preset: "custom", protocol: "openai", baseUrl: process.env.ROUTER_URL || "http://localhost:20128/v1", apiKey: process.env.ROUTER_KEY || "" }],
-      models: [{ id: "m", label: "eval", providerId: "p_9router", model: process.env.MODEL || "9Router_Turbo" }],
+      providers: [{ id: "p_router", name: "9router", preset: "custom", protocol: "openai", baseUrl: process.env.ROUTER_URL || "http://localhost:20128/v1", apiKey: process.env.ROUTER_KEY || "" }],
+      models: [{ id: "m", label: "eval", providerId: "p_router", model: process.env.MODEL || "9Router_Turbo" }],
       activeModelId: "m",
     }
   : {

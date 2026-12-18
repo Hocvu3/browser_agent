@@ -37,8 +37,16 @@ await ui.screenshot({ path: path.join(OUT, "fresh-2-settings.png") });
 await ui.evaluate(() =>
   chrome.storage.local.set({
     fa_settings: {
-      providers: [{ id: "p", name: "mock", preset: "custom", protocol: "openai", baseUrl: "http://localhost:5199/v1", apiKey: "" }],
-      models: [{ id: "m1", label: "9Router Turbo", providerId: "p", model: "mock" }, { id: "m2", label: "9Router Normal", providerId: "p", model: "mock" }],
+      providers: [
+        { id: "p", name: "9router", preset: "custom", protocol: "openai", baseUrl: "http://localhost:5199/v1", apiKey: "" },
+        { id: "p2", name: "Anthropic", preset: "anthropic", protocol: "anthropic", baseUrl: "https://api.anthropic.com/v1", apiKey: "sk-ant-x" },
+        { id: "p3", name: "OpenRouter", preset: "openrouter", protocol: "openai", baseUrl: "https://openrouter.ai/api/v1", apiKey: "" },
+      ],
+      models: [
+        { id: "m1", label: "9Router Turbo", providerId: "p", model: "mock" },
+        { id: "m2", label: "Claude Sonnet", providerId: "p2", model: "claude-sonnet-5-5" },
+        { id: "m3", label: "Gemini Flash", providerId: "p3", model: "google/gemini-flash" },
+      ],
       activeModelId: "m1",
       language: "vi",
     },
@@ -87,6 +95,14 @@ for (const theme of ["dark", "light"]) {
   await ui.waitForTimeout(250);
   await ui.screenshot({ path: path.join(OUT, `${theme}-5-settings-model-open.png`) });
   await ui.keyboard.press("Escape");
+  await ui.click(`${MODELS} .edit .dd.field .dd-btn >> nth=0`);
+  await ui.waitForTimeout(250);
+  await ui.screenshot({ path: path.join(OUT, `${theme}-5b-settings-model-provider.png`) });
+  await ui.keyboard.press("Escape");
+  await ui.click("[data-dd=add-provider]");
+  await ui.waitForTimeout(250);
+  await ui.screenshot({ path: path.join(OUT, `${theme}-5c-add-provider.png`) });
+  await ui.keyboard.press("Escape");
   await ui.click(`${MODELS} .li >> nth=0`);
   for (const sum of await ui.$$("details > summary")) await sum.click();
   await ui.waitForTimeout(250);
@@ -121,8 +137,10 @@ for (const theme of ["dark", "light"]) {
 await site.goto("http://localhost:5173/dark.html");
 const F = makeFiles();
 const PNG = path.join(F.dir, "anh-chup.png");
+await site.bringToFront();
 await site.screenshot({ path: PNG });
 await site.goto("http://localhost:5173/hello.html");
+await ui.bringToFront();
 for (const theme of ["dark", "light"]) {
   await ui.evaluate(async (t) => { const s = (await chrome.storage.local.get("fa_settings")).fa_settings; await chrome.storage.local.set({ fa_settings: { ...s, theme: t } }); }, theme);
   await ui.goto(`chrome-extension://${id}/sidepanel.html?tabId=${tabId}`);

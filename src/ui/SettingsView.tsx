@@ -5,7 +5,8 @@ import { createAdapter } from "../core/llm/registry";
 import type { ProviderConfig } from "../core/llm/types";
 import type { ModelEntry, Settings } from "../shared/settings";
 import { Dropdown, Segmented } from "./Dropdown";
-import { IconCheck, IconChevron, IconGauge, IconPencil, IconPlus, IconRefresh, IconTrash } from "./icons";
+import { IconCheck, IconChevron, IconGauge, IconPencil, IconPlus, IconRefresh, IconSignalHigh, IconSignalLow, IconSliders, IconTrash, IconZap } from "./icons";
+import { ProviderLogo } from "./logos";
 import { ProfilesView } from "./ProfilesView";
 import { TransferView } from "./TransferView";
 import { setLang, tr } from "../shared/i18n";
@@ -13,11 +14,20 @@ import { setLang, tr } from "../shared/i18n";
 const uid = (p: string) => `${p}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
 
 const reasoning = () => [
-  { value: "default", label: tr("Mặc định", "Default") },
-  { value: "off", label: tr("Tắt", "Off") },
-  { value: "low", label: tr("Thấp", "Low") },
-  { value: "high", label: tr("Cao", "High") },
+  { value: "default", label: tr("Mặc định", "Default"), hint: tr("Để model / provider tự quyết", "Leave it to the model / provider"), icon: <IconSliders size={15} /> },
+  { value: "off", label: tr("Tắt", "Off"), hint: tr("Không suy nghĩ: nhanh nhất", "No thinking: fastest"), icon: <IconZap size={15} /> },
+  { value: "low", label: tr("Thấp", "Low"), hint: tr("Nghĩ ít, vẫn nhanh", "Thinks a little, still fast"), icon: <IconSignalLow size={15} /> },
+  { value: "high", label: tr("Cao", "High"), hint: tr("Nghĩ kỹ, chậm hơn", "Thinks hard, slower"), icon: <IconSignalHigh size={15} /> },
 ];
+
+/** Provider types with their logo, as in the composer's mode picker. */
+const providerTypes = () =>
+  PRESETS.map((x) => ({
+    value: x.id,
+    label: x.name,
+    hint: x.id === "custom" ? tr("9router, LiteLLM, vLLM… tự nhập URL", "9router, LiteLLM, vLLM… enter the URL") : shortUrl(x.baseUrl),
+    icon: <ProviderLogo preset={x.id} />,
+  }));
 
 function shortUrl(u: string): string {
   return u.replace(/^https?:\/\//, "").replace(/\/v1\/?$/, "");
@@ -146,7 +156,7 @@ export function SettingsView({ settings, onSave }: { settings: Settings; onSave:
             align="right"
             value=""
             trigger={<IconPlus size={15} />}
-            options={PRESETS.map((x) => ({ value: x.id, label: x.name, hint: x.baseUrl ? shortUrl(x.baseUrl) : undefined }))}
+            options={providerTypes()}
             onChange={addProvider}
           />
           </span>
@@ -159,7 +169,7 @@ export function SettingsView({ settings, onSave }: { settings: Settings; onSave:
           return (
             <div key={p.id}>
               <div class={`li ${open === p.id ? "open" : ""}`} onClick={() => toggle(p.id)}>
-                <span class={`dot ${keyOk ? "ok" : "warn"}`} title={keyOk ? "" : tr("Chưa có API key", "No API key yet")} />
+                <span class={`plogo ${keyOk ? "" : "warn"}`} title={keyOk ? pr.name : tr("Chưa có API key", "No API key yet")}><ProviderLogo preset={p.preset} size={16} /></span>
                 <div class="main">
                   <div class="name">{p.name}</div>
                   <div class="sub">{msg[p.id] || `${shortUrl(p.baseUrl)}${keyOk ? "" : tr(" · chưa có key", " · no key")}`}</div>
@@ -181,8 +191,9 @@ export function SettingsView({ settings, onSave }: { settings: Settings; onSave:
                       <label>{tr("Loại", "Type")}</label>
                       <Dropdown
                         variant="field"
+                        align="right"
                         value={p.preset}
-                        options={PRESETS.map((x) => ({ value: x.id, label: x.name }))}
+                        options={providerTypes()}
                         onChange={(v) => {
                           const np = getPreset(v);
                           updProv(p.id, { preset: np.id, protocol: np.protocol, baseUrl: np.baseUrl || p.baseUrl, headers: np.headers });
@@ -229,7 +240,9 @@ export function SettingsView({ settings, onSave }: { settings: Settings; onSave:
         {s.models.map((m) => (
           <div key={m.id}>
             <div class={`li ${open === m.id ? "open" : ""}`} onClick={() => toggle(m.id)}>
-              <span class={`dot ${settings.activeModelId === m.id ? "on" : ""}`} title={settings.activeModelId === m.id ? tr("Đang dùng", "In use") : ""} />
+              <span class={`plogo ${settings.activeModelId === m.id ? "on" : ""}`} title={settings.activeModelId === m.id ? tr("Đang dùng", "In use") : ""}>
+                <ProviderLogo preset={s.providers.find((p) => p.id === m.providerId)?.preset || "custom"} size={16} />
+              </span>
               <div class="main">
                 <div class="name">{m.label || tr("(chưa đặt tên)", "(unnamed)")}</div>
                 <div class="sub">{msg[m.id] || `${provName(m.providerId)} · ${m.model || tr("chưa chọn model id", "no model id")}`}</div>
@@ -264,11 +277,11 @@ export function SettingsView({ settings, onSave }: { settings: Settings; onSave:
                 </div>
                 <div class="f">
                   <label>Provider</label>
-                  <Dropdown variant="field" value={m.providerId} options={s.providers.map((p) => ({ value: p.id, label: p.name, hint: shortUrl(p.baseUrl) }))} onChange={(v) => updModel(m.id, { providerId: v })} />
+                  <Dropdown variant="field" value={m.providerId} options={s.providers.map((p) => ({ value: p.id, label: p.name, hint: shortUrl(p.baseUrl), icon: <ProviderLogo preset={p.preset} /> }))} onChange={(v) => updModel(m.id, { providerId: v })} />
                 </div>
                 <div class="f">
                   <label title={tr("Chỉ có tác dụng với provider hỗ trợ (OpenAI, OpenRouter)", "Only for providers that support it (OpenAI, OpenRouter)")}>Reasoning</label>
-                  <Dropdown variant="field" value={m.reasoning || "default"} options={reasoning()} onChange={(v) => updModel(m.id, { reasoning: v as ModelEntry["reasoning"] })} />
+                  <Dropdown variant="field" align="right" value={m.reasoning || "default"} options={reasoning()} onChange={(v) => updModel(m.id, { reasoning: v as ModelEntry["reasoning"] })} />
                 </div>
               </div>
             )}
