@@ -54,7 +54,8 @@ for (const theme of ["dark", "light"]) {
     await ui.click("textarea");
     await ui.fill("textarea", "Làm bài khảo sát này giúp tôi. Tên tôi là Nguyen Van A.");
     await ui.click("button.primary");
-    await ui.waitForSelector(".metrics", { timeout: 30000 });
+    // Extension pages forbid eval, so poll from Node instead of waitForFunction.
+    for (const end = Date.now() + 30000; Date.now() < end && !(await ui.evaluate(() => document.documentElement.dataset.metrics)); ) await ui.waitForTimeout(150);
   } else {
     await ui.click("button[title='Lịch sử']");
     await ui.click(".hrow");
@@ -68,6 +69,9 @@ for (const theme of ["dark", "light"]) {
   await ui.waitForSelector(".set");
   await ui.screenshot({ path: path.join(OUT, `${theme}-4-settings.png`) });
   await ui.click(".sec .li >> nth=0");
+  await ui.fill(".edit input >> nth=0", theme === "dark" ? "9Router Turbo ⚡" : "9Router Turbo");
+  await ui.waitForSelector(".saved.show", { timeout: 3000 });
+  await ui.screenshot({ path: path.join(OUT, `${theme}-4b-autosaved.png`) });
   await ui.click(".edit .dd.field .dd-btn >> nth=1");
   await ui.waitForTimeout(250);
   await ui.screenshot({ path: path.join(OUT, `${theme}-5-settings-model-open.png`) });

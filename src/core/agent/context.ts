@@ -10,7 +10,7 @@ export type AgentEvent =
   | { type: "status"; text: string }
   | { type: "assistant_delta"; text: string }
   | { type: "assistant"; text: string }
-  | { type: "step"; text: string; ok?: boolean; icon?: "act" | "read" | "llm" | "quiz" | "warn" }
+  | { type: "step"; text: string; ok?: boolean; icon?: "act" | "read" | "llm" | "quiz" | "warn"; image?: string }
   | { type: "question"; text: string }
   | { type: "done"; summary: string }
   | { type: "error"; text: string }

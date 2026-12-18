@@ -335,7 +335,6 @@ export class StuckState extends QuizState {
     if (r.stuckRounds > 3) return new DoneState(`Dừng lại: ${this.reason}. Đã điền ${r.answered} câu.`);
     ctx.emit({ type: "step", text: `Kẹt: ${this.reason} → để agent tổng quát xử lý vài bước`, icon: "warn" });
     const helper = new GeneralAgentSkill({
-      maxSteps: 6,
       hide: ["answer_quiz", "open_tab", "switch_tab", "list_tabs"],
       extraSystem:
         "You are helping an automatic quiz filler that got stuck. Your only job: bring the page to the next question(s) or to the end — close popups, press Start/Next/Continue/OK, scroll, or answer a missed required field. Do NOT press the final Submit / Nộp bài / Finish button of the quiz. Call finish as soon as new questions are visible, or explain why it is impossible.",

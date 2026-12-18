@@ -30,16 +30,6 @@ export interface Preset {
 
 export const PRESETS: Preset[] = [
   {
-    id: "9router",
-    name: "9router",
-    protocol: "openai",
-    baseUrl: "http://localhost:20128/v1",
-    needsKey: false,
-    suggest: { fast: "9Router_Turbo", smart: "9Router_Normal" },
-    quirks: { streamUsage: true, jsonMode: false, reasoning: "none" },
-    help: "Local 9router gateway. Key optional (set one if your 9router requires it).",
-  },
-  {
     id: "openai",
     name: "OpenAI",
     protocol: "openai",
@@ -115,7 +105,7 @@ export const PRESETS: Preset[] = [
   },
   {
     id: "custom",
-    name: "Custom (OpenAI-compatible)",
+    name: "OpenAI-compatible (9router, custom)",
     protocol: "openai",
     baseUrl: "",
     needsKey: false,

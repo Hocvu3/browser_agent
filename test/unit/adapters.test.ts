@@ -13,7 +13,7 @@ async function collect(it: AsyncIterable<ChatEvent>): Promise<ChatEvent[]> {
   return out;
 }
 
-const cfg = { id: "p", name: "p", preset: "9router", protocol: "openai" as const, baseUrl: "http://x/v1", apiKey: "k" };
+const cfg = { id: "p", name: "p", preset: "custom", protocol: "openai" as const, baseUrl: "http://x/v1", apiKey: "k" };
 
 describe("OpenAICompatibleAdapter", () => {
   afterEach(() => vi.restoreAllMocks());

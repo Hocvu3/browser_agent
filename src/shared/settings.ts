@@ -29,7 +29,6 @@ export interface Settings {
   confirmSensitive: boolean;
   /** Offer the screenshot tool to the general agent. */
   vision: boolean;
-  maxSteps: number;
   /** Quiet window used to decide that the page has settled after an action. */
   settleMs: number;
   temperature: number;
@@ -43,7 +42,7 @@ export const DEFAULT_SETTINGS: Settings = {
     {
       id: "p_9router",
       name: "9router",
-      preset: "9router",
+      preset: "custom",
       protocol: "openai",
       baseUrl: "http://localhost:20128/v1",
       apiKey: "",
@@ -58,7 +57,6 @@ export const DEFAULT_SETTINGS: Settings = {
   autoSubmit: false,
   confirmSensitive: true,
   vision: true,
-  maxSteps: 40,
   settleMs: 200,
   temperature: 0.2,
   theme: "auto",
@@ -85,6 +83,9 @@ function migrate(s: Record<string, unknown>): Partial<Settings> {
   delete s.roles;
   delete s.answerWithSmart;
   delete s.recheckLowConfidence;
+  delete s.maxSteps; // no step limit any more
+  // The "9router" preset was folded into the generic OpenAI-compatible one.
+  if (Array.isArray(s.providers)) s.providers = (s.providers as ProviderConfig[]).map((p) => (p.preset === "9router" ? { ...p, preset: "custom" } : p));
   return s as Partial<Settings>;
 }
 

@@ -44,7 +44,7 @@ const panel = await ctx.newPage();
 await panel.goto(`chrome-extension://${extId}/sidepanel.html`);
 const settings = REAL
   ? {
-      providers: [{ id: "p_9router", name: "9router", preset: "9router", protocol: "openai", baseUrl: process.env.ROUTER_URL || "http://localhost:20128/v1", apiKey: process.env.ROUTER_KEY || "" }],
+      providers: [{ id: "p_9router", name: "9router", preset: "custom", protocol: "openai", baseUrl: process.env.ROUTER_URL || "http://localhost:20128/v1", apiKey: process.env.ROUTER_KEY || "" }],
       models: [{ id: "m", label: "eval", providerId: "p_9router", model: process.env.MODEL || "9Router_Turbo" }],
       activeModelId: "m",
     }
@@ -72,12 +72,14 @@ for (const c of CASES.filter((c) => !only || c.site.includes(only))) {
   await ui.fill("textarea", c.task);
   const t0 = Date.now();
   await ui.click("button.primary");
-  let metrics = "";
-  try {
-    await ui.waitForSelector(".metrics", { timeout: REAL ? 240_000 : 60_000 });
-    metrics = await ui.textContent(".metrics");
-  } catch {
-    metrics = "TIMEOUT";
+  // The panel publishes per-task metrics on <html data-metrics> when a task ends (not shown in the UI).
+  let metrics = "TIMEOUT";
+  for (const end = Date.now() + (REAL ? 240_000 : 60_000); Date.now() < end; await new Promise((r) => setTimeout(r, 150))) {
+    const m = await ui.evaluate(() => document.documentElement.dataset.metrics);
+    if (m) {
+      metrics = m;
+      break;
+    }
   }
   const ms = Date.now() - t0;
   const result = await page.evaluate(() => window.__result || null);

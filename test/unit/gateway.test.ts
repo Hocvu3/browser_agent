@@ -40,4 +40,10 @@ describe("LLMGateway", () => {
     expect(s.activeModelId).toBe(s.models[0].id);
     expect("roles" in s).toBe(false);
   });
+
+  it("drops the step limit and folds the 9router preset into OpenAI-compatible", () => {
+    const s = normalizeSettings({ maxSteps: 40, providers: [{ id: "p", name: "9router", preset: "9router", protocol: "openai", baseUrl: "http://x/v1", apiKey: "" }] });
+    expect("maxSteps" in s).toBe(false);
+    expect(s.providers[0].preset).toBe("custom");
+  });
 });

@@ -3,13 +3,13 @@ import type { AgentEvent } from "../core/agent/context";
 import { AgentOrchestrator, type Mode } from "../core/agent/orchestrator";
 import type { Settings } from "../shared/settings";
 import { Dropdown } from "./Dropdown";
-import { IconListChecks, IconPointer, IconSend, IconSettings, IconStop, IconWand } from "./icons";
+import { IconListChecks, IconPointer, IconSend, IconSettings, IconStop, IconWand, IconZap } from "./icons";
 import { sessions, type Session } from "./sessions";
 
 type Item =
   | { kind: "user"; text: string }
   | { kind: "assistant"; text: string }
-  | { kind: "step"; text: string; ok?: boolean; icon?: string }
+  | { kind: "step"; text: string; ok?: boolean; icon?: string; image?: string }
   | { kind: "question"; text: string }
   | { kind: "error"; text: string }
   | { kind: "metrics"; text: string }
@@ -27,11 +27,12 @@ async function targetTabId(): Promise<number> {
 
 function revive(items: Session["items"]): Item[] {
   // A saved confirm can no longer be answered: show it as already handled.
-  return items.map((it) => (it.kind === "confirm" ? { ...it, answered: true, resolve: () => {} } : it));
+  return items.filter((it) => it.kind !== "metrics").map((it) => (it.kind === "confirm" ? { ...it, answered: true, resolve: () => {} } : it));
 }
 
 function toStored(items: Item[]): Session["items"] {
-  return items.map((it) => (it.kind === "confirm" ? { kind: "confirm", text: it.text, answered: true } : it));
+  // Screenshots are not kept in history (size).
+  return items.map((it) => (it.kind === "confirm" ? { kind: "confirm", text: it.text, answered: true } : it.kind === "step" && it.image ? { ...it, image: undefined } : it));
 }
 
 interface ChatProps {
@@ -97,7 +98,7 @@ export function Chat({ settings, session, onPickModel, onBusy, onManageModels }:
           // drop an empty streamed bubble (model emitted only tool calls)
           const last = xs[xs.length - 1];
           const base = last?.kind === "assistant" && !last.text.trim() ? xs.slice(0, -1) : xs;
-          return [...base, { kind: "step", text: e.text, ok: e.ok, icon: e.icon }];
+          return [...base, { kind: "step", text: e.text, ok: e.ok, icon: e.icon, image: e.image }];
         });
         break;
       case "question":
@@ -111,7 +112,8 @@ export function Chat({ settings, session, onPickModel, onBusy, onManageModels }:
         push({ kind: "error", text: e.text });
         break;
       case "metrics":
-        push({ kind: "metrics", text: `${e.llmCalls} lượt gọi LLM · ${(e.ms / 1000).toFixed(1)}s · TTFT TB ${e.ttftAvg}ms · ${e.tokensIn}→${e.tokensOut} tokens` });
+        // Not shown in the chat; kept on the document for tests and debugging.
+        document.documentElement.dataset.metrics = `${e.llmCalls} lượt gọi LLM · ${(e.ms / 1000).toFixed(1)}s · TTFT TB ${e.ttftAvg}ms · ${e.tokensIn}→${e.tokensOut} tokens`;
         break;
     }
   }
@@ -178,15 +180,21 @@ export function Chat({ settings, session, onPickModel, onBusy, onManageModels }:
       <div class="log" ref={logRef}>
         {!items.length && (
           <div class="empty">
-            <p>
-              <b>FastAgent</b> đọc trang bạn đang mở và làm việc thay bạn: click, điền form, tra cứu, so sánh nhiều tab, tóm tắt, trả lời quiz…
-            </p>
-            <p>Ví dụ: “tóm tắt trang này”, “tìm vé rẻ nhất Hà Nội → Đà Nẵng ngày 20/12”, “làm bài quiz này”, “điền form với tên Nguyễn Văn A, email a@b.com”.</p>
+            <div class="empty-logo"><IconZap size={22} /></div>
+            <b>FastAgent</b>
+            <p>Nói việc cần làm, tôi thao tác trên trang thay bạn.</p>
           </div>
         )}
         {items.map((it, i) => {
-          if (it.kind === "step") return <div key={i} class={`step ${it.ok === false ? "bad" : ""}`}><span class="i">{ICON[it.icon || "act"]}</span>{it.text}</div>;
-          if (it.kind === "metrics") return <div key={i} class="metrics">⏱ {it.text}</div>;
+          if (it.kind === "step")
+            return (
+              <div key={i} class={`step ${it.ok === false ? "bad" : ""}`}>
+                <span class="i">{ICON[it.icon || "act"]}</span>
+                {it.text}
+                {it.image && <img class="shot" src={it.image} alt="Ảnh chụp màn hình" title="Bấm để phóng to" onClick={(e) => (e.target as HTMLElement).classList.toggle("big")} />}
+              </div>
+            );
+          if (it.kind === "metrics") return null;
           if (it.kind === "confirm")
             return (
               <div key={i} class="confirm">

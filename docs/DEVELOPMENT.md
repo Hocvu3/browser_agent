@@ -110,4 +110,5 @@ Mock LLM (`test/fixtures/mock-llm.mjs`) trả lời quiz theo ngân hàng câu h
 - Xem page model mà agent thấy: trong console của panel, chạy
   `chrome.tabs.sendMessage(TAB_ID, { __fa: true, method: "pageModel", req: {}, frameId: 0 }, { frameId: 0 })`.
 - Xoá profile đã học: **Cài đặt → Sites đã học**.
+- Số liệu mỗi task (lượt gọi LLM, thời gian, TTFT, tokens) không hiện trong chat; panel ghi vào `document.documentElement.dataset.metrics` (e2e đọc từ đây). Xem bằng DevTools của side panel.
 - Chụp toàn bộ màn hình UI (chat, lịch sử, cài đặt; dark và light) để review: `npm run build && npm run shots` → `test-results-ui/`.

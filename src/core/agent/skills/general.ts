@@ -90,7 +90,6 @@ Your model has no native tool calling. Reply with ONLY one JSON object per turn:
 
 export interface GeneralOptions {
   history?: Msg[];
-  maxSteps?: number;
   /** Runs the quiz skill on the current page (answer_quiz tool). */
   quiz?: (instruction: string) => Promise<SkillResult>;
   /** Extra system text (e.g. constraints when used as a quiz "unstuck" helper). */
@@ -127,9 +126,9 @@ export class GeneralAgentSkill implements Skill {
     ];
     this.transcript.push({ role: "user", content: instruction });
     let jsonProtocol = false;
-    const maxSteps = this.opts.maxSteps ?? s.maxSteps;
 
-    for (let step = 0; step < maxSteps; step++) {
+    // No step limit: the run ends when the model finishes, asks the user, or the user presses Stop.
+    for (let step = 0; ; step++) {
       checkAbort(ctx);
       ctx.emit({ type: "status", text: step === 0 ? "Đang đọc trang và suy nghĩ…" : "Đang suy nghĩ bước tiếp…" });
 
@@ -205,7 +204,6 @@ export class GeneralAgentSkill implements Skill {
         return ended;
       }
     }
-    return { summary: `Đã dừng sau ${maxSteps} bước (giới hạn trong Settings).` };
   }
 
   private async handle(ctx: AgentContext, call: ToolCall, getSnap: () => MergedSnapshot, setSnap: (s: MergedSnapshot) => void): Promise<Outcome> {
@@ -247,7 +245,7 @@ export class GeneralAgentSkill implements Skill {
       case "screenshot": {
         const tab = await chrome.tabs.get(ctx.bridge.tabId);
         const image = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "jpeg", quality: 60 });
-        ctx.emit({ type: "step", text: "Chụp màn hình", icon: "read", ok: true });
+        ctx.emit({ type: "step", text: "Chụp màn hình", icon: "read", ok: true, image });
         return { content: "Screenshot attached below.", image };
       }
       case "answer_quiz": {

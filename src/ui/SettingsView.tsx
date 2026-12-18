@@ -5,7 +5,7 @@ import { createAdapter } from "../core/llm/registry";
 import type { ProviderConfig } from "../core/llm/types";
 import type { ModelEntry, Settings } from "../shared/settings";
 import { Dropdown, Segmented } from "./Dropdown";
-import { IconChevron, IconGauge, IconPencil, IconPlus, IconRefresh, IconTrash } from "./icons";
+import { IconCheck, IconChevron, IconGauge, IconPencil, IconPlus, IconRefresh, IconTrash } from "./icons";
 import { ProfilesView } from "./ProfilesView";
 
 const uid = (p: string) => `${p}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
@@ -21,28 +21,33 @@ function shortUrl(u: string): string {
   return u.replace(/^https?:\/\//, "").replace(/\/v1\/?$/, "");
 }
 
-/** Settings save themselves (debounced); no Save button. */
+// Compare settings ignoring the active model (picked from the chat, not here).
+const key = (x: Settings) => JSON.stringify({ ...x, activeModelId: "" });
+
+/** Settings save themselves shortly after each change and confirm with "Đã lưu". */
 export function SettingsView({ settings, onSave }: { settings: Settings; onSave: (s: Settings) => Promise<void> }) {
   const [s, setS] = useState<Settings>(settings);
   const [open, setOpen] = useState<string | null>(null);
   const [models, setModels] = useState<Record<string, string[]>>({});
   const [msg, setMsg] = useState<Record<string, string>>({});
+  const [base, setBase] = useState(() => key(settings));
   const [saved, setSaved] = useState(false);
-  const first = useRef(true);
-  const activeId = useRef(settings.activeModelId);
-  activeId.current = settings.activeModelId;
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const latest = useRef(settings);
+  latest.current = settings;
+  useEffect(() => () => clearTimeout(timer.current), []);
 
   useEffect(() => {
-    if (first.current) {
-      first.current = false;
-      return;
-    }
+    if (key(s) === base) return;
+    setSaved(false);
     const t = setTimeout(async () => {
-      const active = s.models.some((m) => m.id === activeId.current) ? activeId.current : s.models[0]?.id;
-      await onSave({ ...s, activeModelId: active });
+      const cur = latest.current.activeModelId;
+      await onSave({ ...s, activeModelId: s.models.some((m) => m.id === cur) ? cur : s.models[0]?.id });
+      setBase(key(s));
       setSaved(true);
-      setTimeout(() => setSaved(false), 1200);
-    }, 400);
+      clearTimeout(timer.current);
+      timer.current = setTimeout(() => setSaved(false), 1800);
+    }, 500);
     return () => clearTimeout(t);
   }, [s]);
 
@@ -96,6 +101,13 @@ export function SettingsView({ settings, onSave }: { settings: Settings; onSave:
 
   return (
     <div class="set">
+      <section class="sec">
+        <div class="kv">
+          <span>Giao diện</span>
+          <Segmented value={s.theme} options={[{ value: "auto", label: "Auto" }, { value: "dark", label: "Tối" }, { value: "light", label: "Sáng" }]} onChange={(v) => upd({ theme: v })} />
+        </div>
+      </section>
+
       <section class="sec">
         <div class="sec-h">
           Models
@@ -220,13 +232,6 @@ export function SettingsView({ settings, onSave }: { settings: Settings; onSave:
         })}
       </section>
 
-      <section class="sec">
-        <div class="kv">
-          <span>Giao diện</span>
-          <Segmented value={s.theme} options={[{ value: "auto", label: "Auto" }, { value: "dark", label: "Tối" }, { value: "light", label: "Sáng" }]} onChange={(v) => upd({ theme: v })} />
-        </div>
-      </section>
-
       <details class="sec">
         <summary class="sec-h">
           Nâng cao
@@ -249,10 +254,6 @@ export function SettingsView({ settings, onSave }: { settings: Settings; onSave:
           </label>
         ))}
         <div class="kv">
-          <span>Số bước tối đa</span>
-          <input class="num" type="number" min={1} max={200} value={s.maxSteps} onInput={(e) => upd({ maxSteps: Number((e.target as HTMLInputElement).value) || 40 })} />
-        </div>
-        <div class="kv">
           <span>Chờ trang ổn định (ms)</span>
           <input class="num" type="number" min={50} max={2000} value={s.settleMs} onInput={(e) => upd({ settleMs: Number((e.target as HTMLInputElement).value) || 200 })} />
         </div>
@@ -260,7 +261,7 @@ export function SettingsView({ settings, onSave }: { settings: Settings; onSave:
 
       <ProfilesView />
 
-      <div class={`saved ${saved ? "show" : ""}`}>Đã lưu</div>
+      <div class={`saved ${saved ? "show" : ""}`} role="status"><IconCheck size={14} /> Đã lưu</div>
     </div>
   );
 }

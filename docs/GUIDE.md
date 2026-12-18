@@ -25,19 +25,19 @@ Sau khi publish (xem [PUBLISHING.md](PUBLISHING.md)), người dùng chỉ cần
 
 ## 2. Cấu hình model (9router)
 
-Mở side panel, bấm icon ⚙ (Cài đặt) ở góc phải trên. Mọi thay đổi **tự lưu** (hiện "Đã lưu" ở dưới), không có nút Lưu. Mỗi model và provider là một dòng: bấm vào dòng để mở phần sửa; rê chuột để hiện các icon: đo tốc độ (benchmark), sửa, xoá.
+Mở side panel, bấm icon ⚙ (Cài đặt) ở góc phải trên. Trên cùng là **Giao diện** (Auto / Tối / Sáng). Mọi thay đổi **tự lưu** sau nửa giây và hiện ✓ **Đã lưu** ở dưới, không cần bấm nút. Mỗi model và provider là một dòng: bấm vào dòng để mở phần sửa; rê chuột để hiện các icon: đo tốc độ (benchmark), sửa, xoá.
 
-1. **Providers**: provider `9router` đã có sẵn với Base URL `http://localhost:20128/v1`. Chấm vàng nghĩa là chưa có key, chấm xanh là đã đủ.
+1. **Providers**: provider `9router` đã có sẵn với Base URL `http://localhost:20128/v1` (loại **OpenAI-compatible**: 9router không cần loại riêng). Chấm vàng nghĩa là chưa có key, chấm xanh là đã đủ.
    - Mở dòng `9router`, điền **API key**. Nếu 9router báo `401 Missing API key` nghĩa là bản 9router của bạn đang bật xác thực, bắt buộc phải có key.
    - Nếu 9router chạy trên máy khác hoặc server, sửa lại Base URL, ví dụ `https://router.example.com/v1`.
    - Bấm icon ↻ để kiểm tra kết nối; kết quả hiện ngay dưới tên provider.
 2. **Models**: danh sách model để chọn ở ô dưới khung chat, giống chọn Opus hay Sonnet. Mặc định có sẵn `9Router Turbo` (nhanh) và `9Router Normal` (chậm mà chắc). Chấm tím là model đang dùng.
    - Mỗi model gồm: tên, model id (bấm vào ô sẽ tự tải danh sách model của provider để chọn), provider và mức **Reasoning** (Mặc định / Tắt / Thấp / Cao; chỉ có tác dụng với provider hỗ trợ, như OpenAI hay OpenRouter).
-   - Bấm **+** cạnh chữ MODELS để thêm. Nếu bạn có **hai key khác nhau** (vd. một key cho model nhanh, một key cho model reasoning): bấm **+** cạnh PROVIDERS → 9router để tạo provider thứ hai cùng URL nhưng khác key, rồi chọn provider đó cho model tương ứng.
+   - Bấm **+** cạnh chữ MODELS để thêm. Nếu bạn có **hai key khác nhau** (vd. một key cho model nhanh, một key cho model reasoning): bấm **+** cạnh PROVIDERS → **OpenAI-compatible (9router, custom)** để tạo provider thứ hai cùng URL nhưng khác key, rồi chọn provider đó cho model tương ứng.
    - **Không có tự động chuyển model.** Mọi bước (hành động, trả lời quiz, nhận diện layout lạ) đều chạy bằng đúng model đang chọn. Nếu model lỗi, agent chỉ thử lại trên chính model đó rồi báo lỗi, không tự đổi sang model khác.
    - Icon đồng hồ đo (benchmark) đo TTFT (thời gian tới token đầu) và tốc độ token/giây; kết quả hiện ngay dưới tên model.
 3. **Giao diện**: **Auto** (mặc định) lấy theo màu của site đang mở: site nền tối thì panel tối, site nền sáng thì panel sáng; tự đổi khi bạn chuyển tab. Trang extension không đọc được (vd. `chrome://`) thì lấy theo cài đặt sáng/tối của hệ điều hành. Hoặc chọn cố định **Tối** / **Sáng**.
-4. **Nâng cao** (gập sẵn): trusted input (Khi cần / Luôn / Tắt), tự nộp bài, hỏi trước hành động nhạy cảm, cho chụp màn hình, số bước tối đa, thời gian chờ trang ổn định.
+4. **Nâng cao** (gập sẵn): trusted input (Khi cần / Luôn / Tắt), tự nộp bài, hỏi trước hành động nhạy cảm, cho chụp màn hình, thời gian chờ trang ổn định. Không có giới hạn số bước: agent chạy đến khi xong việc, hỏi lại bạn, hoặc bạn bấm ■.
 5. **Sites đã học** (gập sẵn): layout agent đã học cho từng site; xoá để agent học lại.
 
 **Đổi model khi đang dùng:** bấm tên model dưới khung chat (góc phải, cạnh nút gửi) và chọn trong menu; dòng **Quản lý model** ở cuối menu mở thẳng Cài đặt. Task tiếp theo sẽ chạy bằng model đó. Gợi ý: dùng model nhanh cho quiz và việc thường; khi gặp trang khó hoặc câu cần suy luận thì tự chuyển sang model reasoning rồi chạy lại.
@@ -88,9 +88,9 @@ Mở trang cần làm việc, mở side panel, gõ yêu cầu và nhấn Enter. 
 
 Ô dưới khung chat: bên trái là **chế độ** (Tự động / Agent / Quiz), bên phải là **model** và nút gửi.
 
-### Đọc số liệu sau mỗi task
+### Agent đang làm gì
 
-Cuối mỗi task có một dòng như `⏱ 1 lượt gọi LLM · 1.7s · TTFT TB 450ms · 375→50 tokens`. Dùng dòng này để so sánh các model và cấu hình.
+Mỗi thao tác của agent hiện thành một dòng trong chat: click, gõ, chọn đáp án, đọc trang, mở/chuyển tab, bấm Next/Nộp… Khi agent chụp màn hình, ảnh hiện ngay dưới dòng "Chụp màn hình" (bấm để phóng to). Ảnh không được lưu vào lịch sử.
 
 ### Dừng
 
