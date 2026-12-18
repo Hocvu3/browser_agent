@@ -1,0 +1,43 @@
+<!doctype html><html lang="vi"><head><meta charset="utf-8"><title>Khảo sát kiến thức (forms-aria)</title>
+<style>
+body{font-family:sans-serif;background:#f0ebf8;max-width:640px;margin:20px auto}
+.card{background:#fff;border-radius:8px;padding:20px;margin:12px 0}
+.opt{display:flex;gap:10px;align-items:center;padding:6px;cursor:pointer}
+.dot{width:16px;height:16px;border:2px solid #5f6368;border-radius:50%}
+.box{width:16px;height:16px;border:2px solid #5f6368;border-radius:3px}
+[aria-checked=true] .dot,[aria-checked=true] .box{background:#673ab7;border-color:#673ab7}
+.btn{background:#673ab7;color:#fff;border-radius:4px;padding:8px 24px;display:inline-block;cursor:pointer}
+</style><script src="bank.js"></script></head><body>
+<div class="card"><h1>Khảo sát kiến thức chung</h1><div>Vui lòng trả lời tất cả các câu hỏi.</div></div>
+<div id="qs"></div>
+<div class="card"><div class="btn" role="button" tabindex="0" id="send">Gửi</div></div>
+<script>
+const qs = document.getElementById("qs");
+BANK.forEach((q, i) => {
+  const card = document.createElement("div"); card.className = "card";
+  const title = document.createElement("div"); title.id = "t" + i; title.setAttribute("role", "heading"); title.setAttribute("aria-level", "3"); title.textContent = q.text; card.appendChild(title);
+  if (q.text_answer) {
+    const inp = document.createElement("input"); inp.type = "text"; inp.setAttribute("aria-labelledby", "t" + i);
+    inp.addEventListener("input", () => ANSWERS[q.id] = inp.value); card.appendChild(inp);
+  } else {
+    const group = document.createElement("div"); group.setAttribute("role", q.multi ? "list" : "radiogroup"); group.setAttribute("aria-labelledby", "t" + i);
+    q.options.forEach((o) => {
+      const opt = document.createElement("div"); opt.className = "opt"; opt.setAttribute("role", q.multi ? "checkbox" : "radio"); opt.setAttribute("aria-checked", "false"); opt.tabIndex = 0;
+      opt.innerHTML = `<span class="${q.multi ? "box" : "dot"}"></span><span>${o}</span>`; opt.setAttribute("aria-label", o);
+      opt.addEventListener("click", () => {
+        if (q.multi) {
+          const on = opt.getAttribute("aria-checked") !== "true"; opt.setAttribute("aria-checked", String(on));
+          ANSWERS[q.id] = [...group.querySelectorAll("[aria-checked=true]")].map((x) => x.getAttribute("aria-label"));
+        } else {
+          group.querySelectorAll("[role=radio]").forEach((x) => x.setAttribute("aria-checked", "false"));
+          opt.setAttribute("aria-checked", "true"); ANSWERS[q.id] = o;
+        }
+      });
+      group.appendChild(opt);
+    });
+    card.appendChild(group);
+  }
+  qs.appendChild(card);
+});
+document.getElementById("send").addEventListener("click", () => finish());
+</script></body></html>

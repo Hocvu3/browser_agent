@@ -63,7 +63,7 @@ export class StructuralExtractor implements QuestionExtractor {
       const opts = topN >= 2 ? members.filter((m) => signature(m) === topSig) : members;
       const labels = opts.map((o) => clean(accessibleName(o), 200));
       // question palettes (1 2 3 4 … ) are navigation, not answers
-      if (labels.every((l) => /^\d{1,3}$/.test(l)) && labels.length > 3) continue;
+      if (labels.length >= 6 && labels.every((l, i) => /^\d{1,3}$/.test(l) && (i === 0 || Number(l) === Number(labels[i - 1]) + 1))) continue;
       const { text } = questionTextFor(opts, container);
       if (!text) continue;
       opts.forEach((o) => taken.add(o));

@@ -1,0 +1,35 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Learn mode (check-continue, trusted clicks only)</title>
+<style>body{font-family:sans-serif;max-width:600px;margin:30px auto}.option{border:2px solid #ddd;border-radius:12px;padding:12px;margin:8px 0;cursor:pointer}
+.option.picked{border-color:#1cb0f6;background:#ddf4ff}button{padding:10px 24px;border-radius:12px;border:0;background:#58cc02;color:#fff;font-weight:bold}
+button:disabled{background:#ccc}#feedback{padding:12px;margin-top:10px}</style>
+<script src="bank.js"></script></head><body><div id="root"></div>
+<script>
+// This site only accepts REAL (trusted) clicks on options, like many anti-bot quiz UIs.
+const qs = BANK.filter((q) => !q.text_answer && !q.multi);
+let i = 0, picked = null;
+const root = document.getElementById("root");
+function render() {
+  if (i >= qs.length) { ANSWERS.prime = ["2", "5"]; ANSWERS.name = "n/a"; finish(root); return; }
+  const q = qs[i]; picked = null;
+  root.innerHTML = `<p class="muted">Select the correct answer</p><h2>${q.text}</h2><div id="opts"></div><div id="feedback"></div><button id="check" disabled>Check</button>`;
+  q.options.forEach((o) => {
+    const d = document.createElement("div"); d.className = "option"; d.tabIndex = 0; d.textContent = o;
+    d.addEventListener("click", (e) => {
+      if (!e.isTrusted) return;
+      root.querySelectorAll(".option").forEach((x) => x.classList.remove("picked"));
+      d.classList.add("picked"); picked = o; document.getElementById("check").disabled = false;
+    });
+    root.querySelector("#opts").appendChild(d);
+  });
+  document.getElementById("check").onclick = () => {
+    if (!picked) return;
+    ANSWERS[q.id] = picked;
+    root.querySelectorAll(".option").forEach((x) => x.style.pointerEvents = "none");
+    document.getElementById("feedback").textContent = picked === q.correct[0] ? "Nice job!" : "Correct answer: " + q.correct[0];
+    const b = document.getElementById("check"); b.remove();
+    const c = document.createElement("button"); c.textContent = "Continue"; c.onclick = () => { i++; render(); };
+    root.appendChild(c);
+  };
+}
+render();
+</script></body></html>

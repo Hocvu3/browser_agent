@@ -1,0 +1,10 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>LMS lesson with embedded activity (iframe-shadow)</title>
+<style>body{font-family:sans-serif;max-width:800px;margin:20px auto}iframe{width:100%;height:520px;border:1px solid #ccc}</style></head><body>
+<h1>Lesson 3 — Review activity</h1><p>Complete the embedded activity below.</p>
+<iframe id="act" title="H5P activity"></iframe>
+<script>
+// The activity is served from ANOTHER origin (port+1) → cross-origin iframe.
+const u = new URL(location.href); u.port = String(Number(u.port) + 1); u.pathname = u.pathname.replace("iframe-shadow.html", "shadow-activity.html");
+document.getElementById("act").src = u.href;
+addEventListener("message", (e) => { if (e.data && e.data.__fixture_result) window.__result = e.data.__fixture_result; });
+</script></body></html>

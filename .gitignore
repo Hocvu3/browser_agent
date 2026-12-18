@@ -5,3 +5,4 @@ dist
 *.zip
 test-results
 .env
+test-results.json

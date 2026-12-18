@@ -10,7 +10,7 @@ import { serialize } from "../../observe";
 import { LEARN_SYSTEM } from "../../prompts";
 import { GeneralAgentSkill } from "../general";
 import { answerQuestions, fillAnswer, verifyAndRepair, type FillReport } from "./answerer";
-import { saveProfile, type QuizRun } from "./quiz-context";
+import { qKey, saveProfile, type QuizRun } from "./quiz-context";
 
 export abstract class QuizState {
   abstract readonly name: string;
@@ -67,7 +67,18 @@ export class ObserveState extends QuizState {
         const next = await waitForChange(r, pm.fingerprint, 4000);
         return new ObserveState(next || undefined);
       }
-      if (r.answered > 0) return new DoneState(await resultText(r));
+      if (r.answered > 0) {
+        if (pm.controls.submit != null && !r.submitted) return new SubmitState(pm.controls.submit, pm.controls.labels?.submit || "Submit");
+        // A feedback screen between questions ("Correct!")? Wait for the next one.
+        const next = await waitForChange(r, pm.fingerprint, 2500);
+        if (next?.questions.length) return new ObserveState(next);
+        if (next?.controls.submit != null && !r.submitted) return new SubmitState(next.controls.submit, next.controls.labels?.submit || "Submit");
+        if (next?.controls.next != null) {
+          await click(r, next.controls.next);
+          return new ObserveState((await waitForChange(r, next.fingerprint, 2500)) || undefined);
+        }
+        return new DoneState(await resultText(r));
+      }
       if (!r.llmLearned) return new LearnState();
       return new StuckState("no questions found on the page");
     }
@@ -94,7 +105,9 @@ export class AnswerState extends QuizState {
     ctx.emit({ type: "status", text: `Đang trả lời ${this.qs.length} câu (${role === "fast" ? "model nhanh" : "model reasoning"})…` });
     const reports: FillReport[] = [];
     const answers = await answerQuestions(r, this.qs, role, async (q, a) => {
-      reports.push(await fillAnswer(r, q, a));
+      const rep = await fillAnswer(r, q, a);
+      if (rep.ok) r.filled.add(qKey(q));
+      reports.push(rep);
     });
 
     // Second opinion from the reasoning model for unsure answers.
@@ -151,7 +164,7 @@ export class TransitionState extends QuizState {
     }
     r.pm = pm;
     // Questions still open (lazy-loaded below, or a fill that failed once)?
-    const open = pm.questions.filter((q) => !q.answered);
+    const open = pm.questions.filter((q) => !q.answered && !r.filled.has(qKey(q)));
     const tries = (r.seen.get(`answer:${pm.fingerprint}`) || 0) + 1;
     if (open.length && tries <= 1) {
       r.seen.set(`answer:${pm.fingerprint}`, tries);
@@ -164,7 +177,7 @@ export class TransitionState extends QuizState {
       ctx.emit({ type: "step", text: `Bấm "${c.labels?.check}"`, icon: "act", ok: true });
       await click(r, c.check);
       await learnControl(r, "check", c.check);
-      const moved = await waitForChange(r, this.fp, 1200);
+      const moved = await waitForChange(r, this.fp, r.profile?.needsCheck ? 250 : 1200);
       if (!r.profile?.needsCheck) await saveProfile(r, { needsCheck: true, autoAdvance: false });
       if (moved && moved.questions.length && moved.controls.next == null) {
         r.pages++;
@@ -215,11 +228,13 @@ export class SubmitState extends QuizState {
     await learnControl(r, "submit", this.ref);
     r.submitted = true;
     // Confirmation dialogs ("Submit all and finish?", "Bạn chắc chắn nộp bài?")
+    let lastRef = this.ref;
     for (let i = 0; i < 2; i++) {
-      const pm = await waitForChange(r, before, 2500);
-      const cur = pm || (await ctx.bridge.pageModel(r.profile));
+      await ctx.bridge.settle(ctx.settings().settleMs, 3000);
+      const cur = await ctx.bridge.pageModel(r.profile);
       if (cur.questions.length && cur.fingerprint !== before) return new ObserveState(cur); // multi-section form
-      if (cur.controls.submit != null && cur.controls.submit !== this.ref && !cur.questions.length) {
+      if (cur.controls.submit != null && cur.controls.submit !== lastRef) {
+        lastRef = cur.controls.submit;
         ctx.emit({ type: "step", text: `Xác nhận "${cur.controls.labels?.submit}"`, icon: "act", ok: true });
         await click(r, cur.controls.submit);
         continue;

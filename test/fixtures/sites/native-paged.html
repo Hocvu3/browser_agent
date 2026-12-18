@@ -1,0 +1,43 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Quiz: General knowledge (native-paged)</title>
+<style>body{font-family:sans-serif;max-width:720px;margin:20px auto}.que{border:1px solid #ccc;padding:12px;margin:10px 0}.qtext{font-weight:bold;margin-bottom:8px}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.4);display:flex;align-items:center;justify-content:center}.modal>div{background:#fff;padding:20px}</style>
+<script src="bank.js"></script></head><body>
+<h2>Attempt quiz</h2><form id="f" onsubmit="return false"><div id="page"></div><div id="nav"></div></form>
+<script>
+const pages = [BANK.slice(0, 3), BANK.slice(3)];
+let p = 0;
+function render() {
+  const page = document.getElementById("page"); page.innerHTML = "";
+  pages[p].forEach((q, i) => {
+    const d = document.createElement("div"); d.className = "que";
+    d.innerHTML = `<div class="info">Question ${p * 3 + i + 1}</div><div class="qtext">${q.text}</div>`;
+    const ans = document.createElement("div"); ans.className = "answer";
+    if (q.text_answer) {
+      const id = "in_" + q.id; ans.innerHTML = `<label for="${id}">Answer:</label> <input type="text" id="${id}" name="${q.id}">`;
+      ans.querySelector("input").addEventListener("input", (e) => ANSWERS[q.id] = e.target.value);
+    } else q.options.forEach((o, k) => {
+      const id = `${q.id}_${k}`; const type = q.multi ? "checkbox" : "radio";
+      const row = document.createElement("div");
+      row.innerHTML = `<input type="${type}" name="${q.id}${q.multi ? "_" + k : ""}" id="${id}" value="${o}"><label for="${id}">${String.fromCharCode(97 + k)}. ${o}</label>`;
+      row.querySelector("input").addEventListener("change", () => {
+        const sel = [...document.querySelectorAll(`input[id^="${q.id}_"]:checked`)].map((x) => x.value);
+        ANSWERS[q.id] = q.multi ? sel : sel[0];
+      });
+      ans.appendChild(row);
+    });
+    d.appendChild(ans); page.appendChild(d);
+  });
+  const nav = document.getElementById("nav");
+  nav.innerHTML = p < pages.length - 1 ? `<input type="submit" value="Next page" id="next">` : `<input type="submit" value="Finish attempt ..." id="fin">`;
+  nav.firstChild.addEventListener("click", () => {
+    if (p < pages.length - 1) { p++; history.pushState({}, "", "?page=" + p); render(); }
+    else {
+      const m = document.createElement("div"); m.className = "modal"; m.setAttribute("role", "dialog"); m.setAttribute("aria-modal", "true");
+      m.innerHTML = `<div><p>Once you submit, you will no longer be able to change your answers.</p><button type="button" id="confirm">Submit all and finish</button> <button type="button">Cancel</button></div>`;
+      document.body.appendChild(m);
+      m.querySelector("#confirm").addEventListener("click", () => finish());
+    }
+  });
+}
+render();
+</script></body></html>

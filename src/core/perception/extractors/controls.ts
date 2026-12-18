@@ -49,7 +49,7 @@ export function findControls(exclude: Set<Element>, profile?: SiteProfile | null
   // Learnt selectors win.
   for (const k of ["next", "submit", "check", "start"] as Kind[]) {
     const el = bySelector(profile?.[k as "next" | "submit" | "check" | "start"]);
-    if (el) found[k] = { el, score: 100 };
+    if (el) found[k] = { el, score: 25 }; // beats heuristics, loses to a confirmation dialog
   }
   resetPointerBudget(1500);
   for (const el of walk(document.body)) {
@@ -66,6 +66,7 @@ export function findControls(exclude: Set<Element>, profile?: SiteProfile | null
     if (inViewport(el)) score += 5;
     if (/^(button|input)$/.test(el.localName) || el.getAttribute("role") === "button") score += 3;
     if (disabled) score -= 8;
+    if (el.closest("[role=dialog],[role=alertdialog],dialog,[aria-modal=true],.modal,[class*=modal]")) score += 12;
     score += Math.min(3, rectOf(el).top / 400); // lower on the page = more likely the form's control
     const cur = found[kind];
     if (!cur || cur.score < score) found[kind] = { el, score };

@@ -22,6 +22,12 @@ export interface QuizRun {
   /** Fingerprints on which the Check button was already pressed. */
   checked: Set<string>;
   notes: string[];
+  /** Questions already filled on the current screen (never re-answer them: a second click un-ticks a box). */
+  filled: Set<string>;
+}
+
+export function qKey(q: { text: string; options?: { label: string }[] }): string {
+  return q.text + "|" + (q.options || []).map((o) => o.label).join(",");
 }
 
 export async function newRun(ctx: AgentContext, instruction: string): Promise<QuizRun> {
@@ -41,6 +47,7 @@ export async function newRun(ctx: AgentContext, instruction: string): Promise<Qu
     submitted: false,
     checked: new Set(),
     notes: [],
+    filled: new Set(),
   };
 }
 

@@ -1,0 +1,37 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Quick survey (one-per-page)</title>
+<style>body{font-family:sans-serif;background:#1d2b3a;color:#fff;display:flex;align-items:center;justify-content:center;height:100vh;margin:0}
+#stage{width:560px;transition:opacity .25s}.choice{border:1px solid #9cc4ff;border-radius:4px;padding:10px;margin:8px 0;cursor:pointer;display:flex;gap:10px}
+.choice .key{border:1px solid #9cc4ff;padding:0 6px}.choice.sel{background:#2e5b8f}.okbtn{background:#0445af;color:#fff;border:0;padding:10px 18px;border-radius:4px;cursor:pointer}
+input{font-size:20px;background:transparent;border:0;border-bottom:1px solid #9cc4ff;color:#fff;width:100%}</style>
+<script src="bank.js"></script></head><body><div id="stage"></div>
+<script>
+let i = 0;
+const stage = document.getElementById("stage");
+function next() { stage.style.opacity = 0; setTimeout(() => { i++; render(); stage.style.opacity = 1; }, 300); }
+function render() {
+  if (i >= BANK.length) {
+    stage.innerHTML = `<h2>All done!</h2><button class="okbtn" id="sub">Submit</button>`;
+    document.getElementById("sub").onclick = () => finish(stage); return;
+  }
+  const q = BANK[i];
+  stage.innerHTML = `<div class="num">${i + 1} → </div><h2 class="question">${q.text}</h2><div class="choices"></div>`;
+  const box = stage.querySelector(".choices");
+  if (q.text_answer) {
+    box.innerHTML = `<input placeholder="Type your answer here..."><p><button class="okbtn">OK ✓</button></p>`;
+    const inp = box.querySelector("input"); inp.oninput = () => ANSWERS[q.id] = inp.value;
+    box.querySelector("button").onclick = () => { if (inp.value.trim()) next(); };
+    return;
+  }
+  q.options.forEach((o, k) => {
+    const c = document.createElement("div"); c.className = "choice"; c.innerHTML = `<span class="key">${String.fromCharCode(65 + k)}</span><span>${o}</span>`;
+    c.onclick = () => {
+      if (q.multi) {
+        c.classList.toggle("sel"); ANSWERS[q.id] = [...box.querySelectorAll(".sel")].map((x) => x.lastChild.textContent);
+      } else { c.classList.add("sel"); ANSWERS[q.id] = o; setTimeout(next, 200); }
+    };
+    box.appendChild(c);
+  });
+  if (q.multi) { const b = document.createElement("button"); b.className = "okbtn"; b.textContent = "OK"; b.onclick = next; box.appendChild(b); }
+}
+render();
+</script></body></html>

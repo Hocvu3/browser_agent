@@ -1,0 +1,88 @@
+// Deterministic OpenAI-compatible mock (streaming) for e2e tests.
+// Quiz prompts are answered from the fixture bank; the general agent gets a
+// scripted "fill the contact form" plan.
+import http from "node:http";
+
+const CORRECT = [
+  [/thủ đô của việt nam/i, ["Hà Nội"]],
+  [/2 \+ 3/i, ["5"]],
+  [/red planet/i, ["Mars"]],
+  [/số nguyên tố/i, ["2", "5"]],
+  [/trình duyệt web/i, ["JavaScript"]],
+];
+
+function answerQuiz(user) {
+  const out = [];
+  const blocks = user.split(/\n(?=q\d+|f\d+q\d+ )/i);
+  for (const b of blocks) {
+    const m = /^(f?\d*q\d+) \[(\w+)[^\]]*\] (.*)$/im.exec(b);
+    if (!m) continue;
+    const [, qid, kind, text] = m;
+    if (kind === "text" || kind === "textarea") {
+      out.push({ q: qid, t: "Nguyen Van A", c: 0.9 });
+      continue;
+    }
+    const opts = [...b.matchAll(/^\s+([A-Z])\) (.*)$/gm)].map((x) => ({ l: x[1], label: x[2].trim() }));
+    const want = (CORRECT.find(([re]) => re.test(text)) || [null, []])[1];
+    const letters = opts.filter((o) => want.some((w) => o.label === w || o.label.endsWith(". " + w) || o.label.endsWith(" " + w))).map((o) => o.l);
+    out.push({ q: qid, a: letters.length ? letters : [opts[0]?.l || "A"], c: letters.length ? 0.95 : 0.2 });
+  }
+  return out.map((o) => JSON.stringify(o)).join("\n");
+}
+
+function generalStep(messages) {
+  const last = messages[messages.length - 1];
+  if (last.role === "tool") return { tool: { name: "finish", args: { summary: "Đã gửi form liên hệ." } } };
+  const page = messages.map((m) => (typeof m.content === "string" ? m.content : "")).join("\n");
+  const ref = (re) => Number((re.exec(page) || [])[1]);
+  const name = ref(/\[(\d+)\] textbox "Name"/);
+  const email = ref(/\[(\d+)\] textbox "Email"/);
+  const send = ref(/\[(\d+)\] button "Send message"/);
+  return {
+    tool: {
+      name: "act",
+      args: { actions: [{ do: "type", ref: name, text: "Nguyen Van A" }, { do: "type", ref: email, text: "a@example.com" }, { do: "click", ref: send }] },
+    },
+  };
+}
+
+export function startMockLLM(port = 5199) {
+  const stats = { calls: 0 };
+  const server = http.createServer((req, res) => {
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    res.setHeader("Access-Control-Allow-Headers", "*");
+    if (req.method === "OPTIONS") return res.end();
+    if (req.url.endsWith("/models")) {
+      res.setHeader("Content-Type", "application/json");
+      return res.end(JSON.stringify({ data: [{ id: "mock-fast" }, { id: "mock-smart" }] }));
+    }
+    let body = "";
+    req.on("data", (c) => (body += c));
+    req.on("end", async () => {
+      stats.calls++;
+      const j = JSON.parse(body || "{}");
+      const sys = j.messages?.[0]?.content || "";
+      const user = j.messages?.filter((m) => m.role === "user").pop()?.content || "";
+      res.writeHead(200, { "Content-Type": "text/event-stream" });
+      const send = (delta, finish = null) => res.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`);
+      await new Promise((r) => setTimeout(r, 40)); // simulated TTFT
+      if (/You answer quiz/.test(sys)) {
+        const text = answerQuiz(typeof user === "string" ? user : "");
+        for (const line of text.split("\n")) send({ content: line + "\n" });
+        send({}, "stop");
+      } else if (/identify the quiz\/form structure/.test(sys)) {
+        send({ content: '{"is_quiz": false, "questions": []}' });
+        send({}, "stop");
+      } else {
+        const step = generalStep(j.messages);
+        send({ tool_calls: [{ index: 0, id: "call_" + stats.calls, type: "function", function: { name: step.tool.name, arguments: "" } }] });
+        send({ tool_calls: [{ index: 0, function: { arguments: JSON.stringify(step.tool.args) } }] });
+        send({}, "tool_calls");
+      }
+      res.write(`data: ${JSON.stringify({ choices: [], usage: { prompt_tokens: Math.round(body.length / 4), completion_tokens: 50 } })}\n\n`);
+      res.end("data: [DONE]\n\n");
+    });
+  });
+  server.listen(port);
+  return { stats, close: () => server.close() };
+}

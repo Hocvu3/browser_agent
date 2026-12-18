@@ -1,0 +1,7 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Hello page</title></head><body>
+<h1>Contact form</h1>
+<label for="n">Name</label> <input id="n"><br>
+<label for="e">Email</label> <input id="e" type="email"><br>
+<button id="go">Send message</button><p id="out"></p>
+<script>document.getElementById("go").onclick = () => { const r = { name: n.value, email: e.value }; window.__result = r; out.textContent = "Sent: " + r.name + " / " + r.email; };</script>
+</body></html>

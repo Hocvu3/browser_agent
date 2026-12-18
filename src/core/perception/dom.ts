@@ -249,7 +249,7 @@ export function isChecked(el: Element): boolean | undefined {
   if (ac != null) return ac === "true";
   const he = el as HTMLElement;
   const cls = typeof he.className === "string" ? he.className : "";
-  if (/(^|[\s_-])(selected|active|checked|chosen|is-selected|is-active)([\s_-]|$)/i.test(cls)) return true;
+  if (/(^|[\s_-])(selected|sel|active|checked|chosen|picked|is-selected|is-active|is-checked)([\s_-]|$)/i.test(cls)) return true;
   // Native input nested in a custom option
   const inner = el.querySelector?.("input[type=radio],input[type=checkbox]") as HTMLInputElement | null;
   if (inner) return inner.checked;

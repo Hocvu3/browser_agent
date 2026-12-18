@@ -1,0 +1,95 @@
+// End-to-end: loads the built extension in Chromium, drives the side panel
+// against every fixture site, and checks the score each site computed.
+//   npm run build && npm run test:e2e              (mock LLM, deterministic)
+//   LLM=9router npm run test:e2e                   (real models through 9router)
+import { chromium } from "playwright";
+import path from "node:path";
+import fs from "node:fs";
+import os from "node:os";
+import { fileURLToPath } from "node:url";
+import { startFixtures } from "../fixtures/serve.mjs";
+import { startMockLLM } from "../fixtures/mock-llm.mjs";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const EXT = path.join(ROOT, ".output/chrome-mv3");
+const BASE = "http://localhost:5173";
+const REAL = process.env.LLM === "9router";
+
+const CASES = [
+  { site: "forms-aria.html", task: "Làm bài khảo sát này. Tên tôi là Nguyen Van A.", mode: "quiz", min: 6 },
+  { site: "native-paged.html", task: "Làm bài quiz này, tên tôi là Nguyen Van A", mode: "quiz", min: 6 },
+  { site: "one-per-page.html", task: "Answer this survey. My name is Nguyen Van A.", mode: "quiz", min: 6 },
+  { site: "tiles-timer.html", task: "Trả lời các câu hỏi trong game này", mode: "quiz", min: 6 },
+  { site: "check-continue.html", task: "Answer all questions", mode: "quiz", min: 6 },
+  { site: "iframe-shadow.html", task: "Làm bài tập trong khung này. Tên: Nguyen Van A", mode: "quiz", min: 6 },
+  { site: "hello.html", task: "Điền form liên hệ: tên Nguyen Van A, email a@example.com rồi gửi", mode: "agent", check: (r) => r?.name === "Nguyen Van A" && r?.email === "a@example.com" },
+];
+
+if (!fs.existsSync(path.join(EXT, "manifest.json"))) {
+  console.error("Build first: npm run build");
+  process.exit(1);
+}
+const fixtures = startFixtures();
+const mock = REAL ? null : startMockLLM();
+const userData = fs.mkdtempSync(path.join(os.tmpdir(), "fa-e2e-"));
+const ctx = await chromium.launchPersistentContext(userData, {
+  channel: "chromium",
+  headless: process.env.HEADED ? false : true,
+  args: [`--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`],
+});
+
+let sw = ctx.serviceWorkers()[0] || (await ctx.waitForEvent("serviceworker"));
+const extId = new URL(sw.url()).host;
+const panel = await ctx.newPage();
+await panel.goto(`chrome-extension://${extId}/sidepanel.html`);
+const settings = REAL
+  ? {
+      providers: [{ id: "p_9router", name: "9router", preset: "9router", protocol: "openai", baseUrl: process.env.ROUTER_URL || "http://localhost:20128/v1", apiKey: process.env.ROUTER_KEY || "" }],
+      roles: { fast: { providerId: "p_9router", model: process.env.FAST || "9Router_Turbo" }, smart: { providerId: "p_9router", model: process.env.SMART || "9Router_Normal" } },
+    }
+  : {
+      providers: [{ id: "p_mock", name: "mock", preset: "custom", protocol: "openai", baseUrl: "http://localhost:5199/v1", apiKey: "" }],
+      roles: { fast: { providerId: "p_mock", model: "mock-fast" }, smart: { providerId: "p_mock", model: "mock-smart" } },
+    };
+await panel.evaluate((s) => chrome.storage.local.set({ fa_settings: { ...s, autoSubmit: true, cdpMode: "fallback", recheckLowConfidence: false } }), settings);
+
+const only = process.argv[2];
+const results = [];
+for (const c of CASES.filter((c) => !only || c.site.includes(only))) {
+  await panel.evaluate(() => chrome.storage.local.remove("fa_profiles"));
+  const page = await ctx.newPage();
+  await page.goto(`${BASE}/${c.site}`);
+  await page.waitForLoadState("load");
+  await page.waitForTimeout(300);
+  const tabId = await panel.evaluate(async (url) => (await chrome.tabs.query({ url })).at(0)?.id, page.url().split("?")[0] + "*");
+  const ui = await ctx.newPage();
+  await ui.goto(`chrome-extension://${extId}/sidepanel.html?tabId=${tabId}`);
+  await page.bringToFront();
+  await ui.selectOption("select[title='Chế độ']", c.mode);
+  await ui.fill("textarea", c.task);
+  const t0 = Date.now();
+  await ui.click("button.primary");
+  let metrics = "";
+  try {
+    await ui.waitForSelector(".metrics", { timeout: REAL ? 240_000 : 60_000 });
+    metrics = await ui.textContent(".metrics");
+  } catch {
+    metrics = "TIMEOUT";
+  }
+  const ms = Date.now() - t0;
+  const result = await page.evaluate(() => window.__result || null);
+  const log = await ui.evaluate(() => [...document.querySelectorAll(".msg,.step")].map((e) => e.textContent).join("\n"));
+  const pass = c.check ? c.check(result) : (result?.score ?? 0) >= c.min;
+  results.push({ site: c.site, pass, score: result ? `${result.score ?? ""}/${result.total ?? ""}` : "-", ms, metrics: metrics.replace("⏱ ", "") });
+  console.log(`${pass ? "PASS" : "FAIL"}  ${c.site.padEnd(22)} score=${results.at(-1).score}  ${ms}ms  ${results.at(-1).metrics}`);
+  if (!pass || process.env.VERBOSE) console.log(log.split("\n").map((l) => "      " + l).join("\n"));
+  await ui.close();
+  await page.close();
+}
+await ctx.close();
+fixtures.close();
+mock?.close();
+const failed = results.filter((r) => !r.pass).length;
+console.log(`\n${results.length - failed}/${results.length} passed${mock ? ` · mock LLM calls: ${mock.stats.calls}` : ""}`);
+fs.writeFileSync(path.join(ROOT, "test-results.json"), JSON.stringify(results, null, 2));
+process.exit(failed ? 1 : 0);

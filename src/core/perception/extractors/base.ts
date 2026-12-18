@@ -106,17 +106,20 @@ function climbToText(start: Element, members: Element[]): { text: string; contai
   let cur: Element | null = start;
   for (let i = 0; cur && i < 5 && cur !== document.body; i++) {
     const t = textExcluding(cur, members);
-    if (t.length >= 2) return { text: t, container: cur };
+    if (t.length >= 2 && !NOT_QUESTION.test(t)) return { text: t, container: cur };
     // Text may sit in a previous sibling of the options block.
     let sib = cur.previousElementSibling;
     for (let k = 0; sib && k < 3; k++, sib = sib.previousElementSibling) {
       const st = textOf(sib, 500);
-      if (st.length >= 2 && isVisible(sib)) return { text: st, container: parentOf(cur) || cur };
+      if (st.length >= 2 && !NOT_QUESTION.test(st) && isVisible(sib)) return { text: st, container: parentOf(cur) || cur };
     }
     cur = parentOf(cur);
   }
   return { text: "", container: start };
 }
+
+/** Timers, counters and scores are not question text. */
+const NOT_QUESTION = /^[\d\s:.,%/]+$/;
 
 export function optionLabel(el: Element): string {
   let t = accessibleName(el);

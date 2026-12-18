@@ -1,0 +1,34 @@
+<!doctype html><html lang="vi"><head><meta charset="utf-8"><title>Game đố vui (tiles-timer)</title>
+<style>body{font-family:sans-serif;margin:0;background:#46178f;color:#fff}#q{background:#fff;color:#000;font-size:22px;padding:20px;text-align:center}
+#bar{height:6px;background:#ffa602}#time{position:absolute;left:20px;top:90px;font-size:28px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:60px 20px}.tile{border:0;color:#fff;font-size:20px;padding:30px;border-radius:4px;cursor:pointer}
+.c0{background:#e21b3c}.c1{background:#1368ce}.c2{background:#d89e00}.c3{background:#26890c}#fb{font-size:40px;text-align:center;padding:80px}</style>
+<script src="bank.js"></script></head><body><div id="root"></div>
+<script>
+const qs = BANK.filter((q) => !q.text_answer && !q.multi);
+let i = 0, t0 = 0, raf = 0;
+const root = document.getElementById("root");
+function tick() {
+  const left = Math.max(0, 20 - (performance.now() - t0) / 1000);
+  const bar = document.getElementById("bar"), tm = document.getElementById("time");
+  if (bar) bar.style.width = (left / 20 * 100) + "%";
+  if (tm) tm.textContent = Math.ceil(left);
+  raf = requestAnimationFrame(tick);
+}
+function render() {
+  if (i >= qs.length) { cancelAnimationFrame(raf); ANSWERS.prime = ["2", "5"]; ANSWERS.name = "n/a"; finish(root); return; }
+  const q = qs[i];
+  root.innerHTML = `<div id="q">${q.text}</div><div id="bar"></div><div id="time">20</div><div class="grid"></div>`;
+  q.options.forEach((o, k) => {
+    const b = document.createElement("button"); b.className = "tile c" + k; b.innerHTML = `<span>${o}</span>`;
+    b.onclick = () => {
+      ANSWERS[q.id] = o;
+      root.innerHTML = `<div id="fb">${o === q.correct[0] ? "Correct ✓" : "Incorrect ✗"}</div>`;
+      setTimeout(() => { i++; render(); }, 600);
+    };
+    root.querySelector(".grid").appendChild(b);
+  });
+  t0 = performance.now();
+}
+render(); tick();
+</script></body></html>

@@ -1,0 +1,31 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Activity</title><script src="bank.js"></script></head><body>
+<quiz-activity></quiz-activity>
+<script>
+// A web component whose whole quiz lives in an open shadow root.
+customElements.define("quiz-activity", class extends HTMLElement {
+  connectedCallback() {
+    const root = this.attachShadow({ mode: "open" });
+    let page = 0; const pages = [BANK.slice(0, 2), BANK.slice(2, 4), BANK.slice(4)];
+    const render = () => {
+      if (page >= pages.length) { finish(); return; }
+      root.innerHTML = `<style>.q{margin:12px 0}.t{font-weight:bold}</style><div id="qs"></div><button id="nx">${page < pages.length - 1 ? "Next" : "Submit"}</button>`;
+      pages[page].forEach((q) => {
+        const d = document.createElement("fieldset"); d.className = "q";
+        d.innerHTML = `<legend class="t">${q.text}</legend>`;
+        if (q.text_answer) { d.innerHTML += `<input type="text" aria-label="${q.text}">`; d.querySelector("input").oninput = (e) => ANSWERS[q.id] = e.target.value; }
+        else q.options.forEach((o, k) => {
+          const id = q.id + k; const l = document.createElement("label");
+          l.innerHTML = `<input type="${q.multi ? "checkbox" : "radio"}" name="${q.id}" value="${o}"> ${o}`;
+          l.querySelector("input").onchange = () => {
+            const sel = [...d.querySelectorAll("input:checked")].map((x) => x.value); ANSWERS[q.id] = q.multi ? sel : sel[0];
+          };
+          d.appendChild(l); d.appendChild(document.createElement("br"));
+        });
+        root.getElementById("qs").appendChild(d);
+      });
+      root.getElementById("nx").onclick = () => { page++; render(); };
+    };
+    render();
+  }
+});
+</script></body></html>

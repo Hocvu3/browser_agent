@@ -65,7 +65,23 @@ function fire(el: Element, type: string, Ctor: typeof MouseEvent | typeof Pointe
   );
 }
 
+/** What an element looks like (attributes of it and its subtree), to tell if a click did anything. */
+function signatureOf(el: Element): string {
+  let s = "";
+  const add = (e: Element) => {
+    for (const a of e.attributes) if (a.name !== "style" || /display|visibility|background|border|color/.test(a.value)) s += a.name + "=" + a.value + ";";
+    if (e instanceof HTMLInputElement) s += `checked=${e.checked};`;
+  };
+  add(el);
+  const kids = el.querySelectorAll("*");
+  for (let i = 0; i < kids.length && i < 40; i++) add(kids[i]);
+  return s;
+}
+const preClick = new Map<number, { sig: string; parentSig: string }>();
+
 export function click(target: Element): CommandResult {
+  const ref = refs.peek(target);
+  if (ref != null) preClick.set(ref, { sig: signatureOf(target), parentSig: target.parentElement ? signatureOf(target.parentElement) : "" });
   // A visually hidden native input: click its label (what a user would do).
   let el = target;
   if (el instanceof HTMLInputElement && /^(radio|checkbox)$/.test(el.type) && !isVisible(el)) {
@@ -226,7 +242,14 @@ export function verify(ref: number, expect: "checked" | "value", value?: string)
   if (expect === "checked") {
     if (el instanceof HTMLOptionElement) return { ok: el.selected };
     const c = isChecked(el);
-    // Unknown state (custom tile without a selected marker): treat as ok.
+    if (c === true) return { ok: true, actual: "true" };
+    // No explicit "checked" marker: did the click change anything at all on
+    // the element or around it? If not, the page probably ignored a synthetic event.
+    const pre = preClick.get(ref);
+    if (pre) {
+      const changed = signatureOf(el) !== pre.sig || (el.parentElement ? signatureOf(el.parentElement) : "") !== pre.parentSig;
+      return { ok: changed, actual: changed ? "changed" : "unchanged" };
+    }
     return { ok: c !== false, actual: String(c) };
   }
   const actual = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement ? (el instanceof HTMLSelectElement ? el.selectedOptions[0]?.text || "" : el.value) : (el as HTMLElement).innerText;
