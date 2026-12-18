@@ -75,6 +75,11 @@ export function startMockLLM(port = 5199) {
     res.setHeader("Access-Control-Allow-Origin", "*");
     res.setHeader("Access-Control-Allow-Headers", "*");
     if (req.method === "OPTIONS") return res.end();
+    // A server that refuses the key, for the settings test badges.
+    if (req.url.includes("/denied/")) {
+      res.writeHead(401, { "Content-Type": "application/json" });
+      return res.end(JSON.stringify({ error: { message: "Invalid API key" } }));
+    }
     if (req.url.endsWith("/models")) {
       res.setHeader("Content-Type", "application/json");
       return res.end(JSON.stringify({ data: [{ id: "mock-fast" }, { id: "mock-smart" }] }));
@@ -84,6 +89,10 @@ export function startMockLLM(port = 5199) {
     req.on("end", async () => {
       stats.calls++;
       const j = JSON.parse(body || "{}");
+      if (j.model === "mock-bad") {
+        res.writeHead(400, { "Content-Type": "application/json" });
+        return res.end(JSON.stringify({ error: { message: "quota exceeded for this model", code: 400 } }));
+      }
       const sys = j.messages?.[0]?.content || "";
       const user = j.messages?.filter((m) => m.role === "user").pop()?.content || "";
       res.writeHead(200, { "Content-Type": "text/event-stream" });

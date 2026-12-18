@@ -11,8 +11,9 @@ function traits(p: SiteProfile): string {
     p.autoAdvance === true && tr("tự chuyển câu", "auto-advances"),
     p.autoAdvance === false && tr("bấm Next", "clicks Next"),
     p.needsCheck && tr("bấm Check", "clicks Check"),
-    p.preferCdp && "trusted input",
-    `✓${p.successes} ✗${p.failures}`,
+    p.preferCdp && tr("thao tác thật", "trusted input"),
+    p.successes && tr(`${p.successes} lần xong`, `${p.successes} done`),
+    p.failures && tr(`${p.failures} lần lỗi`, `${p.failures} failed`),
   ]
     .filter(Boolean)
     .join(" · ");

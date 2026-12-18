@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { AgentEvent } from "../core/agent/context";
 import { AgentOrchestrator, type Mode } from "../core/agent/orchestrator";
 import type { Settings } from "../shared/settings";
@@ -46,6 +46,32 @@ function toStored(items: Item[]): Session["items"] {
     if (it.kind === "step" && it.image) return { ...it, image: undefined };
     return it;
   });
+}
+
+/** A long message is cut to a few lines with a "Show more" toggle, as in Claude. */
+function LongText({ text }: { text: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [over, setOver] = useState(false);
+  const [open, setOpen] = useState(false);
+  useLayoutEffect(() => {
+    const measure = () => {
+      const el = ref.current;
+      if (el && !open) setOver(el.scrollHeight > el.clientHeight + 2);
+    };
+    measure();
+    addEventListener("resize", measure);
+    return () => removeEventListener("resize", measure);
+  }, [text, open]);
+  return (
+    <>
+      <div ref={ref} class={`clamp ${open ? "open" : over ? "cut" : ""}`}>{text}</div>
+      {(over || open) && (
+        <button class="more" data-more onClick={() => setOpen(!open)}>
+          {open ? tr("Thu gọn", "Show less") : tr("Xem thêm", "Show more")}
+        </button>
+      )}
+    </>
+  );
 }
 
 /** A file in the composer: being read, ready to send, or refused. */
@@ -344,13 +370,19 @@ export function Chat({ settings, session, onPickModel, onBusy, onManageModels }:
             return (
               <div key={i} class="msg user with-files">
                 <FileChips files={it.files} />
-                {it.text && <div>{it.text}</div>}
+                {it.text && <LongText text={it.text} />}
+              </div>
+            );
+          if (it.kind === "user")
+            return (
+              <div key={i} class="msg user">
+                <LongText text={it.text} />
               </div>
             );
           return <div key={i} class={`msg ${it.kind}`}>{it.text}</div>;
         })}
       </div>
-      {status && busy && <div class="status">{status}</div>}
+      {status && busy && !items.some((it) => (it.kind === "confirm" || it.kind === "choice") && !it.answered) && <div class="status">{status}</div>}
       <div class="composer">
         <div class="box">
           {!!atts.length && (

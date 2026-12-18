@@ -129,3 +129,87 @@ export function Segmented<T extends string>({ value, options, onChange }: { valu
     </div>
   );
 }
+
+/** Text input with a suggestion menu styled like Dropdown (instead of the browser's datalist). */
+export function ComboInput({
+  value,
+  options,
+  onChange,
+  onFocus,
+  placeholder,
+  name,
+}: {
+  value: string;
+  options: string[];
+  onChange: (v: string) => void;
+  onFocus?: () => void;
+  placeholder?: string;
+  name?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [hi, setHi] = useState(-1);
+  const exact = options.includes(value);
+  const q = value.trim().toLowerCase();
+  const shown = (exact || !q ? options : options.filter((o) => o.toLowerCase().includes(q))).slice(0, 200);
+
+  function pick(v: string) {
+    onChange(v);
+    setOpen(false);
+    setHi(-1);
+  }
+
+  return (
+    <div class="dd field combo">
+      <input
+        value={value}
+        placeholder={placeholder}
+        data-combo={name}
+        autocomplete="off"
+        spellcheck={false}
+        onFocus={() => {
+          setOpen(true);
+          onFocus?.();
+        }}
+        onBlur={() => setOpen(false)}
+        onInput={(e) => {
+          onChange((e.target as HTMLInputElement).value);
+          setOpen(true);
+          setHi(-1);
+        }}
+        onKeyDown={(e) => {
+          if (!open || !shown.length) return;
+          if (e.key === "ArrowDown") setHi((i) => (i + 1) % shown.length);
+          else if (e.key === "ArrowUp") setHi((i) => (i <= 0 ? shown.length - 1 : i - 1));
+          else if (e.key === "Enter" && hi >= 0) pick(shown[hi]);
+          else if (e.key === "Escape") setOpen(false);
+          else return;
+          e.preventDefault();
+        }}
+      />
+      {open && shown.length > 0 && (
+        <div class="dd-menu" role="listbox">
+          {shown.map((o, i) => (
+            <div
+              key={o}
+              role="option"
+              aria-selected={o === value}
+              data-value={o}
+              class={`dd-item ${i === hi ? "hi" : ""}`}
+              onMouseEnter={() => setHi(i)}
+              // mousedown, not click: keep the input focused while picking
+              onMouseDown={(e) => {
+                e.preventDefault();
+                pick(o);
+              }}
+            >
+              <span class="dd-text">
+                <span class="dd-name">{o}</span>
+              </span>
+              {o === value && <span class="dd-check"><IconCheck size={14} /></span>}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

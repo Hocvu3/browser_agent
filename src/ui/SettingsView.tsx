@@ -4,8 +4,9 @@ import { getPreset, PRESETS } from "../core/llm/presets";
 import { createAdapter } from "../core/llm/registry";
 import type { ProviderConfig } from "../core/llm/types";
 import type { ModelEntry, Settings } from "../shared/settings";
-import { Dropdown, Segmented } from "./Dropdown";
-import { IconCheck, IconChevron, IconGauge, IconPencil, IconPlus, IconRefresh, IconSignalHigh, IconSignalLow, IconSliders, IconTrash, IconZap } from "./icons";
+import { ComboInput, Dropdown, Segmented } from "./Dropdown";
+import { IconEye, IconEyeOff, IconCheck, IconChevron, IconGauge, IconPencil, IconPlus, IconRefresh, IconSignalHigh, IconSignalLow, IconSliders, IconTrash, IconX, IconZap } from "./icons";
+import { LLMError } from "../core/llm/types";
 import { ProviderLogo } from "./logos";
 import { ProfilesView } from "./ProfilesView";
 import { TransferView } from "./TransferView";
@@ -28,6 +29,38 @@ const providerTypes = () =>
     hint: x.baseUrl ? host(x.baseUrl) : undefined,
     icon: <ProviderLogo preset={x.id} />,
   }));
+
+/** Result of a connection test / speed test, shown as a small badge next to the name. */
+interface Status {
+  kind: "busy" | "ok" | "bad" | "info";
+  text: string;
+  /** Full details, on hover. */
+  detail?: string;
+}
+
+function failStatus(e: unknown): Status {
+  const err = e as Partial<LLMError> & Error;
+  const code = typeof err?.status === "number" && err.status > 0 ? err.status : 0;
+  const text = code
+    ? tr(`Lỗi ${code}`, `Fail ${code}`)
+    : err?.kind === "timeout"
+      ? "Timeout"
+      : err instanceof TypeError || err?.kind === "network"
+        ? tr("Lỗi mạng", "Network error")
+        : tr("Lỗi", "Fail");
+  return { kind: "bad", text, detail: err?.message || String(e) };
+}
+
+function Badge({ st }: { st: Status }) {
+  return (
+    <span class={`badge ${st.kind}`} title={st.detail || st.text} data-status={st.kind}>
+      {st.kind === "busy" ? <span class="spin" /> : st.kind === "ok" ? <IconCheck size={12} /> : st.kind === "bad" ? <IconX size={12} /> : null}
+      {st.text}
+    </span>
+  );
+}
+
+const isTextField = (t: EventTarget | null) => t instanceof HTMLInputElement && t.type !== "checkbox";
 
 /** Just the host, e.g. api.openai.com or localhost:11434. */
 function host(u: string): string {
@@ -52,7 +85,21 @@ export function SettingsView({ settings, onSave }: { settings: Settings; onSave:
   // Providers / Models sections: collapsed like the others, open when still empty.
   const [sec, setSec] = useState({ providers: !settings.providers.length, models: !settings.models.length });
   const [models, setModels] = useState<Record<string, string[]>>({});
-  const [msg, setMsg] = useState<Record<string, string>>({});
+  const [msg, setMsg] = useState<Record<string, Status>>({});
+  const [showKey, setShowKey] = useState<string | null>(null);
+  // While a field of a row is being typed in, the row keeps showing the values from before; it
+  // updates once the field loses focus (the name doesn't change letter by letter).
+  const [shown, setShown] = useState<Record<string, ProviderConfig | ModelEntry>>({});
+  const freeze = (item: ProviderConfig | ModelEntry) => ({
+    onFocusCapture: (e: FocusEvent) => isTextField(e.target) && setShown((x) => ({ ...x, [item.id]: item })),
+    onBlurCapture: (e: FocusEvent) =>
+      isTextField(e.target) &&
+      setShown((x) => {
+        const n = { ...x };
+        delete n[item.id];
+        return n;
+      }),
+  });
   const [base, setBase] = useState(() => key(settings));
   const [saved, setSaved] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -86,9 +133,23 @@ export function SettingsView({ settings, onSave }: { settings: Settings; onSave:
   }
 
   const upd = (patch: Partial<Settings>) => setS((x) => ({ ...x, ...patch }));
-  const updProv = (id: string, patch: Partial<ProviderConfig>) => upd({ providers: s.providers.map((p) => (p.id === id ? { ...p, ...patch } : p)) });
-  const updModel = (id: string, patch: Partial<ModelEntry>) => upd({ models: s.models.map((m) => (m.id === id ? { ...m, ...patch } : m)) });
-  const note = (k: string, v: string) => setMsg((m) => ({ ...m, [k]: v }));
+  // Editing a row makes its last test result stale: drop it.
+  const updProv = (id: string, patch: Partial<ProviderConfig>) => {
+    note(id, null);
+    upd({ providers: s.providers.map((p) => (p.id === id ? { ...p, ...patch } : p)) });
+  };
+  const updModel = (id: string, patch: Partial<ModelEntry>) => {
+    note(id, null);
+    upd({ models: s.models.map((m) => (m.id === id ? { ...m, ...patch } : m)) });
+  };
+  const note = (k: string, v: Status | null) =>
+    setMsg((m) => {
+      if (!v && !(k in m)) return m;
+      const n = { ...m };
+      if (v) n[k] = v;
+      else delete n[k];
+      return n;
+    });
   const toggle = (id: string) => setOpen(open === id ? null : id);
   const provName = (id: string) => s.providers.find((p) => p.id === id)?.name || tr("chưa chọn provider", "no provider");
 
@@ -111,27 +172,28 @@ export function SettingsView({ settings, onSave }: { settings: Settings; onSave:
     const pr = getPreset(p.preset);
     const ids = [pr.suggest.fast, pr.suggest.smart].filter((x): x is string => !!x && !s.models.some((m) => m.providerId === p.id && m.model === x));
     upd({ models: [...s.models, ...ids.map((model) => ({ id: uid("m"), label: model, providerId: p.id, model, reasoning: "default" as const }))] });
-    note(p.id, ids.length ? tr(`Đã thêm ${ids.join(", ")}`, `Added ${ids.join(", ")}`) : tr("Đã có đủ model gợi ý", "Suggested models already added"));
+    note(p.id, ids.length ? { kind: "info", text: `+${ids.length} model`, detail: ids.join(", ") } : { kind: "info", text: tr("Đã đủ", "Already added") });
   }
 
-  async function fetchModels(p: ProviderConfig) {
-    note(p.id, tr("Đang kết nối…", "Connecting…"));
+  /** `quiet`: only load the model list (for the Model id suggestions), no badge. */
+  async function fetchModels(p: ProviderConfig, quiet = false) {
+    if (!quiet) note(p.id, { kind: "busy", text: tr("Đang thử", "Testing") });
     try {
       const list = await createAdapter(p).listModels();
       setModels((m) => ({ ...m, [p.id]: list.map((x) => x.id) }));
-      note(p.id, tr(`✓ Kết nối được · ${list.length} model`, `✓ Connected · ${list.length} models`));
+      if (!quiet) note(p.id, { kind: "ok", text: "OK 200", detail: tr(`Kết nối được · ${list.length} model`, `Connected · ${list.length} models`) });
     } catch (e) {
-      note(p.id, `✗ ${(e as Error).message}`);
+      if (!quiet) note(p.id, failStatus(e));
     }
   }
 
   async function bench(m: ModelEntry) {
-    note(m.id, tr("Đang đo…", "Measuring…"));
+    note(m.id, { kind: "busy", text: tr("Đang thử", "Testing") });
     try {
       const r = await new LLMGateway(s).benchmark(m.id);
-      note(m.id, `TTFT ${r.ttft}ms · ${r.ms}ms · ${r.tokPerSec} tok/s`);
+      note(m.id, { kind: "ok", text: `OK · ${r.ttft}ms`, detail: `TTFT ${r.ttft}ms · ${tr("tổng", "total")} ${r.ms}ms · ${r.tokPerSec} tok/s` });
     } catch (e) {
-      note(m.id, `✗ ${(e as Error).message}`);
+      note(m.id, failStatus(e));
     }
   }
 
@@ -175,22 +237,26 @@ export function SettingsView({ settings, onSave }: { settings: Settings; onSave:
         {s.providers.map((p) => {
           const pr = getPreset(p.preset);
           const keyOk = !pr.needsKey || !!p.apiKey;
+          const v = (shown[p.id] as ProviderConfig | undefined) || p;
           return (
             <div key={p.id}>
               <div class={`li ${open === p.id ? "open" : ""}`} onClick={() => toggle(p.id)}>
                 <span class={`plogo ${keyOk ? "" : "warn"}`} title={keyOk ? pr.name : tr("Chưa có API key", "No API key yet")}><ProviderLogo preset={p.preset} size={16} /></span>
                 <div class="main">
-                  <div class="name">{p.name}</div>
-                  <div class="sub">{msg[p.id] || `${host(p.baseUrl)}${keyOk ? "" : tr(" · chưa có key", " · no key")}`}</div>
+                  <div class="name">
+                    <span class="nm">{v.name || tr("(chưa đặt tên)", "(unnamed)")}</span>
+                    {msg[p.id] && <Badge st={msg[p.id]} />}
+                  </div>
+                  <div class="sub">{`${host(v.baseUrl) || tr("chưa có Base URL", "no Base URL")}${keyOk ? "" : tr(" · chưa có key", " · no key")}`}</div>
                 </div>
                 <div class="acts" onClick={(e) => e.stopPropagation()}>
-                  <button class="icon ghost" title={tr("Kiểm tra kết nối", "Test connection")} onClick={() => fetchModels(p)}><IconRefresh size={15} /></button>
+                  <button class="icon ghost" data-act="test" title={tr("Kiểm tra kết nối", "Test connection")} onClick={() => fetchModels(p)}><IconRefresh size={15} /></button>
                   <button class="icon ghost" title={tr("Sửa", "Edit")} onClick={() => toggle(p.id)}><IconPencil size={15} /></button>
                   <button class="icon ghost" title={tr("Xoá", "Delete")} onClick={() => upd({ providers: s.providers.filter((x) => x.id !== p.id) })}><IconTrash size={15} /></button>
                 </div>
               </div>
               {open === p.id && (
-                <div class="edit">
+                <div class="edit" {...freeze(p)}>
                   <div class="grid2">
                     <div class="f">
                       <label>{tr("Tên", "Name")}</label>
@@ -216,7 +282,19 @@ export function SettingsView({ settings, onSave }: { settings: Settings; onSave:
                   </div>
                   <div class="f">
                     <label>API key</label>
-                    <input type="password" value={p.apiKey} placeholder={pr.needsKey ? "sk-…" : tr("không bắt buộc", "optional")} onInput={(e) => updProv(p.id, { apiKey: (e.target as HTMLInputElement).value })} />
+                    <div class="with-btn">
+                      <input
+                        type={(showKey === p.id ? "text" : "password") as "text"}
+                        value={p.apiKey}
+                        placeholder={pr.needsKey ? "sk-…" : tr("không bắt buộc", "optional")}
+                        autocomplete="off"
+                        spellcheck={false}
+                        onInput={(e) => updProv(p.id, { apiKey: (e.target as HTMLInputElement).value })}
+                      />
+                      <button type="button" class="icon ghost" title={showKey === p.id ? tr("Ẩn key", "Hide key") : tr("Hiện key", "Show key")} onClick={() => setShowKey(showKey === p.id ? null : p.id)}>
+                        {showKey === p.id ? <IconEyeOff size={15} /> : <IconEye size={15} />}
+                      </button>
+                    </div>
                   </div>
                   {pr.help && <div class="hint">{pr.help}</div>}
                   {(pr.suggest.fast || pr.suggest.smart) && (
@@ -246,43 +324,46 @@ export function SettingsView({ settings, onSave }: { settings: Settings; onSave:
           <IconChevron size={14} />
         </summary>
         {!s.models.length && <div class="hint">{s.providers.length ? tr("Chưa có model. Bấm + để thêm.", "No model yet. Press + to add one.") : tr("Thêm provider ở trên trước, rồi thêm model.", "Add a provider above first, then a model.")}</div>}
-        {s.models.map((m) => (
+        {s.models.map((m) => {
+          const v = (shown[m.id] as ModelEntry | undefined) || m;
+          return (
           <div key={m.id}>
             <div class={`li ${open === m.id ? "open" : ""}`} onClick={() => toggle(m.id)}>
               <span class={`plogo ${settings.activeModelId === m.id ? "on" : ""}`} title={settings.activeModelId === m.id ? tr("Đang dùng", "In use") : ""}>
                 <ProviderLogo preset={s.providers.find((p) => p.id === m.providerId)?.preset || "custom"} size={16} />
               </span>
               <div class="main">
-                <div class="name">{m.label || tr("(chưa đặt tên)", "(unnamed)")}</div>
-                <div class="sub">{msg[m.id] || `${provName(m.providerId)} · ${m.model || tr("chưa chọn model id", "no model id")}`}</div>
+                <div class="name">
+                  <span class="nm">{v.label || tr("(chưa đặt tên)", "(unnamed)")}</span>
+                  {msg[m.id] && <Badge st={msg[m.id]} />}
+                </div>
+                <div class="sub">{`${provName(v.providerId)} · ${v.model || tr("chưa có model id", "no model id")}`}</div>
               </div>
               <div class="acts" onClick={(e) => e.stopPropagation()}>
-                <button class="icon ghost" title="Benchmark" onClick={() => bench(m)}><IconGauge size={15} /></button>
+                <button class="icon ghost" data-act="test" title={tr("Thử và đo tốc độ", "Test and measure speed")} disabled={!m.model || !m.providerId} onClick={() => bench(m)}><IconGauge size={15} /></button>
                 <button class="icon ghost" title={tr("Sửa", "Edit")} onClick={() => toggle(m.id)}><IconPencil size={15} /></button>
                 <button class="icon ghost" title={tr("Xoá", "Delete")} onClick={() => upd({ models: s.models.filter((x) => x.id !== m.id) })}><IconTrash size={15} /></button>
               </div>
             </div>
             {open === m.id && (
-              <div class="edit grid2">
+              <div class="edit grid2" {...freeze(m)}>
                 <div class="f">
                   <label>{tr("Tên", "Name")}</label>
                   <input value={m.label} onInput={(e) => updModel(m.id, { label: (e.target as HTMLInputElement).value })} />
                 </div>
                 <div class="f">
                   <label>Model id</label>
-                  <input
-                    list={`ml-${m.id}`}
+                  <ComboInput
+                    name="model-id"
                     value={m.model}
-                    placeholder="9Router_Turbo"
-                    onInput={(e) => updModel(m.id, { model: (e.target as HTMLInputElement).value })}
+                    options={models[m.providerId] || []}
+                    placeholder={tr("vd. tên combo", "e.g. combo name")}
+                    onChange={(v) => updModel(m.id, { model: v })}
                     onFocus={() => {
                       const p = s.providers.find((x) => x.id === m.providerId);
-                      if (p && !models[p.id]) void fetchModels(p);
+                      if (p && !models[p.id]) void fetchModels(p, true);
                     }}
                   />
-                  <datalist id={`ml-${m.id}`}>
-                    {(models[m.providerId] || []).map((x) => <option key={x} value={x} />)}
-                  </datalist>
                 </div>
                 <div class="f">
                   <label>Provider</label>
@@ -295,7 +376,8 @@ export function SettingsView({ settings, onSave }: { settings: Settings; onSave:
               </div>
             )}
           </div>
-        ))}
+          );
+        })}
       </details>
 
 
@@ -305,7 +387,7 @@ export function SettingsView({ settings, onSave }: { settings: Settings; onSave:
           <IconChevron size={14} />
         </summary>
         <div class="kv">
-          <span title={tr("CDP / chrome.debugger: input thật như người dùng, cho site chống bot", "CDP / chrome.debugger: real user-like input, for sites that block bots")}>Trusted input</span>
+          <span title={tr("CDP / chrome.debugger: click và gõ như người thật, cho site chặn thao tác giả lập", "CDP / chrome.debugger: real user-like input, for sites that block bots")}>{tr("Thao tác thật (CDP)", "Trusted input (CDP)")}</span>
           <Segmented value={s.cdpMode} options={[{ value: "fallback", label: tr("Khi cần", "When needed") }, { value: "always", label: tr("Luôn", "Always") }, { value: "off", label: tr("Tắt", "Off") }]} onChange={(v) => upd({ cdpMode: v })} />
         </div>
         {(

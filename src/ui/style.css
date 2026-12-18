@@ -234,3 +234,29 @@ button.on-outline { border-color: var(--accent); color: var(--accent); }
 /* A menu opened from a section header must not inherit its small-caps look. */
 .sec-h .dd-menu { font-size: 13px; font-weight: 400; letter-spacing: normal; text-transform: none; color: var(--text); }
 .sec-h .dd-menu .dd-hint { font-size: 11.5px; }
+
+/* Row name + test badge */
+.li .name { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.li .name .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.badge { flex: none; display: inline-flex; align-items: center; gap: 3px; height: 18px; padding: 0 6px; border-radius: 999px; font-size: 11px; font-weight: 600; line-height: 1; white-space: nowrap; cursor: default; }
+.badge.ok { color: var(--ok); background: color-mix(in srgb, var(--ok) 15%, transparent); }
+.badge.bad { color: var(--err); background: color-mix(in srgb, var(--err) 15%, transparent); }
+.badge.busy, .badge.info { color: var(--muted); background: var(--hover); font-weight: 500; }
+.badge .spin { width: 9px; height: 9px; border-width: 1.5px; }
+.li .acts button.icon:disabled { opacity: .35; }
+
+/* Long user messages: a few lines, then "Show more" */
+.clamp { max-height: calc(1.45em * 8); overflow: hidden; }
+.clamp.open { max-height: none; }
+.clamp.cut { -webkit-mask-image: linear-gradient(#000 65%, transparent); mask-image: linear-gradient(#000 65%, transparent); }
+.msg .more { display: block; margin: 4px 0 0 auto; padding: 0; border: none; background: none; color: var(--accent); font-size: 12px; font-weight: 500; cursor: pointer; }
+.msg .more:hover { text-decoration: underline; }
+
+/* Settings polish */
+.edit { padding-left: 38px; }
+.with-btn { position: relative; }
+.with-btn input { padding-right: 34px; }
+.with-btn button.icon { position: absolute; top: 50%; right: 3px; transform: translateY(-50%); padding: 5px; color: var(--muted); }
+.with-btn button.icon:hover { color: var(--text); }
+.dd.combo .dd-menu { max-height: 220px; }
+.dd.combo .dd-name { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }

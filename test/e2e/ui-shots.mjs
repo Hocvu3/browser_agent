@@ -39,13 +39,14 @@ await ui.evaluate(() =>
     fa_settings: {
       providers: [
         { id: "p", name: "9router", preset: "custom", protocol: "openai", baseUrl: "http://localhost:5199/v1", apiKey: "" },
-        { id: "p2", name: "Anthropic", preset: "anthropic", protocol: "anthropic", baseUrl: "https://api.anthropic.com/v1", apiKey: "sk-ant-x" },
-        { id: "p3", name: "OpenRouter", preset: "openrouter", protocol: "openai", baseUrl: "https://openrouter.ai/api/v1", apiKey: "" },
+        // Local stand-ins (no real network): p2 refuses the key (401).
+        { id: "p2", name: "Anthropic", preset: "anthropic", protocol: "anthropic", baseUrl: "http://localhost:5199/denied/v1", apiKey: "sk-ant-x" },
+        { id: "p3", name: "OpenRouter", preset: "openrouter", protocol: "openai", baseUrl: "http://localhost:5199/v1", apiKey: "" },
       ],
       models: [
         { id: "m1", label: "9Router Turbo", providerId: "p", model: "mock" },
         { id: "m2", label: "Claude Sonnet", providerId: "p2", model: "claude-sonnet-5-5" },
-        { id: "m3", label: "Gemini Flash", providerId: "p3", model: "google/gemini-flash" },
+        { id: "m3", label: "Gemini Flash", providerId: "p3", model: "mock-bad" },
       ],
       activeModelId: "m1",
       language: "vi",
@@ -91,6 +92,19 @@ for (const theme of ["dark", "light"]) {
   await ui.fill(`${MODELS} .edit input >> nth=0`, theme === "dark" ? "9Router Turbo ⚡" : "9Router Turbo");
   await ui.waitForSelector(".saved.show", { timeout: 3000 });
   await ui.screenshot({ path: path.join(OUT, `${theme}-4b-autosaved.png`) });
+  // While typing, the row keeps its old name; it updates when the field loses focus.
+  await ui.click(".set .kv >> nth=0");
+  await ui.waitForTimeout(150);
+  await ui.screenshot({ path: path.join(OUT, `${theme}-4c-renamed.png`) });
+  if (theme === "dark") {
+    // Test every provider and model: short green / red badges.
+    await ui.evaluate(() => document.querySelectorAll("[data-act=test]").forEach((b) => b.click()));
+    for (const end = Date.now() + 15000; Date.now() < end; await ui.waitForTimeout(150)) {
+      const st = await ui.evaluate(() => [...document.querySelectorAll("[data-status]")].map((e) => e.dataset.status));
+      if (st.length >= 6 && !st.includes("busy")) break;
+    }
+    await ui.screenshot({ path: path.join(OUT, `${theme}-4d-test-badges.png`) });
+  }
   await ui.click(`${MODELS} .edit .dd.field .dd-btn >> nth=1`);
   await ui.waitForTimeout(250);
   await ui.screenshot({ path: path.join(OUT, `${theme}-5-settings-model-open.png`) });
@@ -98,6 +112,12 @@ for (const theme of ["dark", "light"]) {
   await ui.click(`${MODELS} .edit .dd.field .dd-btn >> nth=0`);
   await ui.waitForTimeout(250);
   await ui.screenshot({ path: path.join(OUT, `${theme}-5b-settings-model-provider.png`) });
+  await ui.keyboard.press("Escape");
+  // Model id suggestions (from the provider's /models), styled like the other menus.
+  await ui.click(`${MODELS} [data-combo=model-id]`);
+  await ui.waitForSelector(`${MODELS} .combo .dd-menu`, { timeout: 5000 });
+  await ui.waitForTimeout(250);
+  await ui.screenshot({ path: path.join(OUT, `${theme}-5d-model-id-combo.png`) });
   await ui.keyboard.press("Escape");
   await ui.click("[data-dd=add-provider]");
   await ui.waitForTimeout(250);
@@ -165,6 +185,21 @@ for (const theme of ["dark", "light"]) {
   await ui.waitForTimeout(300);
   await ui.screenshot({ path: path.join(OUT, `${theme}-12-attach-sent.png`) });
 }
+
+// A long message is cut with "Xem thêm", then expanded.
+await ui.evaluate(async () => { const s = (await chrome.storage.local.get("fa_settings")).fa_settings; await chrome.storage.local.set({ fa_settings: { ...s, theme: "dark" } }); });
+await ui.goto(`chrome-extension://${id}/sidepanel.html?tabId=${tabId}`);
+await ui.waitForSelector("textarea");
+await ui.click("[data-dd=mode]");
+await ui.click(".dd-menu [data-value=agent]");
+await ui.fill("textarea", Array.from({ length: 18 }, (_, i) => `Dòng ${i + 1}: yêu cầu rất dài để thử nút xem thêm trong khung chat.`).join("\n"));
+await ui.evaluate(() => document.querySelector("button.primary.round").click());
+await ui.waitForSelector(".msg.user [data-more]", { timeout: 10000 });
+await ui.waitForTimeout(800);
+await ui.screenshot({ path: path.join(OUT, "dark-13-long-collapsed.png") });
+await ui.click(".msg.user [data-more]");
+await ui.waitForTimeout(200);
+await ui.screenshot({ path: path.join(OUT, "dark-14-long-expanded.png") });
 
 // English UI: same views with language "en".
 await ui.evaluate(async () => { const s = (await chrome.storage.local.get("fa_settings")).fa_settings; await chrome.storage.local.set({ fa_settings: { ...s, theme: "dark", language: "en" } }); });
