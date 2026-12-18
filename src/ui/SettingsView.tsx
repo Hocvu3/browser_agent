@@ -7,6 +7,7 @@ import type { ModelEntry, Settings } from "../shared/settings";
 import { Dropdown, Segmented } from "./Dropdown";
 import { IconCheck, IconChevron, IconGauge, IconPencil, IconPlus, IconRefresh, IconTrash } from "./icons";
 import { ProfilesView } from "./ProfilesView";
+import { TransferView } from "./TransferView";
 
 const uid = (p: string) => `${p}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
 
@@ -50,6 +51,17 @@ export function SettingsView({ settings, onSave }: { settings: Settings; onSave:
     }, 500);
     return () => clearTimeout(t);
   }, [s]);
+
+  /** An imported setup replaces everything, including the model picked in the chat. */
+  async function applyImport(imported: Settings) {
+    await onSave(imported);
+    setBase(key(imported));
+    setS(imported);
+    setOpen(null);
+    setSaved(true);
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => setSaved(false), 1800);
+  }
 
   const upd = (patch: Partial<Settings>) => setS((x) => ({ ...x, ...patch }));
   const updProv = (id: string, patch: Partial<ProviderConfig>) => upd({ providers: s.providers.map((p) => (p.id === id ? { ...p, ...patch } : p)) });
@@ -258,6 +270,8 @@ export function SettingsView({ settings, onSave }: { settings: Settings; onSave:
       </details>
 
       <ProfilesView />
+
+      <TransferView settings={{ ...s, activeModelId: settings.activeModelId }} onImport={applyImport} />
 
       <div class={`saved ${saved ? "show" : ""}`} role="status"><IconCheck size={14} /> Đã lưu</div>
     </div>

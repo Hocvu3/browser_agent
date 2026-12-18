@@ -186,3 +186,6 @@ input:focus, select:focus { outline: none; border-color: var(--accent); }
 .choice.done .q { font-weight: 500; color: var(--muted); }
 .choice.done .ans { display: flex; align-items: center; gap: 6px; color: var(--text); }
 .choice.done .ans .ic { color: var(--accent); }
+
+textarea.code { font: 11.5px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; resize: vertical; word-break: break-all; }
+button.on-outline { border-color: var(--accent); color: var(--accent); }

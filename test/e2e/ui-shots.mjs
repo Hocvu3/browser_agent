@@ -80,6 +80,12 @@ for (const theme of ["dark", "light"]) {
   await ui.waitForTimeout(250);
   await ui.evaluate(() => document.querySelector(".set").scrollTo(0, 1e6));
   await ui.screenshot({ path: path.join(OUT, `${theme}-6-settings-advanced.png`) });
+  await ui.click("[data-transfer=export]");
+  await ui.fill(".set input[type=password]", "mat-khau-123");
+  await ui.click("button:has-text('Tạo chuỗi')");
+  await ui.waitForSelector("textarea.code", { timeout: 15000 });
+  await ui.evaluate(() => document.querySelector(".set").scrollTo(0, 1e6));
+  await ui.screenshot({ path: path.join(OUT, `${theme}-9-transfer-export.png`) });
 }
 // The agent's options card (ask_user with options), open and answered, in both themes.
 await site.goto("http://localhost:5173/choose-plan.html");

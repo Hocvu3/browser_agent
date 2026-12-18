@@ -46,6 +46,20 @@ Các provider khác (OpenAI, Anthropic, OpenRouter, Groq, Gemini, DeepSeek, Olla
 
 > **Ollama:** phải khởi động với `OLLAMA_ORIGINS="chrome-extension://*"`, nếu không sẽ bị lỗi 403.
 
+### Chuyển cấu hình sang profile / máy khác (không cần tài khoản)
+
+Có nhiều profile Chrome mà không muốn nhập lại từng key:
+
+1. Ở profile đã cấu hình: **Cài đặt → Chuyển cấu hình → Xuất**, đặt mật khẩu (ít nhất 6 ký tự), bấm **Tạo chuỗi**, rồi **Copy chuỗi**. Bạn được một chuỗi `FA1.…`.
+2. Ở profile mới: **Cài đặt → Chuyển cấu hình → Nhập**, dán chuỗi, gõ đúng mật khẩu, bấm **Nhập**. Toàn bộ provider, API key, model (kể cả model đang chọn), giao diện và cài đặt nâng cao được **thay** bằng bản nhập.
+
+Về bảo mật:
+- Chuỗi được **mã hoá AES-256-GCM**, khoá sinh từ mật khẩu qua PBKDF2-SHA256 600.000 vòng. Không có mật khẩu thì không đọc được key bên trong. Thử sai mật khẩu rất tốn thời gian (mỗi lần thử ~0.3 giây), nên **đặt mật khẩu dài** (một câu ngắn là tốt nhất).
+- Sai mật khẩu, hoặc chuỗi bị sửa dù chỉ 1 ký tự, đều bị từ chối, và không có gì bị ghi đè.
+- Mọi việc chạy ngay trong trình duyệt; chuỗi không được gửi đi đâu. Mỗi lần xuất ra một chuỗi khác (salt và IV ngẫu nhiên).
+- Nên gửi chuỗi và mật khẩu qua **hai kênh khác nhau** (vd. chuỗi qua chat, mật khẩu nói trực tiếp).
+- Không xuất lịch sử chat và "Sites đã học".
+
 ## 3. Cách dùng
 
 Mở trang cần làm việc, mở side panel, gõ yêu cầu và nhấn Enter. Agent luôn làm việc trên **tab đang mở** (và các tab nó tự mở thêm).

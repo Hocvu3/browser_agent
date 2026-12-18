@@ -23,8 +23,6 @@ export interface Settings {
   activeModelId: string;
   /** CDP (chrome.debugger) driver: fallback when synthetic events fail, always, or never. */
   cdpMode: "fallback" | "always" | "off";
-  /** Click the final submit button without asking. */
-  /** Ask before clicks that look like pay / buy / delete / send. */
   /** Offer the screenshot tool to the general agent. */
   vision: boolean;
   /** Quiet window used to decide that the page has settled after an action. */
