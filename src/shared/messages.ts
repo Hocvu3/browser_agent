@@ -1,0 +1,37 @@
+// Typed RPC between the side panel and the content scripts (Mediator).
+// The side panel talks to each frame directly with chrome.tabs.sendMessage;
+// the service worker stays out of the hot path.
+
+import type { Command, CommandResult, FrameSnapshot, PageModel, Point, SiteProfile } from "./types";
+
+export interface ContentRpc {
+  ping: { req: {}; res: { ok: true; url: string; top: boolean } };
+  snapshot: { req: { maxNodes?: number }; res: FrameSnapshot };
+  pageModel: { req: { profile?: SiteProfile | null }; res: PageModel };
+  exec: { req: { cmd: Command }; res: CommandResult };
+  /** Verify that an option / field shows the expected state. */
+  verify: { req: { ref: number; expect: "checked" | "value"; value?: string }; res: { ok: boolean; actual?: string } };
+  point: { req: { ref: number; focus?: boolean }; res: { ok: boolean; point?: Point; error?: string } };
+  settle: { req: { quietMs?: number; timeoutMs?: number }; res: { ok: true; mutations: number; ms: number } };
+  /** Selector for a ref, so a learnt profile can store it. */
+  selectorOf: { req: { ref: number }; res: { selector?: string } };
+  events: { req: { clear?: boolean }; res: { events: string[] } };
+  overlay: { req: { state: "show" | "hide"; label?: string }; res: { ok: true } };
+  highlight: { req: { ref: number }; res: { ok: true } };
+  selection: { req: {}; res: { text: string } };
+}
+
+export type ContentMethod = keyof ContentRpc;
+
+export interface RpcEnvelope<M extends ContentMethod = ContentMethod> {
+  __fa: true;
+  method: M;
+  req: ContentRpc[M]["req"];
+}
+
+/** Messages a content script (overlay Stop button) sends to the extension. */
+export type RuntimeEvent = { __fa_event: "stop" };
+
+export function envelope<M extends ContentMethod>(method: M, req: ContentRpc[M]["req"]): RpcEnvelope<M> {
+  return { __fa: true, method, req };
+}
