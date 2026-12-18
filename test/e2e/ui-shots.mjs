@@ -81,6 +81,24 @@ for (const theme of ["dark", "light"]) {
   await ui.evaluate(() => document.querySelector(".set").scrollTo(0, 1e6));
   await ui.screenshot({ path: path.join(OUT, `${theme}-6-settings-advanced.png`) });
 }
+// The agent's options card (ask_user with options), open and answered, in both themes.
+await site.goto("http://localhost:5173/choose-plan.html");
+for (const theme of ["dark", "light"]) {
+  await ui.evaluate(async (t) => { const s = (await chrome.storage.local.get("fa_settings")).fa_settings; await chrome.storage.local.set({ fa_settings: { ...s, theme: t } }); }, theme);
+  await ui.goto(`chrome-extension://${id}/sidepanel.html?tabId=${tabId}`);
+  await ui.click("[data-dd=mode]");
+  await ui.click(".dd-menu [data-value=agent]");
+  await ui.fill("textarea", "Đăng ký giúp tôi một gói dịch vụ");
+  await ui.click("button.primary");
+  await ui.waitForSelector(".choice:not(.done)", { timeout: 20000 });
+  await ui.click("[data-opt='Gói Pro']");
+  await ui.waitForTimeout(150);
+  await ui.screenshot({ path: path.join(OUT, `${theme}-7-choice.png`) });
+  await ui.click("[data-choice-submit]");
+  await ui.waitForSelector(".choice.done");
+  await ui.waitForTimeout(800);
+  await ui.screenshot({ path: path.join(OUT, `${theme}-8-choice-answered.png`) });
+}
 await ctx.close();
 fixtures.close();
 mock.close();

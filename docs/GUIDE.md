@@ -89,6 +89,17 @@ Mở trang cần làm việc, mở side panel, gõ yêu cầu và nhấn Enter. 
 
 Ô dưới khung chat: bên trái là **chế độ** (Tự động / Agent / Quiz), bên phải là **model** và nút gửi.
 
+### Agent hỏi lựa chọn
+
+Khi có nhiều phương án hợp lý và lựa chọn là của bạn (gói nào, size nào, ngày nào, tài khoản nào…), agent không đoán mà hiện một thẻ câu hỏi:
+
+- Tick một lựa chọn (hoặc nhiều, nếu câu hỏi cho chọn nhiều). Phím **1–9** để chọn nhanh, **Enter** để gửi.
+- Ô **Khác** để tự gõ câu trả lời của bạn.
+- **Gửi**: agent nhận câu trả lời và **làm tiếp ngay trong cùng task**. **Bỏ qua**: agent tự chọn phương án hợp lý nhất và nói rõ đã chọn gì.
+- Bấm ■ khi thẻ đang mở thì task dừng, thẻ ghi "Đã dừng".
+
+Câu hỏi không có lựa chọn (đăng nhập, captcha, thiếu thông tin cá nhân) thì agent dừng lượt và bạn trả lời bằng tin nhắn thường.
+
 ### Agent đang làm gì
 
 Mỗi thao tác của agent hiện thành một dòng trong chat: click, gõ, chọn đáp án, đọc trang, mở/chuyển tab, bấm Next/Nộp… Khi agent chụp màn hình, ảnh hiện ngay dưới dòng "Chụp màn hình" (bấm để phóng to). Ảnh không được lưu vào lịch sử.

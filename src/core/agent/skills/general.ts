@@ -66,8 +66,17 @@ export function generalTools(vision: boolean): ToolSpec[] {
     { name: "list_tabs", description: "List the open tabs of this window.", parameters: { type: "object", properties: {} } },
     {
       name: "ask_user",
-      description: "Ask the user for something only they can provide (login, captcha, a choice, missing data). Ends this turn.",
-      parameters: { type: "object", properties: { question: { type: "string" } }, required: ["question"] },
+      description:
+        "Ask the user. With options (2-6 short choices) the user ticks one (or several if multi) or types another answer, and you get the answer right away and continue: use this whenever you are unsure which of several options the user wants instead of guessing. Without options it ends this turn and the user replies in the chat (login, captcha, missing personal data).",
+      parameters: {
+        type: "object",
+        properties: {
+          question: { type: "string" },
+          options: { type: "array", items: { type: "string" }, description: "2-6 short, distinct choices. The user can always type another answer." },
+          multi: { type: "boolean", description: "Allow ticking several options." },
+        },
+        required: ["question"],
+      },
     },
     {
       name: "finish",
@@ -87,7 +96,7 @@ export function generalTools(vision: boolean): ToolSpec[] {
 
 const JSON_PROTOCOL = `
 
-Your model has no native tool calling. Reply with ONLY one JSON object per turn: {"tool": "<name>", "args": {...}}. Tools: act {actions:[...]}, read_text {max_chars}, find {query}, answer_quiz {instruction}, open_tab {url}, switch_tab {tab_id}, list_tabs {}, ask_user {question}, finish {summary}. Action objects: {"do":"click","ref":12} | {"do":"type","ref":5,"text":"…","submit":false} | {"do":"select","ref":7,"value":"…"} | {"do":"press","keys":"Enter"} | {"do":"scroll","direction":"down"} | {"do":"navigate","url":"…"} | {"do":"wait","ms":500}.`;
+Your model has no native tool calling. Reply with ONLY one JSON object per turn: {"tool": "<name>", "args": {...}}. Tools: act {actions:[...]}, read_text {max_chars}, find {query}, answer_quiz {instruction}, open_tab {url}, switch_tab {tab_id}, list_tabs {}, ask_user {question, options?: [..], multi?: bool}, finish {summary}. Action objects: {"do":"click","ref":12} | {"do":"type","ref":5,"text":"…","submit":false} | {"do":"select","ref":7,"value":"…"} | {"do":"press","keys":"Enter"} | {"do":"scroll","direction":"down"} | {"do":"navigate","url":"…"} | {"do":"wait","ms":500}.`;
 
 export interface GeneralOptions {
   history?: Msg[];
@@ -203,6 +212,8 @@ export class GeneralAgentSkill implements Skill {
       if (jsonProtocol) messages.push({ role: "user", content: parts.join("\n\n") });
       if (images.length) messages.push({ role: "user", content: "Screenshot of the visible page:", images });
       if (ended) {
+        // The finish summary is the agent's answer: show it (questions were already shown).
+        if (!ended.askedUser) ctx.emit({ type: "assistant", text: ended.summary });
         this.transcript.push({ role: "assistant", content: ended.summary });
         return ended;
       }
@@ -219,6 +230,14 @@ export class GeneralAgentSkill implements Skill {
       }
       case "ask_user": {
         const q = String(args.question || "Bạn muốn tôi làm gì tiếp?");
+        const options = Array.isArray(args.options) ? [...new Set(args.options.map((o) => String(o).trim()).filter(Boolean))].slice(0, 8) : [];
+        if (options.length >= 2) {
+          ctx.emit({ type: "status", text: "Chờ bạn chọn…" });
+          const ans = await ctx.choose({ question: q, options, multi: !!args.multi });
+          if (!ans?.length) return { content: "The user skipped this question. Choose the most sensible option yourself, continue, and say which one you chose in the final summary." };
+          ctx.emit({ type: "status", text: "Đang tiếp tục…" });
+          return { content: `The user answered: ${ans.join("; ")}. Continue the task with this answer.` };
+        }
         ctx.emit({ type: "question", text: q });
         return { content: "Question shown to the user.", end: { summary: q, askedUser: true } };
       }

@@ -26,6 +26,8 @@ const CASES = [
   { site: "check-continue.html", task: "Answer all questions", mode: "quiz", min: 6 },
   { site: "iframe-shadow.html", task: "Làm bài tập trong khung này rồi nộp. Tên: Nguyen Van A", mode: "quiz", min: 6 },
   { site: "forms-aria.html", name: "forms-aria (đừng nộp)", task: "Điền bài khảo sát này nhưng đừng nộp. Tên tôi là Nguyen Van A.", mode: "quiz", check: (r, m) => !r && m !== "TIMEOUT" },
+  { site: "choose-plan.html", task: "Đăng ký giúp tôi một gói dịch vụ", mode: "agent", choose: { pick: "Gói Pro" }, check: (r) => r?.plan === "Gói Pro" },
+  { site: "choose-plan.html", name: "choose-plan (Khác)", task: "Đăng ký giúp tôi một gói dịch vụ", mode: "agent", choose: { other: "lấy gói team" }, check: (r) => r?.plan === "Gói Team" },
   { site: "hello.html", task: "Điền form liên hệ: tên Nguyen Van A, email a@example.com rồi gửi", mode: "agent", check: (r) => r?.name === "Nguyen Van A" && r?.email === "a@example.com" },
 ];
 
@@ -82,6 +84,20 @@ for (const c of CASES.filter((c) => !only || c.site.includes(only))) {
     const m = await ui.evaluate(() => document.documentElement.dataset.metrics);
     // Playwright's click waits for animation frames, which never come while the panel tab is in the background.
     if (c.accept) await ui.evaluate(() => document.querySelector(".confirm button.primary")?.click());
+    // Answer the agent's options card: tick an option, or type into "Khác".
+    if (c.choose && (await ui.evaluate(() => !!document.querySelector(".choice:not(.done)")))) {
+      await ui.evaluate((ch) => {
+        const card = document.querySelector(".choice:not(.done)");
+        card.querySelector(`[data-opt="${ch.pick || "__other"}"]`).click();
+        if (ch.other) {
+          const inp = card.querySelector(".other-input");
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(inp, ch.other);
+          inp.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+      }, c.choose);
+      await new Promise((r) => setTimeout(r, 100));
+      await ui.evaluate(() => document.querySelector(".choice:not(.done) [data-choice-submit]")?.click());
+    }
     if (m) {
       metrics = m;
       break;

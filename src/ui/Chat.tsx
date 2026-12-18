@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import type { AgentEvent } from "../core/agent/context";
 import { AgentOrchestrator, type Mode } from "../core/agent/orchestrator";
 import type { Settings } from "../shared/settings";
+import { ChoiceCard, type ChoiceItem } from "./ChoiceCard";
 import { Dropdown } from "./Dropdown";
 import { IconListChecks, IconPointer, IconSend, IconSettings, IconStop, IconWand, IconZap } from "./icons";
 import { sessions, type Session } from "./sessions";
@@ -13,7 +14,8 @@ type Item =
   | { kind: "question"; text: string }
   | { kind: "error"; text: string }
   | { kind: "metrics"; text: string }
-  | { kind: "confirm"; text: string; resolve: (ok: boolean) => void; answered?: boolean };
+  | { kind: "confirm"; text: string; resolve: (ok: boolean) => void; answered?: boolean }
+  | ({ kind: "choice"; resolve: (answer: string[] | null) => void } & ChoiceItem);
 
 const ICON: Record<string, string> = { act: "▸", read: "◉", llm: "✦", quiz: "✓", warn: "!" };
 
@@ -27,12 +29,19 @@ async function targetTabId(): Promise<number> {
 
 function revive(items: Session["items"]): Item[] {
   // A saved confirm can no longer be answered: show it as already handled.
-  return items.filter((it) => it.kind !== "metrics").map((it) => (it.kind === "confirm" ? { ...it, answered: true, resolve: () => {} } : it));
+  return items
+    .filter((it) => it.kind !== "metrics")
+    .map((it) => (it.kind === "confirm" || it.kind === "choice" ? ({ ...it, answered: true, resolve: () => {} } as Item) : (it as Item)));
 }
 
 function toStored(items: Item[]): Session["items"] {
   // Screenshots are not kept in history (size).
-  return items.map((it) => (it.kind === "confirm" ? { kind: "confirm", text: it.text, answered: true } : it.kind === "step" && it.image ? { ...it, image: undefined } : it));
+  return items.map((it) => {
+    if (it.kind === "confirm") return { kind: "confirm", text: it.text, answered: true };
+    if (it.kind === "choice") return { kind: "choice", question: it.question, options: it.options, multi: it.multi, answer: it.answer, answered: true };
+    if (it.kind === "step" && it.image) return { ...it, image: undefined };
+    return it;
+  });
 }
 
 interface ChatProps {
@@ -66,6 +75,7 @@ export function Chat({ settings, session, onPickModel, onBusy, onManageModels }:
       settings,
       (e: AgentEvent) => onEvent(e),
       (text) => new Promise<boolean>((resolve) => push({ kind: "confirm", text, resolve })),
+      (req) => new Promise<string[] | null>((resolve) => push({ kind: "choice", ...req, resolve })),
     );
     if (session.history.length) orch.current.restore(session.history);
   }
@@ -158,9 +168,23 @@ export function Chat({ settings, session, onPickModel, onBusy, onManageModels }:
     } catch (e) {
       push({ kind: "error", text: String((e as Error).message) });
     } finally {
+      // Questions still open when the task ends (Stop) can no longer be answered.
+      setItems((xs) => xs.map((it) => ((it.kind === "confirm" || it.kind === "choice") && !it.answered ? { ...it, answered: true } : it)));
       setBusy(false);
       setStatus("");
     }
+  }
+
+  function answerChoice(i: number, ans: string[] | null) {
+    setItems((xs) =>
+      xs.map((it, k) => {
+        if (k === i && it.kind === "choice" && !it.answered) {
+          it.resolve(ans);
+          return { ...it, answered: true, answer: ans };
+        }
+        return it;
+      }),
+    );
   }
 
   function answer(i: number, ok: boolean) {
@@ -195,6 +219,7 @@ export function Chat({ settings, session, onPickModel, onBusy, onManageModels }:
               </div>
             );
           if (it.kind === "metrics") return null;
+          if (it.kind === "choice") return <ChoiceCard key={i} item={it} onAnswer={(a) => answerChoice(i, a)} />;
           if (it.kind === "confirm")
             return (
               <div key={i} class="confirm">

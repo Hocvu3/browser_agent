@@ -166,3 +166,23 @@ button.link:hover { text-decoration: underline; }
 .saved { position: fixed; bottom: 16px; left: 50%; z-index: 60; display: inline-flex; align-items: center; gap: 6px; padding: 6px 14px; border-radius: 999px; background: var(--panel); border: 1px solid var(--line); box-shadow: var(--shadow); color: var(--ok); font-size: 12.5px; font-weight: 500; opacity: 0; transform: translate(-50%, 10px); pointer-events: none; transition: opacity .2s, transform .2s; }
 .saved.show { opacity: 1; transform: translate(-50%, 0); }
 input:focus, select:focus { outline: none; border-color: var(--accent); }
+
+/* Agent question with options */
+.choice { border: 1px solid var(--line); border-radius: 12px; padding: 10px; background: var(--panel); display: flex; flex-direction: column; gap: 6px; }
+.choice .q { font-weight: 600; }
+.choice .opts { display: flex; flex-direction: column; gap: 4px; }
+.choice .opt { display: flex; align-items: center; gap: 10px; padding: 7px 9px; border: 1px solid var(--line); border-radius: 9px; cursor: pointer; outline: none; }
+.choice .opt:hover, .choice .opt:focus-visible { background: var(--hover); }
+.choice .opt.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.choice .tick { flex: none; width: 16px; height: 16px; display: inline-flex; align-items: center; justify-content: center; border: 1.5px solid var(--muted); color: #fff; }
+.choice .tick.round { border-radius: 50%; }
+.choice .tick.box { border-radius: 4px; }
+.choice .opt.on .tick { background: var(--accent); border-color: var(--accent); }
+.choice .lbl { flex: 1; }
+.choice .other-input { flex: 1; border: none; background: transparent; padding: 0; }
+.choice .other-input:focus { border: none; }
+.choice .row { display: flex; justify-content: flex-end; gap: 6px; margin-top: 2px; }
+.choice.done { gap: 4px; }
+.choice.done .q { font-weight: 500; color: var(--muted); }
+.choice.done .ans { display: flex; align-items: center; gap: 6px; color: var(--text); }
+.choice.done .ans .ic { color: var(--accent); }

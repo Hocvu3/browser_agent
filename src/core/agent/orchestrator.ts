@@ -7,13 +7,31 @@ import { LLMGateway } from "../llm/gateway";
 import type { Msg } from "../llm/types";
 import { ActionExecutor } from "../action/executor";
 import { ProfileRepository } from "../memory/profiles";
-import { StopError, type AgentContext, type AgentEvent, type Skill } from "./context";
+import { StopError, type AgentContext, type AgentEvent, type ChoiceRequest, type Skill } from "./context";
 import { INTENT_QUIZ } from "./prompts";
 import { FormQuizSkill } from "./skills/formquiz";
 import { GeneralAgentSkill } from "./skills/general";
 import { TabBridge } from "./tab-bridge";
 
 export type Mode = "auto" | "agent" | "quiz";
+
+function untilStop<T>(p: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    if (signal.aborted) return reject(new StopError());
+    const stop = () => reject(new StopError());
+    signal.addEventListener("abort", stop, { once: true });
+    p.then(
+      (v) => {
+        signal.removeEventListener("abort", stop);
+        resolve(v);
+      },
+      (e) => {
+        signal.removeEventListener("abort", stop);
+        reject(e);
+      },
+    );
+  });
+}
 
 export class AgentOrchestrator {
   readonly llm: LLMGateway;
@@ -27,6 +45,7 @@ export class AgentOrchestrator {
     private settings: Settings,
     private emit: (e: AgentEvent) => void,
     private confirm: (text: string) => Promise<boolean>,
+    private choose: (req: ChoiceRequest) => Promise<string[] | null>,
   ) {
     this.llm = new LLMGateway(settings);
   }
@@ -75,7 +94,9 @@ export class AgentOrchestrator {
       profiles: this.profiles,
       settings: () => this.settings,
       emit: this.emit,
-      confirm: this.confirm,
+      // Questions to the user end with StopError when Stop is pressed while they are open.
+      confirm: (t) => untilStop(this.confirm(t), ctrl.signal),
+      choose: (r) => untilStop(this.choose(r), ctrl.signal),
       signal: ctrl.signal,
       userMessages: this.userMessages,
     };

@@ -1,0 +1,9 @@
+<!doctype html><html lang="vi"><head><meta charset="utf-8"><title>Chọn gói (choose-plan)</title></head><body>
+<h1>Chọn gói dịch vụ</h1>
+<p>Basic: 1 người dùng. Pro: 5 người dùng. Team: 20 người dùng.</p>
+<button class="plan">Gói Basic</button> <button class="plan">Gói Pro</button> <button class="plan">Gói Team</button>
+<p id="out"></p>
+<script>
+// Several plans fit; the agent should ask the user which one (ask_user with options).
+for (const b of document.querySelectorAll(".plan")) b.onclick = () => { window.__result = { plan: b.textContent }; out.textContent = "Đã chọn " + b.textContent; };
+</script></body></html>

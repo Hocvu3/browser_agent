@@ -32,9 +32,22 @@ function answerQuiz(user) {
 
 function generalStep(messages) {
   const last = messages[messages.length - 1];
-  if (last.role === "tool") return { tool: { name: "finish", args: { summary: "Đã gửi form liên hệ." } } };
   const page = messages.map((m) => (typeof m.content === "string" ? m.content : "")).join("\n");
   const ref = (re) => Number((re.exec(page) || [])[1]);
+  // choose-plan: several plans fit → ask the user with options, then click the answer.
+  if (/button "Gói Pro"/.test(page)) {
+    if (last.role !== "tool") {
+      return { tool: { name: "ask_user", args: { question: "Bạn muốn đăng ký gói nào?", options: ["Gói Basic", "Gói Pro", "Gói Team"] } } };
+    }
+    const answered = /The user answered: (.+?)\. Continue/.exec(last.content || "");
+    if (answered) {
+      const want = answered[1].toLowerCase();
+      const plan = ["Basic", "Pro", "Team"].find((p) => want.includes(p.toLowerCase())) || "Basic";
+      return { tool: { name: "act", args: { actions: [{ do: "click", ref: ref(new RegExp(`\\[(\\d+)\\] button "Gói ${plan}"`)) }] } } };
+    }
+    return { tool: { name: "finish", args: { summary: "Đã chọn gói." } } };
+  }
+  if (last.role === "tool") return { tool: { name: "finish", args: { summary: "Đã gửi form liên hệ." } } };
   const name = ref(/\[(\d+)\] textbox "Name"/);
   const email = ref(/\[(\d+)\] textbox "Email"/);
   const send = ref(/\[(\d+)\] button "Send message"/);

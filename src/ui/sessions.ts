@@ -5,7 +5,8 @@ import type { Msg } from "../core/llm/types";
 export type StoredItem =
   | { kind: "user" | "assistant" | "question" | "error" | "metrics"; text: string }
   | { kind: "step"; text: string; ok?: boolean; icon?: string }
-  | { kind: "confirm"; text: string; answered?: boolean };
+  | { kind: "confirm"; text: string; answered?: boolean }
+  | { kind: "choice"; question: string; options: string[]; multi?: boolean; answer?: string[] | null; answered?: boolean };
 
 export interface Session {
   id: string;

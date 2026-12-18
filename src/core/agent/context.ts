@@ -16,6 +16,14 @@ export type AgentEvent =
   | { type: "error"; text: string }
   | { type: "metrics"; llmCalls: number; ms: number; tokensIn: number; tokensOut: number; ttftAvg: number };
 
+/** A question with options the user ticks (or answers in their own words). */
+export interface ChoiceRequest {
+  question: string;
+  options: string[];
+  /** Several options may be ticked. */
+  multi?: boolean;
+}
+
 export interface AgentContext {
   bridge: TabBridge;
   exec: ActionExecutor;
@@ -25,6 +33,8 @@ export interface AgentContext {
   emit: (e: AgentEvent) => void;
   /** Ask the user to confirm an action; resolves true when they allow it. */
   confirm: (text: string) => Promise<boolean>;
+  /** Show options to tick; resolves with the chosen / typed answers, or null if the user skipped. */
+  choose: (req: ChoiceRequest) => Promise<string[] | null>;
   signal: AbortSignal;
   /** Everything the user typed in this chat (secret-field check). */
   userMessages: string[];
