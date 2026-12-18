@@ -73,6 +73,9 @@ function migrate(s: Record<string, unknown>): Partial<Settings> {
   delete s.confirmSensitive;
   // The "9router" preset was folded into the generic OpenAI-compatible one.
   if (Array.isArray(s.providers)) s.providers = (s.providers as ProviderConfig[]).map((p) => (p.preset === "9router" ? { ...p, preset: "custom" } : p));
+  // Preset names were shortened ("Ollama (local)" → "Ollama"): rename providers still called the old way.
+  const RENAMED: Record<string, string> = { "OpenAI-compatible (9router, custom)": "OpenAI-compatible", "Ollama (local)": "Ollama", "LM Studio (local)": "LM Studio", "Google Gemini": "Gemini" };
+  if (Array.isArray(s.providers)) s.providers = (s.providers as ProviderConfig[]).map((p) => (RENAMED[p.name] ? { ...p, name: RENAMED[p.name] } : p));
   dropSample(s);
   return s as Partial<Settings>;
 }

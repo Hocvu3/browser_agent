@@ -25,9 +25,18 @@ const providerTypes = () =>
   PRESETS.map((x) => ({
     value: x.id,
     label: x.name,
-    hint: x.id === "custom" ? tr("9router, LiteLLM, vLLM… tự nhập URL", "9router, LiteLLM, vLLM… enter the URL") : shortUrl(x.baseUrl),
+    hint: x.baseUrl ? host(x.baseUrl) : undefined,
     icon: <ProviderLogo preset={x.id} />,
   }));
+
+/** Just the host, e.g. api.openai.com or localhost:11434. */
+function host(u: string): string {
+  try {
+    return new URL(u).host;
+  } catch {
+    return shortUrl(u);
+  }
+}
 
 function shortUrl(u: string): string {
   return u.replace(/^https?:\/\//, "").replace(/\/v1\/?$/, "");
@@ -172,7 +181,7 @@ export function SettingsView({ settings, onSave }: { settings: Settings; onSave:
                 <span class={`plogo ${keyOk ? "" : "warn"}`} title={keyOk ? pr.name : tr("Chưa có API key", "No API key yet")}><ProviderLogo preset={p.preset} size={16} /></span>
                 <div class="main">
                   <div class="name">{p.name}</div>
-                  <div class="sub">{msg[p.id] || `${shortUrl(p.baseUrl)}${keyOk ? "" : tr(" · chưa có key", " · no key")}`}</div>
+                  <div class="sub">{msg[p.id] || `${host(p.baseUrl)}${keyOk ? "" : tr(" · chưa có key", " · no key")}`}</div>
                 </div>
                 <div class="acts" onClick={(e) => e.stopPropagation()}>
                   <button class="icon ghost" title={tr("Kiểm tra kết nối", "Test connection")} onClick={() => fetchModels(p)}><IconRefresh size={15} /></button>
@@ -277,7 +286,7 @@ export function SettingsView({ settings, onSave }: { settings: Settings; onSave:
                 </div>
                 <div class="f">
                   <label>Provider</label>
-                  <Dropdown variant="field" value={m.providerId} options={s.providers.map((p) => ({ value: p.id, label: p.name, hint: shortUrl(p.baseUrl), icon: <ProviderLogo preset={p.preset} /> }))} onChange={(v) => updModel(m.id, { providerId: v })} />
+                  <Dropdown variant="field" value={m.providerId} options={s.providers.map((p) => ({ value: p.id, label: p.name, hint: host(p.baseUrl), icon: <ProviderLogo preset={p.preset} /> }))} onChange={(v) => updModel(m.id, { providerId: v })} />
                 </div>
                 <div class="f">
                   <label title={tr("Chỉ có tác dụng với provider hỗ trợ (OpenAI, OpenRouter)", "Only for providers that support it (OpenAI, OpenRouter)")}>Reasoning</label>

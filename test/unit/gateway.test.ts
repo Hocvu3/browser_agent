@@ -70,4 +70,9 @@ describe("LLMGateway", () => {
     expect(kept.providers).toHaveLength(1);
     expect(kept.models).toHaveLength(2);
   });
+
+  it("renames providers still called by the old long preset names", () => {
+    const s = normalizeSettings({ providers: [{ id: "x", name: "OpenAI-compatible (9router, custom)", preset: "custom", protocol: "openai", baseUrl: "http://r/v1", apiKey: "k" }, { id: "y", name: "My Ollama", preset: "ollama", protocol: "openai", baseUrl: "http://o/v1", apiKey: "" }] });
+    expect(s.providers.map((p) => p.name)).toEqual(["OpenAI-compatible", "My Ollama"]);
+  });
 });

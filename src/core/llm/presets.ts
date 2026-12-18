@@ -68,7 +68,7 @@ export const PRESETS: Preset[] = [
   },
   {
     id: "gemini",
-    name: "Google Gemini",
+    name: "Gemini",
     protocol: "openai",
     baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
     needsKey: true,
@@ -86,7 +86,7 @@ export const PRESETS: Preset[] = [
   },
   {
     id: "ollama",
-    name: "Ollama (local)",
+    name: "Ollama",
     protocol: "openai",
     baseUrl: "http://localhost:11434/v1",
     needsKey: false,
@@ -96,7 +96,7 @@ export const PRESETS: Preset[] = [
   },
   {
     id: "lmstudio",
-    name: "LM Studio (local)",
+    name: "LM Studio",
     protocol: "openai",
     baseUrl: "http://localhost:1234/v1",
     needsKey: false,
@@ -105,7 +105,7 @@ export const PRESETS: Preset[] = [
   },
   {
     id: "custom",
-    name: "OpenAI-compatible (9router, custom)",
+    name: "OpenAI-compatible",
     protocol: "openai",
     baseUrl: "",
     needsKey: false,
