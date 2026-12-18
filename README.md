@@ -2,7 +2,7 @@
 
 Browser agent cho Chrome (MV3), dùng model của chính bạn (BYOK). Mặc định cắm vào **9router**. Ngoài ra hỗ trợ OpenAI, Anthropic, OpenRouter, Groq, Gemini, DeepSeek, Ollama, LM Studio và mọi endpoint OpenAI-compatible.
 
-Agent làm việc ngay trên tab đang mở: click (trái, phải, nháy đúp, kèm Ctrl/Shift), rê chuột, gõ, chọn, cuộn trang hoặc trong khung, kéo thả, tải file lên, click theo toạ độ trên canvas, mở và chuyển tab, đọc và tóm tắt nội dung, tra cứu trên nhiều site, điền form. Riêng với quiz, bài kiểm tra, khảo sát và form, agent có một **đường tắt chuyên dụng**: thường tốn **1 lượt gọi model cho mỗi trang**.
+Agent làm việc ngay trên tab đang mở: click (trái, phải, nháy đúp, kèm Ctrl/Shift), rê chuột, gõ, chọn, cuộn trang hoặc trong khung, kéo thả, tải file lên, click theo toạ độ trên canvas, mở và chuyển tab, đọc và tóm tắt nội dung, tra cứu trên nhiều site, điền form. Riêng với quiz, bài kiểm tra và khảo sát có **chế độ Quiz**: bạn tự chuyển câu, bấm **Giải câu này** thì agent giải các câu đang hiện trong **1 lượt gọi model** rồi dừng, không bao giờ tự bấm Next hay Nộp bài.
 
 Mục tiêu thiết kế là **ít lượt gọi LLM nhất có thể** mà vẫn thấy đủ những gì đang xảy ra trên trang:
 
@@ -11,8 +11,7 @@ Mục tiêu thiết kế là **ít lượt gọi LLM nhất có thể** mà vẫ
 | Gửi sẵn trạng thái trang dạng text gọn, không có tool `read_page` | Lượt gọi đầu tiên đã hành động được ngay |
 | Sau mỗi hành động chỉ gửi **diff** (+ thêm, ~ đổi, − mất) kèm sự kiện (dialog, toast, URL đổi) | Ít token hơn, TTFT thấp hơn |
 | Một lượt gọi trả về **cả lô hành động**; tool chạy ngay khi JSON của nó stream xong | Bớt nhiều vòng gọi qua lại |
-| Quiz/form: heuristic local nhận diện câu hỏi; **mọi câu trên trang được trả lời trong 1 lượt gọi**; câu nào stream xong đáp án thì điền ngay | Mỗi trang tốn 1 lượt gọi |
-| Cache layout theo site (SiteProfile) | Lần sau trên cùng site, hiểu layout tốn 0 lượt gọi |
+| Quiz: nhận diện câu hỏi theo cấu trúc trang (không phụ thuộc ngôn ngữ); **mọi câu đang hiện được trả lời trong 1 lượt gọi**; câu nào stream xong đáp án thì điền ngay | Mỗi lần bấm Giải tốn 1 lượt gọi |
 | CDP (trusted input) tự bật khi trang bỏ qua sự kiện giả lập | Chạy được cả site chống bot |
 | **Bạn tự chọn model** ở ô dưới khung chat (như chọn Opus hay Sonnet); không tự động đổi model | Biết chắc model nào đang chạy |
 | Theme Auto lấy theo site đang mở, hoặc cố định Dark/Light | Panel hợp màu với trang |

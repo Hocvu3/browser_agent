@@ -8,7 +8,6 @@ import { eventBuffer } from "../core/perception/events";
 import { elementAt, execCommand, pointOf, verify } from "../core/action/dom-driver";
 import { cursorTo, hideOverlay, highlight, overlayShown, peekOverlay, showOverlay } from "../core/perception/overlay";
 import { accessibleName, cssPath, refs } from "../core/perception/dom";
-import { learnProfile } from "../core/perception/learn";
 import { pageTheme } from "../core/perception/theme";
 
 type Handlers = { [M in ContentMethod]: (req: ContentRpc[M]["req"]) => ContentRpc[M]["res"] | Promise<ContentRpc[M]["res"]> };
@@ -29,7 +28,7 @@ export default defineContentScript({
     const handlers: Handlers = {
       ping: () => ({ ok: true, url: location.href, top: window === window.top, overlay: overlayShown() }),
       snapshot: (req) => buildSnapshot(frameId, req.maxNodes),
-      pageModel: (req) => extractPageModel(frameId, req.profile),
+      pageModel: () => extractPageModel(frameId),
       exec: (req) => {
         eventBuffer.markAction();
         return execCommand(req.cmd);
@@ -57,7 +56,6 @@ export default defineContentScript({
         return { ok: true };
       },
       selection: () => ({ text: String(getSelection() || "").slice(0, 4000) }),
-      learn: (req) => learnProfile(req.groups, req.controls),
       readText: (req) => readText(req.maxChars),
       find: (req) => ({ nodes: findNodes(req.query, req.limit) }),
       theme: () => ({ theme: pageTheme() }),

@@ -260,3 +260,24 @@ button.on-outline { border-color: var(--accent); color: var(--accent); }
 .with-btn button.icon:hover { color: var(--text); }
 .dd.combo .dd-menu { max-height: 220px; }
 .dd.combo .dd-name { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+
+/* Quiz mode: no chat, a how-to card (once) and one line for the last solve. */
+.quiz-view { justify-content: flex-end; gap: 10px; }
+.guide { border: 1px solid var(--line); border-radius: 12px; background: var(--panel); padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
+.guide-h { display: flex; align-items: center; gap: 8px; color: var(--accent); }
+.guide-h b { flex: 1; color: var(--text); }
+.guide ol { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; color: var(--muted); line-height: 1.45; }
+.guide > button { align-self: flex-end; }
+.quiz-line { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 12px; background: var(--hover); color: var(--muted); font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+.quiz-line .qi { flex: none; display: inline-flex; margin-top: 1px; }
+.quiz-line.is-busy .qi { color: var(--accent); animation: qpulse 1s ease-in-out infinite; }
+.quiz-line.is-ok { color: var(--text); background: color-mix(in srgb, var(--ok) 13%, transparent); }
+.quiz-line.is-ok .qi { color: var(--ok); }
+.quiz-line.is-empty { color: var(--text); background: color-mix(in srgb, var(--warn) 13%, transparent); }
+.quiz-line.is-empty .qi { color: var(--warn); }
+.quiz-line.is-bad { color: var(--text); background: color-mix(in srgb, var(--err) 13%, transparent); }
+.quiz-line.is-bad .qi { color: var(--err); }
+@keyframes qpulse { 50% { opacity: .35; } }
+.composer.quiz textarea { min-height: 34px; }
+button.solve { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 14px; border-radius: 999px; font-weight: 600; white-space: nowrap; }
+button.solve:disabled { opacity: .5; cursor: default; }

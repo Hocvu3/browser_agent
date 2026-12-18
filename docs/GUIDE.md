@@ -34,14 +34,15 @@ Mở side panel, bấm icon ⚙ (Cài đặt) ở góc phải trên. Trên cùng
 2. **Models**: danh sách model để chọn ở ô dưới khung chat, giống chọn Opus hay Sonnet. Bấm **+** cạnh MODELS, đặt tên (vd. `9Router Turbo`), chọn provider và model id (vd. `9Router_Turbo` cho nhanh, `9Router_Normal` cho chậm mà chắc). Chấm cam là model đang dùng. Model đầu tiên bạn thêm sẽ được chọn sẵn.
    - Mỗi model gồm: tên, model id (bấm vào ô sẽ tự tải danh sách model của provider để chọn), provider và mức **Reasoning** (Mặc định / Tắt / Thấp / Cao; chỉ có tác dụng với provider hỗ trợ, như OpenAI hay OpenRouter).
    - Bấm **+** cạnh chữ MODELS để thêm. Các ô chọn (Loại, Provider, Reasoning) có logo, icon và mô tả ngắn như ô chọn chế độ ngoài chat. Nếu bạn có **hai key khác nhau** (vd. một key cho model nhanh, một key cho model reasoning): bấm **+** cạnh PROVIDERS → **OpenAI-compatible** để tạo provider thứ hai cùng URL nhưng khác key, rồi chọn provider đó cho model tương ứng.
-   - **Không có tự động chuyển model.** Mọi bước (hành động, trả lời quiz, nhận diện layout lạ) đều chạy bằng đúng model đang chọn. Nếu model lỗi, agent chỉ thử lại trên chính model đó rồi báo lỗi, không tự đổi sang model khác.
+   - **Không có tự động chuyển model.** Mọi bước (hành động, trả lời quiz) đều chạy bằng đúng model đang chọn. Nếu model lỗi, agent chỉ thử lại trên chính model đó rồi báo lỗi, không tự đổi sang model khác.
    - Icon đồng hồ đo gửi thử 1 request tới model; icon ↻ ở provider kiểm tra kết nối. Kết quả hiện thành nhãn nhỏ cạnh tên: xanh **OK** (kèm TTFT) hoặc đỏ **Lỗi 401 / 400…**; rê chuột vào nhãn để xem chi tiết lỗi. Sửa dòng đó thì nhãn tự mất.
    - Ô **Model id** gợi ý danh sách model và combo lấy từ provider (`/v1/models`); gõ để lọc. Tên dòng chỉ đổi khi bạn gõ xong (rời ô nhập).
    - Ô **API key** có nút 👁 để hiện / ẩn key.
 3. **Giao diện**: **Auto** (mặc định) lấy theo màu của site đang mở: site nền tối thì panel tối, site nền sáng thì panel sáng; tự đổi khi bạn chuyển tab. Trang extension không đọc được (vd. `chrome://`) thì lấy theo cài đặt sáng/tối của hệ điều hành. Hoặc chọn cố định **Tối** / **Sáng**.
    - **Ngôn ngữ**: Tiếng Việt hoặc English, đổi là áp dụng ngay cho toàn bộ giao diện và thông báo của agent. Cài mới thì lấy theo ngôn ngữ của Chrome (Chrome tiếng Việt → Tiếng Việt, còn lại → English). Câu trả lời của model vẫn theo ngôn ngữ bạn gõ.
 4. **Nâng cao** (gập sẵn): trusted input (Khi cần / Luôn / Tắt), cho chụp màn hình, thời gian chờ trang ổn định. Không có giới hạn số bước: agent chạy đến khi xong việc, hỏi lại bạn, hoặc bạn bấm ■.
-5. **Sites đã học** (gập sẵn): layout agent đã học cho từng site; xoá để agent học lại.
+5. **Quiz** (gập sẵn): thời gian chờ trước khi đọc lại trang khi chưa thấy câu hỏi (mặc định 200ms, tối đa 3 lần đọc), và bật lại thẻ hướng dẫn.
+6. **Site đã ghi nhớ** (gập sẵn): site chỉ nhận thao tác thật (CDP), để lần sau quiz dùng thao tác thật ngay.
 
 **Đổi model khi đang dùng:** bấm tên model dưới khung chat (góc phải, cạnh nút gửi) và chọn trong menu; dòng **Quản lý model** ở cuối menu mở thẳng Cài đặt. Task tiếp theo sẽ chạy bằng model đó. Gợi ý: dùng model nhanh cho quiz và việc thường; khi gặp trang khó hoặc câu cần suy luận thì tự chuyển sang model reasoning rồi chạy lại.
 
@@ -61,7 +62,7 @@ Về bảo mật:
 - Sai mật khẩu, hoặc chuỗi bị sửa dù chỉ 1 ký tự, đều bị từ chối, và không có gì bị ghi đè.
 - Mọi việc chạy ngay trong trình duyệt; chuỗi không được gửi đi đâu. Mỗi lần xuất ra một chuỗi khác (salt và IV ngẫu nhiên).
 - Nên gửi chuỗi và mật khẩu qua **hai kênh khác nhau** (vd. chuỗi qua chat, mật khẩu nói trực tiếp).
-- Không xuất lịch sử chat và "Sites đã học".
+- Không xuất lịch sử chat và "Site đã ghi nhớ".
 
 ## 3. Cách dùng
 
@@ -71,42 +72,47 @@ Mở trang cần làm việc, mở side panel, gõ yêu cầu và nhấn Enter. 
 
 | Chế độ | Khi nào dùng |
 |---|---|
-| **Tự động** (mặc định) | Agent tự chọn. Yêu cầu kiểu "làm bài / trả lời / điền form…" mà trang có câu hỏi sẽ đi đường quiz; còn lại dùng agent tổng quát |
-| **Agent** | Mọi tác vụ: tra cứu, so sánh, thao tác nhiều bước, nhiều tab, tóm tắt, trích xuất dữ liệu |
-| **Quiz / Form** | Bỏ qua bước định tuyến và chạy thẳng bộ điền quiz/form (nhanh nhất) |
+| **Agent** (mặc định) | Mọi tác vụ: tra cứu, so sánh, thao tác nhiều bước, nhiều tab, tóm tắt, trích xuất dữ liệu, điền form. Có khung chat |
+| **Quiz** | Làm bài quiz, bài kiểm tra, khảo sát: **bạn tự chuyển câu**, agent giải câu đang hiện mỗi lần bạn bấm **Giải câu này**. Không có khung chat |
 
-### Ví dụ
+Chế độ được nhớ cho lần mở panel sau.
+
+### Ví dụ (chế độ Agent)
 
 - "Tóm tắt bài viết này trong 5 ý"
 - "Tìm trên Google giá iPhone 16 ở 3 shop, so sánh và cho tôi bảng"
 - "Điền form này: tên Nguyễn Văn A, email a@b.com, SĐT 0901234567, rồi gửi"
-- "Làm bài quiz này" hoặc "Trả lời tất cả câu hỏi, chọn đáp án đúng nhất"
-- "Làm bài khảo sát, tôi 25 tuổi, sinh viên CNTT, ở Hà Nội" (thông tin cá nhân sẽ được dùng cho các câu hỏi tương ứng)
 - "Đọc email đang mở và soạn trả lời ngắn gọn vào ô reply" (agent chỉ gửi khi bạn yêu cầu rõ)
 
-### Agent quiz/form xử lý layout ra sao
+### Chế độ Quiz
 
-- Tự nhận diện câu hỏi trên:
-  - Form HTML chuẩn (kiểu Moodle, Canvas, Jotform).
-  - Widget ARIA (kiểu Google Forms, MS Forms).
-  - Quiz làm bằng div, ô màu, nút A/B/C/D (kiểu Kahoot, Quizizz, Azota, OLM).
-  - Shadow DOM, và iframe kể cả khác domain (kiểu H5P/SCORM trong LMS).
-- Tự biết trang **tự chuyển câu** hay phải bấm **Next / Tiếp**, hay phải bấm **Check → Continue**. Hành vi đó được ghi nhớ cho từng site.
-- Gặp popup, nút "Bắt đầu làm bài", hoặc lỗi bắt buộc nhập, agent tổng quát sẽ xử lý vài bước rồi quay lại điền quiz.
-- **Quiz chiếu từng câu** (kiểu Kahoot / Quizizz / Blooket: hiện 1 câu → màn "đang chờ" / bảng xếp hạng → câu tiếp): agent trả lời câu đang hiện rồi **đứng chờ câu tiếp theo**, kể cả màn chờ chủ phòng bắt đầu, tối đa 2 phút không có câu mới. Màn chờ không tốn lượt gọi model. Thấy màn kết quả ("Kết quả", "Your score", "Game over"…) thì dừng ngay. Bấm ■ để dừng sớm.
-- **Nộp bài theo đúng câu bạn gõ**: có "nộp", "gửi", "submit" (vd. "làm bài này rồi nộp") thì agent tự nộp; có "đừng nộp", "chưa gửi", "don't submit" thì agent điền xong và dừng; không nhắc gì thì agent hỏi bạn trước khi bấm Nộp.
-- Layout lạ: model đang chọn được gọi **1 lần** để nhận diện cấu trúc. Selector được lưu lại, nên các trang sau và lần sau không phải gọi nữa. Xem và xoá trong **Cài đặt → Sites đã học**.
-- **Số lượt gọi model**: mỗi màn hình câu hỏi **1 lượt** cho tất cả câu đang hiện (trang 10 câu = 1 lượt; quiz hiện từng câu = 1 lượt mỗi câu). Màn chờ, bấm Next / Check / Nộp và trang kết quả không tốn lượt nào. Chỉ khi cần thì mới gọi thêm: trả lời lại câu bị sót, nhận diện layout lạ, hoặc gỡ kẹt. Mỗi màn hình **tối đa 3 lượt**; nếu trang vẫn không sang câu mới thì quiz dừng và báo, bạn chuyển sang chế độ **Agent** để xử lý.
-- Chế độ **Agent** không giới hạn số lượt gọi: chạy đến khi xong việc, hỏi bạn, hoặc bạn bấm ■.
+Lần đầu chọn Quiz, panel hiện một thẻ hướng dẫn ngắn (theo ngôn ngữ bạn chọn). Bấm **Đã hiểu** để ẩn; bật lại trong **Cài đặt → Quiz**.
+
+1. Bạn tự mở bài và chuyển câu: Bắt đầu, Next, Kiểm tra, Continue, Nộp bài… đều do bạn bấm.
+2. Khi câu hỏi hiện ra, bấm **Giải câu này** (hoặc Enter trong ô ghi chú). Agent:
+   - đọc câu hỏi và đáp án ngay trên trang, không tốn lượt gọi model;
+   - gửi **1 lượt gọi** cho tất cả câu đang hiện, kèm đoạn văn đề bài và mô tả ảnh / âm thanh / video có trong câu hỏi (tên file, chú thích);
+   - chọn hoặc điền đáp án ngay khi model trả về, kiểm tra lại, và **dừng**. Agent **không bao giờ bấm Next hay Nộp bài**.
+3. Trong lúc chờ model, nút thành **■ Dừng**. Xong thì nút bật lại, một dòng cho biết kết quả (vd. "Đã điền 3 câu.").
+4. Chuyển sang câu tiếp rồi bấm lại.
+
+- **Bố cục lạ** (agent không tự nhận ra câu hỏi): trạng thái trang được gửi cho model trong cùng 1 lượt gọi để model vừa tìm vừa giải câu hỏi. Model chỉ được chọn đáp án; nút chuyển câu hoặc nộp bài mà model chọn sẽ bị bỏ qua.
+- **Bấm khi câu hỏi chưa hiện** (màn chờ, màn kết quả): agent chờ một chút rồi đọc lại, tối đa 3 lần. Thời gian chờ mặc định 200ms, chỉnh trong **Cài đặt → Quiz**. Vẫn không có thì báo "Chưa thấy câu hỏi trên trang".
+- **Ô ghi chú và 📎** (tuỳ chọn): thông tin của bạn (tên, lớp…) hoặc tài liệu tham khảo. Chúng được giữ lại và gửi kèm mỗi lần giải.
+- Nhận diện được: form HTML chuẩn (Moodle, Canvas, Jotform), widget ARIA (Google Forms, MS Forms), quiz làm bằng div / ô màu / nút A-B-C-D (Kahoot, Quizizz, Azota, OLM), shadow DOM, iframe kể cả khác domain (H5P / SCORM trong LMS).
+- Site chỉ nhận click thật: agent điền lại bằng CDP và ghi nhớ site đó (**Cài đặt → Site đã ghi nhớ**).
+- Ảnh, âm thanh, video: model nhận được mô tả và tên file, không xem hay nghe được nội dung. Câu hỏi chỉ có trong ảnh thì model có thể trả lời sai.
+
+Ở chế độ Agent, agent cũng dùng bộ giải này (tool `answer_quiz`) cho từng màn hình câu hỏi, còn việc chuyển câu thì agent tự làm.
 
 ### Thanh trên cùng và lịch sử
 
 - **+**: mở cuộc trò chuyện mới (bị khoá khi đang chạy task).
 - 🕘 **Lịch sử**: mọi cuộc trò chuyện được tự lưu (tối đa 100, lưu trong máy), kèm thời gian và site. Có ô tìm kiếm. Bấm vào một dòng để mở lại và **chat tiếp**: agent nhớ ngữ cảnh cũ. Di chuột vào dòng để hiện nút xoá. Ảnh chụp màn hình không được lưu vào lịch sử.
-- ⚙ **Cài đặt**: providers, models, giao diện, hành vi và **Sites đã học**.
+- ⚙ **Cài đặt**: providers, models, giao diện, Quiz, nâng cao và **Site đã ghi nhớ**.
 - Khi đang ở Lịch sử hoặc Cài đặt, bấm ← để quay lại chat. Task đang chạy vẫn tiếp tục ở nền.
 
-Ô dưới khung chat: bên trái là 📎 **đính kèm** và **chế độ** (Tự động / Agent / Quiz), bên phải là **model** và nút gửi.
+Ô dưới khung chat: bên trái là 📎 **đính kèm** và **chế độ** (Agent / Quiz), bên phải là **model** và nút gửi (ở chế độ Quiz là nút **Giải câu này**).
 
 ### Đính kèm file và ảnh
 
@@ -136,7 +142,7 @@ Câu hỏi không có lựa chọn (đăng nhập, captcha, thiếu thông tin c
 
 ### Agent đang làm gì
 
-Mỗi thao tác của agent hiện thành một dòng trong chat: click, gõ, chọn đáp án, đọc trang, mở/chuyển tab, bấm Next/Nộp… Khi agent chụp màn hình, ảnh hiện ngay dưới dòng "Chụp màn hình" (bấm để phóng to). Ảnh không được lưu vào lịch sử.
+Mỗi thao tác của agent hiện thành một dòng trong chat: click, gõ, chọn đáp án, đọc trang, mở/chuyển tab, … Khi agent chụp màn hình, ảnh hiện ngay dưới dòng "Chụp màn hình" (bấm để phóng to). Ảnh không được lưu vào lịch sử.
 
 ### Dừng
 
@@ -194,8 +200,8 @@ Một số site bỏ qua click giả lập (chỉ nhận `isTrusted`), hoặc me
 | `Auth failed (401)` | Sai hoặc thiếu API key của provider đó |
 | `Model can't call tools` | Model không hỗ trợ function calling. Agent tự chuyển sang giao thức JSON, nhưng nên chọn model hỗ trợ tools |
 | `Can't access this page` | Trang `chrome://`, Chrome Web Store, hoặc trang PDF nội bộ: extension không được phép đọc |
-| Quiz trả lời xong nhưng không chuyển câu | Xem log: agent đã bấm nút nào. Có thể do nút Next có nhãn lạ. Agent tổng quát sẽ thử, hoặc bạn gõ "bấm nút X rồi làm tiếp" |
-| Profile site học sai | Vào **Cài đặt → Sites đã học** và xoá profile của site đó. Lần sau agent sẽ học lại |
+| Quiz báo "Chưa thấy câu hỏi" dù câu hỏi đang hiện | Câu hỏi có thể nằm trong ảnh hoặc canvas (không có chữ trên trang). Thử bấm lại; nếu vẫn vậy, dùng chế độ Agent với model xem được ảnh |
+| Quiz chọn đúng đáp án nhưng trang không nhận | Bật **Cài đặt → Nâng cao → Thao tác thật (CDP)** ở mức "Khi cần" hoặc "Luôn" |
 | 9router chậm hoặc timeout | Benchmark lại, rồi chọn combo nhanh hơn ở ô model. Timeout mặc định: 45s chờ token đầu, 30s nếu stream bị treo |
 
 ## 7. Chạy eval với model thật

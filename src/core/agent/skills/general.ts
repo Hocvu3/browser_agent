@@ -53,7 +53,7 @@ export function generalTools(vision: boolean): ToolSpec[] {
     },
     {
       name: "answer_quiz",
-      description: "Answer/fill all questions of the quiz, test, survey or form on this page (handles any layout, auto-advancing or Next buttons). Much faster than doing it with act.",
+      description: "Answer / fill the questions of a quiz, test, survey or form shown on screen now, in one fast call. It never presses Next / Check / Submit: move on yourself, then call it again for the next screen.",
       parameters: { type: "object", properties: { instruction: { type: "string", description: "How to answer (e.g. user's personal data, 'answer correctly')" } } },
     },
     {
@@ -113,14 +113,8 @@ Your model has no native tool calling. Reply with ONLY one JSON object per turn:
 
 export interface GeneralOptions {
   history?: Msg[];
-  /** Runs the quiz skill on the current page (answer_quiz tool). */
+  /** Answers the questions on the current screen (answer_quiz tool). */
   quiz?: (instruction: string) => Promise<SkillResult>;
-  /** Extra system text (e.g. constraints when used as a quiz "unstuck" helper). */
-  extraSystem?: string;
-  /** Tools to hide (e.g. answer_quiz when called from the quiz skill). */
-  hide?: string[];
-  /** Most model calls this run may make (the quiz's "unstuck" helper). Agent mode has no limit. */
-  maxCalls?: number;
 }
 
 interface Outcome {
@@ -141,12 +135,12 @@ export class GeneralAgentSkill implements Skill {
 
   async run(ctx: AgentContext, instruction: string): Promise<SkillResult> {
     const s = ctx.settings();
-    const tools = generalTools(s.vision).filter((t) => !this.opts.hide?.includes(t.name) && (t.name !== "answer_quiz" || this.opts.quiz));
+    const tools = generalTools(s.vision).filter((t) => t.name !== "answer_quiz" || this.opts.quiz);
     let snap = await ctx.bridge.snapshot();
     await ctx.bridge.events();
     let pageText = serialize(snap);
     const warn = looksLikeInjection(pageText) ? `\n${INJECTION_NOTE}` : "";
-    let system = GENERAL_SYSTEM + (this.opts.extraSystem ? `\n\n${this.opts.extraSystem}` : "");
+    let system = GENERAL_SYSTEM;
     // Attached files go with the instruction (and stay in the chat history for later turns).
     const files = attachmentContext(ctx.attachments);
     const said = files.text ? `${instruction}\n\n${files.text}` : instruction;
@@ -162,11 +156,6 @@ export class GeneralAgentSkill implements Skill {
     // No step limit: the run ends when the model finishes, asks the user, or the user presses Stop.
     for (let step = 0; ; step++) {
       checkAbort(ctx);
-      if (this.opts.maxCalls != null && step >= this.opts.maxCalls) {
-        const summary = `Stopped after ${this.opts.maxCalls} model calls.`;
-        this.transcript.push({ role: "assistant", content: summary });
-        return { summary };
-      }
       ctx.emit({ type: "status", text: step === 0 ? tr("Đang đọc trang và suy nghĩ…", "Reading the page and thinking…") : tr("Đang suy nghĩ bước tiếp…", "Thinking about the next step…") });
 
       const outcomes = new Map<string, Promise<Outcome>>();

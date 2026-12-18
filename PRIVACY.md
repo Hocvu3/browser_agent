@@ -7,7 +7,7 @@ FastAgent is a browser extension that operates web pages for you using an AI mod
 ## What the extension stores
 
 - **Settings and API keys** you enter are stored only in your browser (`chrome.storage.local`). They are never sent to the extension's developer. The optional "Chuyển cấu hình" export produces a string encrypted with your passphrase (AES-256-GCM, PBKDF2-SHA256); it is created and decrypted locally and never uploaded.
-- **Learnt page layouts** (CSS selectors and flags such as "this site needs a Next button") are stored locally per website, so later visits need fewer model calls. You can view and delete them in the Sites tab.
+- **Remembered sites**: for websites that only accept real input, a flag is stored locally so the quiz uses real input from the start next time. You can view and delete them in Settings → Remembered sites.
 - Chat history lives in the open side panel only and is discarded when the panel closes.
 
 ## What is sent, and to whom

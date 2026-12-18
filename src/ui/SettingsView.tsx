@@ -382,6 +382,35 @@ export function SettingsView({ settings, onSave }: { settings: Settings; onSave:
 
 
       <details class="sec">
+        <summary class="sec-h" data-sec="quiz">
+          Quiz
+          <IconChevron size={14} />
+        </summary>
+        <div class="kv">
+          <span title={tr(`Bấm "Giải câu này" mà chưa thấy câu hỏi: chờ chừng này rồi đọc lại trang, tối đa 3 lần`, `Solve pressed but no question yet: wait this long, then read the page again, at most 3 times`)}>
+            {tr("Chờ trước khi đọc lại (ms)", "Wait before reading again (ms)")}
+          </span>
+          <input
+            class="num"
+            type="number"
+            min={0}
+            max={5000}
+            step={50}
+            data-set="quizRetryMs"
+            value={s.quizRetryMs}
+            onInput={(e) => {
+              const v = Number((e.target as HTMLInputElement).value);
+              upd({ quizRetryMs: Number.isFinite(v) ? Math.max(0, Math.min(5000, v)) : 200 });
+            }}
+          />
+        </div>
+        <label class="kv">
+          <span>{tr("Hiện hướng dẫn ở chế độ Quiz", "Show the how-to in Quiz mode")}</span>
+          <input type="checkbox" class="switch" checked={!s.quizGuideSeen} onChange={(e) => upd({ quizGuideSeen: !(e.target as HTMLInputElement).checked })} />
+        </label>
+      </details>
+
+      <details class="sec">
         <summary class="sec-h" data-sec="advanced">
           {tr("Nâng cao", "Advanced")}
           <IconChevron size={14} />

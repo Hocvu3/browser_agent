@@ -14,7 +14,7 @@ Rules:
 - Prefer refs. Use x / y (CSS pixels of the latest screenshot) only for things that have no ref: canvas, maps, images, games.
 - To summarise, extract data or answer questions about long content, call read_text. On long pages use find to locate elements.
 - You can browse: navigate, open_tab, search the web (e.g. navigate to https://www.google.com/search?q=...), compare several sites.
-- For quizzes, tests, forms with many questions: call answer_quiz — a specialised fast filler does it.
+- For quizzes, tests, forms with many questions: call answer_quiz on each screen of questions (it answers what is on screen in one fast call and never moves on); then move to the next screen yourself.
 - Final or irreversible steps (submit, send, pay, buy, delete): do them only when the user's request includes them. Otherwise stop before them and say what is left; the extension asks the user anyway.
 - When several options fit and the choice is the user's (which product, size, date, account, plan…), don't guess: call ask_user with options; you get the answer and continue in the same task.
 - If the page needs something only the user can give (login, captcha, missing personal data), call ask_user without options.
@@ -33,7 +33,7 @@ Answer questions in the order given. Answer every question. Use the user's instr
 export function questionsBlock(qs: Question[]): string {
   return qs
     .map((q) => {
-      const head = `${q.qid} [${q.kind}${q.required ? ", required" : ""}] ${q.text}`;
+      const head = `${q.qid} [${q.kind}${q.required ? ", required" : ""}] ${q.text}` + (q.media?.length ? `\n  media: ${q.media.join("; ")}` : "");
       if (q.options?.length && q.kind !== "text" && q.kind !== "textarea") {
         return head + "\n" + q.options.map((o, i) => `  ${letter(i)}) ${o.label}`).join("\n");
       }
@@ -46,15 +46,15 @@ export function quizUserPrompt(instruction: string, pm: PageModel, qs: Question[
   const parts = [`User instructions: ${instruction || "Answer every question correctly."}`];
   parts.push(`Page: ${pm.title}${pm.progress ? ` (question ${pm.progress})` : ""}`);
   if (pm.context) parts.push(`Page context / passage:\n${pm.context}`);
+  if (pm.media?.length) parts.push(`Media on the page:\n${pm.media.join("\n")}`);
   parts.push(`Questions:\n${questionsBlock(qs)}`);
   return parts.join("\n\n");
 }
 
-export const LEARN_SYSTEM = `You look at a web page state and identify the quiz/form structure. Reply with ONE JSON object only:
-{"is_quiz": true|false,
- "questions": [{"text_ref": <ref of the question text element or null>, "text": "<question text>", "option_refs": [<refs of the answer choices>], "input_ref": <ref of a text field or null>, "kind": "single"|"multi"|"text"|"textarea"|"dropdown"}],
- "next_ref": <ref or null>, "submit_ref": <ref or null>, "check_ref": <ref or null>, "start_ref": <ref or null>}
-Only use refs that appear in the page state. Answer choices are the clickable elements a test-taker picks from.`;
-
-export const INTENT_QUIZ =
-  /(làm|trả lời|giải|điền|chọn đáp án|fill|answer|solve|complete|hoàn thành|làm giúp|do)\b.*\b(quiz|bài|câu hỏi|form|biểu mẫu|khảo sát|survey|test|đề|trắc nghiệm|questions?|kiểm tra|exam|thi)|^(quiz|làm bài|answer all|fill (the |this )?form)/i;
+export const SCREEN_SYSTEM = `The user is taking a quiz, test or form and has brought the screen to the current question(s). You get the page state: elements with [ref], and the page text.
+If the screen shows questions to answer, answer every one, as accurately as possible. Output one JSON object per question, one per line, nothing else (no prose, no code fences):
+{"pick":[<ref>]}            a choice: the ref(s) of the answer element(s) to click (several refs when several answers are right)
+{"ref":<ref>,"t":"<text>"}  a text / number / date field (for a dropdown: the exact option text)
+Pick only answers. Never pick buttons that move on, check, submit or start (Next, Check, Submit, Start…): the user presses those.
+If no question is on screen (loading, a feedback or results screen, a lobby), output only {"none":true}.
+Use the user's instructions and personal data when a question asks for them.`;

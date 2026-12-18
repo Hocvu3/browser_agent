@@ -1,7 +1,7 @@
 // Shared pieces of the question extractors (Strategy pattern: each extractor
 // is one strategy; the chain in index.ts picks the most confident result).
 
-import type { QuestionKind, SiteProfile } from "../../../shared/types";
+import type { QuestionKind } from "../../../shared/types";
 import { clean } from "../../../shared/util";
 import { accessibleName, isChecked, isVisible, labelElOf, parentOf, textOf } from "../dom";
 
@@ -21,14 +21,10 @@ export interface RawQuestion {
   source: string;
 }
 
-export interface ExtractContext {
-  profile?: SiteProfile | null;
-}
-
 export interface QuestionExtractor {
   readonly name: string;
   /** Confidence 0..1 that the questions found are right. */
-  extract(ctx: ExtractContext): { questions: RawQuestion[]; confidence: number };
+  extract(): { questions: RawQuestion[]; confidence: number };
 }
 
 export function lca(els: Element[]): Element {

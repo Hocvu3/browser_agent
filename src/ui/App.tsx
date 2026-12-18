@@ -25,11 +25,12 @@ export function App({ initialView = "chat", standalone = false }: { initialView?
   useEffect(() => (settings ? followTheme(settings.theme, standalone) : undefined), [settings?.theme]);
 
   if (!settings) return null;
-  const pickModel = async (id: string) => {
-    const s = { ...settings, activeModelId: id };
+  const patch = async (p: Partial<Settings>) => {
+    const s = { ...settings, ...p };
     setSettings(s);
     await saveSettings(s);
   };
+  const pickModel = (id: string) => patch({ activeModelId: id });
   const toggle = (v: View) => setView(view === v ? "chat" : v);
   setLang(settings.language); // before children render, so every tr() below uses it
   const title = view === "settings" ? tr("Cài đặt", "Settings") : tr("Lịch sử", "History");
@@ -55,7 +56,7 @@ export function App({ initialView = "chat", standalone = false }: { initialView?
       </div>
       {/* The chat stays mounted while other views are open, so a running task keeps going. */}
       <div style={{ display: view === "chat" ? "contents" : "none" }}>
-        {!standalone && <Chat key={session.id} settings={settings} session={session} onPickModel={pickModel} onBusy={setBusy} onManageModels={() => setView("settings")} />}
+        {!standalone && <Chat key={session.id} settings={settings} session={session} onPickModel={pickModel} onPatchSettings={patch} onBusy={setBusy} onManageModels={() => setView("settings")} />}
       </div>
       {view === "settings" && <SettingsView settings={settings} onSave={async (s) => { await saveSettings(s); setSettings(s); }} />}
       {view === "history" && (

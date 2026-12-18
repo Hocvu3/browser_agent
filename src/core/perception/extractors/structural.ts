@@ -5,7 +5,7 @@
 import { clean } from "../../../shared/util";
 import { accessibleName, isChecked, isInteractive, isVisible, parentOf, resetPointerBudget, walk } from "../dom";
 import { MULTI_HINT, questionTextFor, type QuestionExtractor, type RawQuestion } from "./base";
-import { CONTROL_RES } from "./controls";
+import { isNavLabel } from "./controls";
 
 function signature(el: Element): string {
   const cls = typeof (el as HTMLElement).className === "string" ? (el as HTMLElement).className.split(/\s+/)[0] || "" : "";
@@ -24,7 +24,7 @@ export class StructuralExtractor implements QuestionExtractor {
       if (!isInteractive(el) || !isVisible(el)) continue;
       const label = accessibleName(el);
       if (!label || label.length > 220) continue;
-      if (Object.values(CONTROL_RES).some((re) => re.test(label.toLowerCase().replace(/[^\p{L}\p{N} ]+/gu, " ").trim()))) continue;
+      if (isNavLabel(label)) continue;
       cands.push(el);
     }
     if (cands.length < 2) return { questions: [], confidence: 0 };

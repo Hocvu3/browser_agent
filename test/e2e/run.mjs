@@ -16,21 +16,50 @@ const EXT = path.join(ROOT, ".output/chrome-mv3");
 const BASE = "http://localhost:5173";
 const REAL = process.env.LLM === "9router";
 
-// Submitting follows the user's words: "nộp/submit" → submit; "đừng nộp" → don't; not mentioned → the agent asks
-// (accept: the harness clicks "Đồng ý" on that question).
+// Quiz mode: the harness plays the user. It brings up each question (Next, Check, Continue… on the
+// site), presses "Giải câu này", and the extension only answers what is on screen.
+//   flow: "solve" | { wait: ms } | { reload: true } | { expect: quiz line kind } | { click: selector, shadow?: selector inside its shadow root } | { text: button label }
+//   calls: model calls in all (one per screen; an empty screen costs up to 3 reads)
+const solveEach = (n, ...between) => Array.from({ length: n }, () => ["solve", ...between]).flat();
 const CASES = [
-  { site: "forms-aria.html", calls: 1, task: "Làm bài khảo sát này rồi nộp. Tên tôi là Nguyen Van A.", mode: "quiz", min: 6 },
-  { site: "native-paged.html", calls: 2, task: "Làm bài quiz này, tên tôi là Nguyen Van A", mode: "quiz", min: 6, accept: true },
-  { site: "one-per-page.html", calls: 6, task: "Answer this survey and submit it. My name is Nguyen Van A.", mode: "quiz", min: 6 },
-  { site: "tiles-timer.html", calls: 4, task: "Trả lời các câu hỏi trong game này", mode: "quiz", min: 6 },
-  { site: "live-paced.html", calls: 3, task: "Chơi game đố vui này, trả lời từng câu", mode: "quiz", min: 6 },
-  { site: "check-continue.html", calls: 4, task: "Answer all questions", mode: "quiz", min: 6 },
-  { site: "iframe-shadow.html", calls: 3, task: "Làm bài tập trong khung này rồi nộp. Tên: Nguyen Van A", mode: "quiz", min: 6 },
-  { site: "forms-aria.html", name: "forms-aria (đừng nộp)", calls: 1, task: "Điền bài khảo sát này nhưng đừng nộp. Tên tôi là Nguyen Van A.", mode: "quiz", check: (r, m) => !r && m !== "TIMEOUT" },
+  { site: "forms-aria.html", task: "Tên tôi là Nguyen Van A.", mode: "quiz", flow: ["solve"], calls: 1, min: 6 },
+  { site: "native-paged.html", task: "", mode: "quiz", flow: ["solve", { click: "#next" }, { wait: 300 }, "solve"], calls: 2, min: 6 },
+  // Single choices move on by themselves; the multi-choice and the text question need OK.
+  {
+    site: "one-per-page.html",
+    task: "My name is Nguyen Van A.",
+    mode: "quiz",
+    flow: ["solve", { wait: 800 }, "solve", { wait: 800 }, "solve", { wait: 800 }, "solve", { click: ".okbtn" }, { wait: 800 }, "solve", { wait: 800 }, "solve"],
+    calls: 6,
+    min: 6,
+  },
+  { site: "tiles-timer.html", task: "", mode: "quiz", flow: solveEach(4, { wait: 1000 }), calls: 4, min: 6 },
+  // Solve pressed in the lobby: no question → three reads (the model says "none"), then the game starts.
+  {
+    site: "live-paced.html?lobby=2500&wait=1500",
+    name: "live-paced (lobby)",
+    task: "",
+    mode: "quiz",
+    flow: [{ reload: true }, "solve", { expect: "empty" }, { wait: 2400 }, ...solveEach(3, { wait: 1800 })],
+    calls: 6,
+    min: 6,
+  },
+  // A layout no extractor recognises: one model call on the page state finds and picks the answer
+  // (and never the site's "Tiếp tục" button).
+  { site: "odd-layout.html", task: "", mode: "quiz", flow: ["solve", { expect: "ok" }], calls: 1, check: (r) => r?.picked === "5" && !r.next },
+  // Options accept only real clicks: filled with CDP after the first check.
+  { site: "check-continue.html", task: "", mode: "quiz", flow: solveEach(4, { click: "#check" }, { text: "Continue" }, { wait: 200 }), calls: 4, min: 6 },
+  {
+    site: "iframe-shadow.html",
+    frame: "shadow-activity",
+    task: "Tên: Nguyen Van A",
+    mode: "quiz",
+    flow: ["solve", { click: "quiz-activity", shadow: "#nx" }, { wait: 300 }, "solve", { click: "quiz-activity", shadow: "#nx" }, { wait: 300 }, "solve"],
+    calls: 3,
+    min: 6,
+  },
   { site: "choose-plan.html", task: "Đăng ký giúp tôi một gói dịch vụ", mode: "agent", choose: { pick: "Gói Pro" }, check: (r) => r?.plan === "Gói Pro" },
   { site: "choose-plan.html", name: "choose-plan (Khác)", task: "Đăng ký giúp tôi một gói dịch vụ", mode: "agent", choose: { other: "lấy gói team" }, check: (r) => r?.plan === "Gói Team" },
-  // Quiz mode stops within its per-screen call budget when the page never moves on (Next is broken).
-  { site: "stuck-next.html", name: "stuck-next (budget)", task: "Làm bài quiz này", mode: "quiz", calls: 3, check: (_r, _m, log) => /Dừng: đã gọi model 3 lần/.test(log) },
   // Attachments: picked (txt, pdf, docx, xlsx, png, and an unsupported .bin) plus one dropped onto the panel.
   {
     site: "hello.html",
@@ -98,6 +127,12 @@ for (const c of CASES.filter((c) => !only || c.site.includes(only) || c.name?.in
   await ui.click("[data-dd=mode]");
   await ui.click(`.dd-menu [data-value=${c.mode}]`);
   await ui.fill("textarea", c.task);
+  if (c.flow) {
+    await runQuiz(c, page, ui);
+    await ui.close();
+    await page.close();
+    continue;
+  }
   if (c.attachFile) {
     const p = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "fa-up-")), c.attachFile.name);
     fs.writeFileSync(p, c.attachFile.text);
@@ -136,7 +171,6 @@ for (const c of CASES.filter((c) => !only || c.site.includes(only) || c.name?.in
   for (const end = Date.now() + (REAL ? 240_000 : 60_000); Date.now() < end; await new Promise((r) => setTimeout(r, 150))) {
     const m = await ui.evaluate(() => document.documentElement.dataset.metrics);
     // Playwright's click waits for animation frames, which never come while the panel tab is in the background.
-    if (c.accept) await ui.evaluate(() => document.querySelector(".confirm button.primary")?.click());
     // Answer the agent's options card: tick an option, or type into "Khác".
     if (c.choose && (await ui.evaluate(() => !!document.querySelector(".choice:not(.done)")))) {
       await ui.evaluate((ch) => {
@@ -170,6 +204,52 @@ for (const c of CASES.filter((c) => !only || c.site.includes(only) || c.name?.in
   await ui.close();
   await page.close();
 }
+/** Plays one quiz as the user would: bring up each screen, press Solve, move on. */
+async function runQuiz(c, page, ui) {
+  const frame = () => (c.frame ? page.frames().find((f) => f.url().includes(c.frame)) : page.mainFrame());
+  const t0 = Date.now();
+  let calls = 0;
+  let last = "";
+  const lines = [];
+  let ok = true;
+  for (const step of c.flow) {
+    if (step === "solve") {
+      await ui.evaluate(() => {
+        delete document.documentElement.dataset.metrics;
+        document.querySelector("[data-solve=go]")?.click();
+      });
+      let m = "";
+      for (const end = Date.now() + (REAL ? 120_000 : 30_000); Date.now() < end; await new Promise((r) => setTimeout(r, 100))) {
+        m = await ui.evaluate(() => (document.querySelector("[data-solve=stop]") ? "" : document.documentElement.dataset.metrics || ""));
+        if (m) break;
+      }
+      calls += Number(/^(\d+) lượt gọi LLM/.exec(m)?.[1] ?? 0);
+      last = await ui.evaluate(() => document.querySelector("[data-quiz-line]")?.dataset.quizLine || "");
+      lines.push(`[${last}] ` + (await ui.evaluate(() => document.querySelector("[data-quiz-line]")?.textContent || "")) + (m ? "" : " (TIMEOUT)"));
+    } else if (step.expect) {
+      if (last !== step.expect) ok = false;
+    } else if (step.wait) await page.waitForTimeout(step.wait);
+    else if (step.reload) await page.reload({ waitUntil: "load" });
+    else
+      await frame().evaluate((st) => {
+        const el = st.text
+          ? [...document.querySelectorAll("button")].find((b) => b.textContent.trim() === st.text)
+          : st.shadow
+            ? document.querySelector(st.click)?.shadowRoot?.querySelector(st.shadow)
+            : document.querySelector(st.click);
+        el?.click();
+      }, step);
+  }
+  const ms = Date.now() - t0;
+  const result = await frame().evaluate(() => window.__result || (window.score ? window.score() : null));
+  const callsOk = REAL || c.calls == null || calls === c.calls;
+  if (!callsOk) console.log(`      expected ${c.calls} LLM calls, got ${calls}`);
+  const pass = ok && callsOk && (c.check ? c.check(result) : (result?.score ?? 0) >= c.min);
+  results.push({ site: c.name || c.site, pass, score: result?.score != null ? `${result.score}/${result.total}` : "-", ms, metrics: `${calls} lượt gọi LLM` });
+  console.log(`${pass ? "PASS" : "FAIL"}  ${(c.name || c.site).padEnd(22)} score=${results.at(-1).score}  ${ms}ms  ${calls} lượt gọi LLM`);
+  if (!pass || process.env.VERBOSE) console.log(lines.map((l) => "      " + l).join("\n"));
+}
+
 if (!only || "theme".includes(only)) {
   // Theme "auto" follows the site: dark page → dark panel, light page → light panel.
   const page = await ctx.newPage();

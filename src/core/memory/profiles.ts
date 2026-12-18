@@ -37,13 +37,9 @@ export class ProfileRepository {
     await this.update(host, { successes: (p?.successes || 0) + 1 });
   }
 
-  /** A learnt layout that keeps failing is dropped (self-healing re-learns it). */
   async recordFailure(host: string): Promise<void> {
     const p = await this.get(host);
-    const failures = (p?.failures || 0) + 1;
-    if (p?.question && failures >= 3 && failures > (p.successes || 0)) {
-      await this.update(host, { question: undefined, option: undefined, text: undefined, failures: 0 });
-    } else await this.update(host, { failures });
+    await this.update(host, { failures: (p?.failures || 0) + 1 });
   }
 
   async remove(host: string): Promise<void> {

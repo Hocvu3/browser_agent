@@ -1,27 +1,20 @@
 // The extractor chain: profile → (native ∪ aria) → structural. Produces the
 // PageModel the quiz skill works on. Runs in the content script of each frame.
 
-import type { PageModel, Question, SiteProfile } from "../../../shared/types";
+import type { PageModel, Question } from "../../../shared/types";
 import { clean, hash } from "../../../shared/util";
-import { deepQueryAll, isChecked, isVisible, refs, textOf } from "../dom";
+import { deepQueryAll, isChecked, isVisible, rectOf, refs, textOf } from "../dom";
 import type { RawQuestion } from "./base";
 import { AriaExtractor } from "./aria";
-import { findControls } from "./controls";
 import { NativeExtractor } from "./native";
-import { ProfileExtractor } from "./profile";
 import { StructuralExtractor } from "./structural";
 
-export function extractPageModel(frameId: number, profile?: SiteProfile | null): PageModel {
+export function extractPageModel(frameId: number): PageModel {
   let raw: RawQuestion[] = [];
   let confidence = 0;
   let extractor = "none";
 
-  const prof = new ProfileExtractor().extract({ profile });
-  if (prof.questions.length) {
-    raw = prof.questions;
-    confidence = prof.confidence;
-    extractor = "profile";
-  } else {
+  {
     const native = new NativeExtractor().extract();
     const aria = new AriaExtractor().extract();
     raw = [...native.questions, ...aria.questions];
@@ -51,12 +44,6 @@ export function extractPageModel(frameId: number, profile?: SiteProfile | null):
     return ea.compareDocumentPosition(eb) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1;
   });
 
-  const exclude = new Set<Element>();
-  for (const q of raw) {
-    for (const o of q.options || []) exclude.add(o.el);
-    if (q.input) exclude.add(q.input);
-  }
-
   const questions: Question[] = raw.map((q, i) => ({
     qid: `q${i + 1}`,
     text: q.text || "(no question text found)",
@@ -70,9 +57,9 @@ export function extractPageModel(frameId: number, profile?: SiteProfile | null):
     answered: q.answered,
     required: q.required,
     source: q.source,
+    media: mediaIn(q.container),
   }));
 
-  const controls = findControls(exclude, profile);
   const bodyText = clean(document.body?.innerText || "", 20000);
   const progress = /(?:câu|question|q|câu hỏi)\s*(\d{1,3})\s*(?:\/|of|trên|\/\s*)\s*(\d{1,3})/i.exec(bodyText);
   const timer = /\b(\d{1,2}:\d{2}(?::\d{2})?)\b/.exec(bodyText);
@@ -82,14 +69,74 @@ export function extractPageModel(frameId: number, profile?: SiteProfile | null):
     url: location.href,
     title: document.title,
     questions,
-    controls,
     progress: progress ? `${progress[1]}/${progress[2]}` : undefined,
     timer: timer ? timer[1] : undefined,
     context: passageText(raw),
     confidence,
     fingerprint: hash(location.pathname + "\n" + questions.map((q) => q.text + "|" + (q.options || []).map((o) => o.label).join(",")).join("\n")),
     extractor,
+    media: pageMedia(raw),
   };
+}
+
+const MEDIA_SEL = "img,audio,video,svg image,[role=img],canvas";
+
+/** One line per image / audio / video: what it is, its alt text or caption, and its file name. */
+function describeMedia(el: Element): string | null {
+  const tag = el.localName;
+  const file = (u: string | null | undefined) => {
+    if (!u || u.startsWith("data:")) return "";
+    try {
+      const url = new URL(u, location.href);
+      return url.href.length > 160 ? url.origin + url.pathname.slice(0, 120) : url.href;
+    } catch {
+      return "";
+    }
+  };
+  if (tag === "img") {
+    const r = rectOf(el);
+    if (r.width < 40 || r.height < 30) return null; // icons, spacers
+    const alt = clean(el.getAttribute("alt") || el.getAttribute("title") || "", 120);
+    const src = file((el as HTMLImageElement).currentSrc || (el as HTMLImageElement).src);
+    return `image${alt ? `: "${alt}"` : ""}${src ? ` (${src})` : ""}`;
+  }
+  if (tag === "audio" || tag === "video") {
+    const m = el as HTMLMediaElement;
+    const src = file(m.currentSrc || m.src || el.querySelector("source")?.getAttribute("src"));
+    const label = clean(el.getAttribute("aria-label") || el.getAttribute("title") || "", 80);
+    const track = el.querySelector("track[kind=captions],track[kind=subtitles]")?.getAttribute("src");
+    return `${tag}${label ? `: "${label}"` : ""}${src ? ` (${src})` : ""}${track ? ` captions: ${file(track)}` : ""}`;
+  }
+  if (tag === "canvas") {
+    const r = rectOf(el);
+    return r.width > 80 && r.height > 60 ? "canvas drawing (not readable as text)" : null;
+  }
+  const label = clean(el.getAttribute("aria-label") || "", 120);
+  return label ? `image: "${label}"` : null;
+}
+
+function mediaIn(container: Element): string[] | undefined {
+  const out: string[] = [];
+  for (const el of deepQueryAll(MEDIA_SEL, container)) {
+    if (out.length >= 4 || !isVisible(el)) continue;
+    const d = describeMedia(el);
+    if (d && !out.includes(d)) out.push(d);
+  }
+  return out.length ? out : undefined;
+}
+
+/** Media outside the question blocks (a shared picture, a listening clip). */
+function pageMedia(raw: RawQuestion[]): string[] | undefined {
+  const containers = raw.map((q) => q.container);
+  const out: string[] = [];
+  for (const el of deepQueryAll(MEDIA_SEL)) {
+    if (out.length >= 8) break;
+    if (containers.some((c) => c.contains(el)) || !isVisible(el)) continue;
+    if (el.closest("nav,header,footer,[role=navigation],[role=banner]")) continue;
+    const d = describeMedia(el);
+    if (d && !out.includes(d)) out.push(d);
+  }
+  return out.length ? out : undefined;
 }
 
 /** Reading passages / instructions outside the question blocks (≤ 2000 chars). */

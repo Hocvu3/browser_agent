@@ -28,6 +28,12 @@ export interface Settings {
   vision: boolean;
   /** Quiet window used to decide that the page has settled after an action. */
   settleMs: number;
+  /** Quiz mode: pause before reading the screen again when no question shows yet (ms). */
+  quizRetryMs: number;
+  /** Quiz mode: the how-to card was dismissed. */
+  quizGuideSeen: boolean;
+  /** Last chosen mode in the chat. */
+  mode: "agent" | "quiz";
   temperature: number;
   /** auto = follow the colours of the site in the active tab. */
   theme: ThemeMode;
@@ -42,6 +48,9 @@ export const DEFAULT_SETTINGS: Settings = {
   cdpMode: "fallback",
   vision: true,
   settleMs: 200,
+  quizRetryMs: 200,
+  quizGuideSeen: false,
+  mode: "agent",
   temperature: 0.2,
   theme: "auto",
   language: browserLang(),

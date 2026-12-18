@@ -12,13 +12,13 @@ src/
     llm/                 Gateway (Facade), adapters (Adapter), presets, registry (Factory),
                          middleware (Chain/Decorator: metrics → retry → timeout), stream parsers
     perception/          dom.ts (duyệt DOM xuyên shadow root, ref ổn định, accessible name),
-                         snapshot.ts, events.ts (Observer), overlay.ts, learn.ts,
-                         extractors/ (Strategy + Chain: profile → native ∪ aria → structural)
+                         snapshot.ts, events.ts (Observer), overlay.ts,
+                         extractors/ (Strategy + Chain: native ∪ aria → structural; media; controls.ts = nhãn nút điều hướng để loại khỏi đáp án)
     action/              dom-driver.ts / cdp-driver.ts (Strategy), executor.ts (Command)
     agent/               orchestrator.ts (IntentRouter), tab-bridge.ts (Mediator đa frame),
                          observe.ts (serialize/diff), prompts.ts, context.ts,
                          skills/general.ts, skills/formquiz/ (State machine)
-    memory/profiles.ts   Repository cho SiteProfile
+    memory/profiles.ts   Repository cho SiteProfile (site cần CDP, số lần thành công)
     safety/intent.ts     Đọc câu của user: nộp / thanh toán / xoá / gửi → làm, không làm, hay hỏi
     safety/policy.ts     Phát hiện injection, trường bí mật
   shared/                types, messages (typed RPC), settings, util, i18n (tr(vi, en): mọi chữ hiện cho người dùng viết cả hai thứ tiếng), attachments (file đính kèm → khối <file> + ảnh cho model)
@@ -29,14 +29,15 @@ src/
 
 ```
 Chat → AgentOrchestrator.run(text, mode, tabId)
-   ├─ IntentRouter (regex + 1 lần đọc page model, không gọi LLM)
-   ├─ GeneralAgentSkill
+   ├─ mode "agent": GeneralAgentSkill
    │    snapshot → [model đang chọn: tools act/read_text/find/open_tab/answer_quiz/ask_user/finish]
    │    tool chạy ngay khi JSON stream xong → executor → settle → diff → lượt gọi kế tiếp
-   └─ FormQuizSkill (state machine)
-        Observe → Answer (1 lượt gọi, NDJSON stream, điền ngay) → Verify (CDP nếu cần)
-        → Transition (fingerprint đổi? / Check / Next / Submit) → … → Done
-        Learn (1 lần cho mỗi site) · Stuck (GeneralAgentSkill tối đa 6 bước)
+   └─ mode "quiz" (mỗi lần bấm "Giải câu này") và tool answer_quiz: FormQuizSkill
+        đọc page model (không gọi LLM)
+        ├─ có câu hỏi → 1 lượt gọi (QUIZ_SYSTEM, NDJSON) → điền ngay khi stream → verify (CDP nếu cần)
+        └─ không nhận ra → 1 lượt gọi trên snapshot (SCREEN_SYSTEM: pick ref / điền / none)
+             none → chờ quizRetryMs rồi đọc lại, tối đa QUIZ_TRIES = 3 lần
+        Không bao giờ bấm Next / Check / Submit: người dùng tự chuyển câu.
 ```
 
 Side panel nói chuyện **trực tiếp** với content script của từng frame (`chrome.tabs.sendMessage` với `frameId`). Service worker không nằm trên đường đi nóng. `TabBridge` đánh số ref toàn cục cho phần tử ở mọi frame.
@@ -101,8 +102,11 @@ Implement `Skill` (`run(ctx, instruction)`), rồi định tuyến trong `AgentO
 | `tiles-timer` | Kahoot | Ô màu, đồng hồ chạy liên tục (DOM không bao giờ yên), màn feedback xen giữa |
 | `check-continue` | Quizlet/Duolingo | Check → Continue, **chỉ nhận click thật** (kiểm tra fallback CDP) |
 | `iframe-shadow` | H5P trong LMS | Iframe khác origin, shadow DOM |
+| `odd-layout` | Bố cục lạ | Không extractor nào nhận ra: model tìm và chọn đáp án trên snapshot, không bấm "Tiếp tục" |
 | `hello` | Form liên hệ | Agent tổng quát: gom lô type + type + click |
 | `interactions` | Thao tác chuột / phím | Chuột phải, hover (JS và CSS `:hover`), nháy đúp, Ctrl+click, cuộn trong khung, kéo thả HTML5 và thanh trượt pointer, click toạ độ trên canvas, upload file đính kèm, nút chỉ nhận click thật (bấm lại → CDP) |
+
+E2E quiz đóng vai người dùng: mỗi case có `flow` (bấm Giải, bấm Next / Check / Continue của site, chờ…), rồi chấm điểm bằng `score()` của site và đếm số lượt gọi model.
 
 Mock LLM (`test/fixtures/mock-llm.mjs`) trả lời quiz theo ngân hàng câu hỏi và chạy kịch bản cố định cho agent tổng quát. Nhờ vậy e2e cho kết quả xác định và chạy được trong CI.
 
@@ -112,6 +116,6 @@ Mock LLM (`test/fixtures/mock-llm.mjs`) trả lời quiz theo ngân hàng câu h
 - Content script: DevTools của trang → Console → chọn context "FastAgent".
 - Xem page model mà agent thấy: trong console của panel, chạy
   `chrome.tabs.sendMessage(TAB_ID, { __fa: true, method: "pageModel", req: {}, frameId: 0 }, { frameId: 0 })`.
-- Xoá profile đã học: **Cài đặt → Sites đã học**.
+- Xoá site đã ghi nhớ (site cần CDP): **Cài đặt → Site đã ghi nhớ**.
 - Số liệu mỗi task (lượt gọi LLM, thời gian, TTFT, tokens) không hiện trong chat; panel ghi vào `document.documentElement.dataset.metrics` (e2e đọc từ đây). Xem bằng DevTools của side panel.
 - Chụp toàn bộ màn hình UI (chat, lịch sử, cài đặt; dark và light) để review: `npm run build && npm run shots` → `test-results-ui/`.

@@ -54,16 +54,8 @@ export interface Question {
   required?: boolean;
   /** Which extractor produced it (debug + confidence). */
   source?: string;
-}
-
-export interface Controls {
-  next?: number;
-  submit?: number;
-  check?: number;
-  start?: number;
-  prev?: number;
-  /** Labels, for the user and the LLM. */
-  labels?: Partial<Record<"next" | "submit" | "check" | "start" | "prev", string>>;
+  /** Images / audio / video inside the question, as short text ("image: alt (file.png)"). */
+  media?: string[];
 }
 
 export interface PageModel {
@@ -71,7 +63,6 @@ export interface PageModel {
   url: string;
   title: string;
   questions: Question[];
-  controls: Controls;
   progress?: string;
   timer?: string;
   /** Intro / reading passage text that may be needed to answer. */
@@ -79,23 +70,14 @@ export interface PageModel {
   confidence: number;
   fingerprint: string;
   extractor: string;
+  /** Visible images / audio / video on the page, outside the questions (≤ 8). */
+  media?: string[];
 }
 
-/** A learnt description of a quiz layout for one host (see memory/profiles). */
+/** What the quiz remembers about one host (see memory/profiles). */
 export interface SiteProfile {
   host: string;
-  /** Selector of one question container. */
-  question?: string;
-  /** Selector (relative to the container) of the question text. */
-  text?: string;
-  /** Selector (relative to the container) of each option. */
-  option?: string;
-  next?: string;
-  submit?: string;
-  check?: string;
-  start?: string;
-  autoAdvance?: boolean;
-  needsCheck?: boolean;
+  /** The site ignores simulated input: use real input (CDP) from the start. */
   preferCdp?: boolean;
   successes: number;
   failures: number;

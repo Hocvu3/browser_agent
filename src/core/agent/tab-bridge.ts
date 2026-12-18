@@ -4,7 +4,7 @@
 
 import type { ContentMethod, ContentRpc } from "../../shared/messages";
 import { envelope } from "../../shared/messages";
-import type { FrameSnapshot, PageModel, SiteProfile, SnapNode } from "../../shared/types";
+import type { FrameSnapshot, PageModel, SnapNode } from "../../shared/types";
 import { sleep } from "../../shared/util";
 
 export interface GlobalNode extends SnapNode {
@@ -154,10 +154,10 @@ export class TabBridge {
   }
 
   /** Page models of all frames, merged; refs translated to global refs. */
-  async pageModel(profile?: SiteProfile | null): Promise<PageModel> {
+  async pageModel(): Promise<PageModel> {
     await this.refreshFrames();
     const models = (
-      await Promise.all(this.frames.map((f) => this.rpc("pageModel", { profile }, f, 8000).catch(() => null)))
+      await Promise.all(this.frames.map((f) => this.rpc("pageModel", {}, f, 8000).catch(() => null)))
     ).map((m, i) => (m ? { ...m, frameId: this.frames[i] } : null));
     const withQ = models.filter((m): m is PageModel => !!m && m.questions.length > 0);
     const primary = withQ[0] || models[0];
@@ -171,19 +171,11 @@ export class TabBridge {
         inputRef: q.inputRef != null ? this.global(m.frameId, q.inputRef) : undefined,
       })),
     );
-    const mapCtl = (m: PageModel) => {
-      const c = { ...m.controls, labels: { ...(m.controls.labels || {}) } };
-      for (const k of ["next", "submit", "check", "start", "prev"] as const) if (c[k] != null) c[k] = this.global(m.frameId, c[k]!);
-      return c;
-    };
-    // Controls from the frame with questions; else from the top frame.
-    let controls = mapCtl(primary);
-    const top = models[0];
-    if (top && top !== primary && !controls.next && !controls.submit) controls = { ...mapCtl(top), ...controls };
+    const media = [...new Set(models.flatMap((m) => m?.media || []))].slice(0, 8);
     return {
       ...primary,
       questions,
-      controls,
+      media: media.length ? media : undefined,
       fingerprint: withQ.map((m) => m.fingerprint).join("") || primary.fingerprint,
       confidence: withQ.length ? Math.min(...withQ.map((m) => m.confidence)) : 0,
     };

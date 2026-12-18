@@ -2,12 +2,12 @@
 // The side panel talks to each frame directly with chrome.tabs.sendMessage;
 // the service worker stays out of the hot path.
 
-import type { Command, CommandResult, FrameSnapshot, PageModel, Point, SiteProfile, SnapNode } from "./types";
+import type { Command, CommandResult, FrameSnapshot, PageModel, Point, SnapNode } from "./types";
 
 export interface ContentRpc {
   ping: { req: {}; res: { ok: true; url: string; top: boolean; overlay: boolean } };
   snapshot: { req: { maxNodes?: number }; res: FrameSnapshot };
-  pageModel: { req: { profile?: SiteProfile | null }; res: PageModel };
+  pageModel: { req: {}; res: PageModel };
   exec: { req: { cmd: Command }; res: CommandResult };
   /** Verify that an option / field shows the expected state. */
   verify: { req: { ref: number; expect: "checked" | "value"; value?: string }; res: { ok: boolean; actual?: string } };
@@ -32,11 +32,6 @@ export interface ContentRpc {
   viewport: { req: {}; res: { w: number; h: number } };
   /** Name of the element at a viewport point (consent check for clicks by coordinates). */
   nameAt: { req: { x: number; y: number }; res: { name: string } };
-  /** Turn LLM-identified refs into reusable selectors for a SiteProfile. */
-  learn: {
-    req: { groups: { optionRefs: number[]; textRef?: number }[]; controls: Partial<Record<"next" | "submit" | "check" | "start", number>> };
-    res: Partial<SiteProfile>;
-  };
 }
 
 export type ContentMethod = keyof ContentRpc;

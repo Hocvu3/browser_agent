@@ -4,7 +4,7 @@ import { AgentOrchestrator, type Mode } from "../core/agent/orchestrator";
 import type { Settings } from "../shared/settings";
 import { ChoiceCard, type ChoiceItem } from "./ChoiceCard";
 import { Dropdown } from "./Dropdown";
-import { IconFile, IconListChecks, IconPaperclip, IconPlus, IconPointer, IconSend, IconSettings, IconStop, IconWand, IconX, IconZap } from "./icons";
+import { IconCheck, IconFile, IconListChecks, IconPaperclip, IconPlus, IconPointer, IconSend, IconSettings, IconStop, IconX, IconZap } from "./icons";
 import { chip, FILES_ONLY_INSTRUCTION, formatSize, MAX_FILES, type Attachment, type AttachmentChip } from "../shared/attachments";
 import { AttachError, readAttachment } from "./attach";
 import { sessions, type Session } from "./sessions";
@@ -119,21 +119,35 @@ interface ChatProps {
   settings: Settings;
   session: Session;
   onPickModel: (id: string) => void;
+  onPatchSettings: (p: Partial<Settings>) => void;
   onBusy: (busy: boolean) => void;
   onManageModels: () => void;
 }
 
 const modes = () => [
-  { value: "auto" as const, label: tr("Tự động", "Auto"), hint: tr("Quiz/form đi đường tắt, còn lại là agent", "Quizzes/forms take the fast path, the rest the agent"), icon: <IconWand size={15} /> },
   { value: "agent" as const, label: "Agent", hint: tr("Mọi tác vụ: click, tra cứu, nhiều tab", "Any task: click, look up, several tabs"), icon: <IconPointer size={15} /> },
-  { value: "quiz" as const, label: "Quiz / Form", hint: tr("Nhanh nhất: 1 lượt gọi model mỗi trang", "Fastest: 1 model call per page"), icon: <IconListChecks size={15} /> },
+  { value: "quiz" as const, label: "Quiz", hint: tr("Bạn chuyển câu, agent giải từng câu", "You move on, the agent solves"), icon: <IconListChecks size={15} /> },
 ];
 
-export function Chat({ settings, session, onPickModel, onBusy, onManageModels }: ChatProps) {
+/** Quiz mode's single line: what the last press of "Solve" did (not a history). */
+interface QuizLine {
+  kind: "idle" | "busy" | "ok" | "empty" | "bad";
+  text: string;
+}
+
+export function Chat({ settings, session, onPickModel, onPatchSettings, onBusy, onManageModels }: ChatProps) {
   const [items, setItems] = useState<Item[]>(() => revive(session.items));
   const [status, setStatus] = useState("");
   const [input, setInput] = useState("");
-  const [mode, setMode] = useState<Mode>("auto");
+  const [mode, setModeState] = useState<Mode>(settings.mode === "quiz" ? "quiz" : "agent");
+  const modeRef = useRef(mode);
+  modeRef.current = mode;
+  const setMode = (m: Mode) => {
+    setModeState(m);
+    onPatchSettings({ mode: m });
+  };
+  const [quiz, setQuiz] = useState<QuizLine>({ kind: "idle", text: "" });
+  const quizMode = mode === "quiz";
   const [busy, setBusy] = useState(false);
   const [atts, setAtts] = useState<Pending[]>([]);
   const [drag, setDrag] = useState(false);
@@ -158,6 +172,14 @@ export function Chat({ settings, session, onPickModel, onBusy, onManageModels }:
   const pageUrl = useRef(session.url);
 
   function onEvent(e: AgentEvent) {
+    // Quiz mode keeps no chat: one line shows what is happening, then the outcome.
+    if (modeRef.current === "quiz") {
+      if (e.type === "status" || e.type === "step") setQuiz({ kind: "busy", text: e.text });
+      else if (e.type === "done") setQuiz({ kind: e.empty ? "empty" : "ok", text: e.summary });
+      else if (e.type === "error") setQuiz({ kind: "bad", text: e.text });
+      else if (e.type === "metrics") onEventMetrics(e);
+      return;
+    }
     switch (e.type) {
       case "status":
         setStatus(e.text);
@@ -198,10 +220,14 @@ export function Chat({ settings, session, onPickModel, onBusy, onManageModels }:
         push({ kind: "error", text: e.text });
         break;
       case "metrics":
-        // Not shown in the chat; kept on the document for tests and debugging.
-        document.documentElement.dataset.metrics = `${e.llmCalls} lượt gọi LLM · ${(e.ms / 1000).toFixed(1)}s · TTFT TB ${e.ttftAvg}ms · ${e.tokensIn}→${e.tokensOut} tokens`;
+        onEventMetrics(e);
         break;
     }
+  }
+
+  // Not shown in the panel; kept on the document for tests and debugging.
+  function onEventMetrics(e: Extract<AgentEvent, { type: "metrics" }>) {
+    document.documentElement.dataset.metrics = `${e.llmCalls} lượt gọi LLM · ${(e.ms / 1000).toFixed(1)}s · TTFT TB ${e.ttftAvg}ms · ${e.tokensIn}→${e.tokensOut} tokens`;
   }
 
   function addFiles(list: FileList | File[] | null | undefined) {
@@ -284,9 +310,26 @@ export function Chat({ settings, session, onPickModel, onBusy, onManageModels }:
 
   const ready = atts.filter((p) => p.att).map((p) => p.att!);
   const reading = atts.some((p) => !p.att && !p.error);
-  const canSend = !busy && !reading && (!!input.trim() || ready.length > 0);
+  const canSend = !busy && !reading && (quizMode || !!input.trim() || ready.length > 0);
+
+  /** Quiz: answer the questions on screen now. The note and the files stay for the next press. */
+  async function solve() {
+    if (!canSend) return;
+    setBusy(true);
+    setQuiz({ kind: "busy", text: tr("Đang đọc câu hỏi…", "Reading the questions…") });
+    delete document.documentElement.dataset.metrics;
+    try {
+      const tabId = await targetTabId();
+      await orch.current!.run(input.trim(), "quiz", tabId, ready);
+    } catch (e) {
+      setQuiz({ kind: "bad", text: String((e as Error).message) });
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function send() {
+    if (quizMode) return solve();
     const text = input.trim();
     if (!canSend) return;
     const files = ready;
@@ -333,8 +376,34 @@ export function Chat({ settings, session, onPickModel, onBusy, onManageModels }:
     );
   }
 
+  const guide = (
+    <div class="guide" data-quiz-guide>
+      <div class="guide-h">
+        <IconListChecks size={16} />
+        <b>{tr("Cách dùng chế độ Quiz", "How Quiz mode works")}</b>
+        <button class="icon ghost" title={tr("Ẩn hướng dẫn", "Hide the how-to")} onClick={() => onPatchSettings({ quizGuideSeen: true })}><IconX size={14} /></button>
+      </div>
+      <ol>
+        <li>{tr("Bạn tự mở bài và chuyển câu (Next, Kiểm tra, Nộp bài…).", "You open the quiz and move through it yourself (Next, Check, Submit…).")}</li>
+        <li>{tr("Khi câu hỏi hiện ra, bấm Giải câu này: agent đọc câu hỏi, hỏi model rồi chọn hoặc điền đáp án ngay trên trang.", "When a question shows up, press Solve: the agent reads it, asks the model and picks or types the answer on the page.")}</li>
+        <li>{tr("Agent không bao giờ bấm Next hay Nộp bài. Bạn chuyển sang câu tiếp rồi bấm lại.", "The agent never presses Next or Submit. Move on to the next question and press again.")}</li>
+        <li>{tr("Ô ghi chú và 📎 (tuỳ chọn): thông tin của bạn hoặc tài liệu tham khảo, gửi kèm mỗi lần giải.", "The note and 📎 (optional): your details or reference material, sent with every solve.")}</li>
+      </ol>
+      <button class="primary" onClick={() => onPatchSettings({ quizGuideSeen: true })}>{tr("Đã hiểu", "Got it")}</button>
+    </div>
+  );
+
   return (
     <>
+      {quizMode ? (
+        <div class="log quiz-view">
+          {!settings.quizGuideSeen && guide}
+          <div class={`quiz-line is-${quiz.kind}`} data-quiz-line={quiz.kind} role="status">
+            <span class="qi">{quiz.kind === "ok" ? <IconCheck size={18} /> : quiz.kind === "bad" || quiz.kind === "empty" ? <IconX size={18} /> : <IconListChecks size={18} />}</span>
+            <span>{quiz.text || tr("Mở câu hỏi trên trang rồi bấm Giải câu này.", "Bring up a question on the page, then press Solve.")}</span>
+          </div>
+        </div>
+      ) : (
       <div class="log" ref={logRef}>
         {!items.length && (
           <div class="empty">
@@ -382,8 +451,9 @@ export function Chat({ settings, session, onPickModel, onBusy, onManageModels }:
           return <div key={i} class={`msg ${it.kind}`}>{it.text}</div>;
         })}
       </div>
-      {status && busy && !items.some((it) => (it.kind === "confirm" || it.kind === "choice") && !it.answered) && <div class="status">{status}</div>}
-      <div class="composer">
+      )}
+      {!quizMode && status && busy && !items.some((it) => (it.kind === "confirm" || it.kind === "choice") && !it.answered) && <div class="status">{status}</div>}
+      <div class={`composer ${quizMode ? "quiz" : ""}`}>
         <div class="box">
           {!!atts.length && (
             <FileChips
@@ -392,8 +462,12 @@ export function Chat({ settings, session, onPickModel, onBusy, onManageModels }:
             />
           )}
           <textarea
-            placeholder={tr("Bạn muốn làm gì trên trang này?", "What should I do on this page?")}
-            title={tr("Enter để gửi, Shift+Enter xuống dòng", "Enter to send, Shift+Enter for a new line")}
+            placeholder={
+              quizMode
+                ? tr("Ghi chú cho model (tuỳ chọn): tên của bạn, trả lời bằng tiếng Anh…", "Note for the model (optional): your name, answer in English…")
+                : tr("Bạn muốn làm gì trên trang này?", "What should I do on this page?")
+            }
+            title={quizMode ? tr("Enter để giải câu đang hiện", "Enter to solve the questions on screen") : tr("Enter để gửi, Shift+Enter xuống dòng", "Enter to send, Shift+Enter for a new line")}
             value={input}
             onInput={(e) => setInput((e.target as HTMLTextAreaElement).value)}
             onPaste={(e) => {
@@ -444,7 +518,15 @@ export function Chat({ settings, session, onPickModel, onBusy, onManageModels }:
                 <IconPlus size={14} /> {tr("Thêm model", "Add a model")}
               </button>
             )}
-            {busy ? (
+            {quizMode ? (
+              busy ? (
+                <button class="danger solve" data-solve="stop" onClick={() => orch.current!.stop()}><IconStop size={16} /> {tr("Dừng", "Stop")}</button>
+              ) : (
+                <button class="primary solve" data-solve="go" onClick={solve} disabled={!canSend} title={reading ? tr("Đang đọc file…", "Reading files…") : tr("Giải các câu hỏi đang hiện trên trang", "Solve the questions on screen")}>
+                  <IconZap size={16} /> {tr("Giải câu này", "Solve")}
+                </button>
+              )
+            ) : busy ? (
               <button class="danger icon round" onClick={() => orch.current!.stop()} title={tr("Dừng", "Stop")}><IconStop /></button>
             ) : (
               <button class="primary icon round" onClick={send} disabled={!canSend} title={reading ? tr("Đang đọc file…", "Reading files…") : tr("Gửi", "Send")}><IconSend /></button>

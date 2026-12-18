@@ -62,7 +62,7 @@ for (const theme of ["dark", "light"]) {
     await ui.click("[data-dd=mode]");
     await ui.waitForTimeout(250);
     await ui.screenshot({ path: path.join(OUT, `${theme}-1b-mode-menu.png`) });
-    await ui.click(".dd-menu [data-value=auto]");
+    await ui.click(".dd-menu [data-value=agent]");
     await ui.click("[data-dd=model]");
     await ui.waitForTimeout(250);
     await ui.screenshot({ path: path.join(OUT, `${theme}-1c-model-menu.png`) });
@@ -201,6 +201,28 @@ await ui.click(".msg.user [data-more]");
 await ui.waitForTimeout(200);
 await ui.screenshot({ path: path.join(OUT, "dark-14-long-expanded.png") });
 
+// Quiz mode: the how-to card, then the line after a solve and after a press with no question.
+for (const theme of ["dark", "light"]) {
+  await ui.evaluate(async (t) => { const s = (await chrome.storage.local.get("fa_settings")).fa_settings; await chrome.storage.local.set({ fa_settings: { ...s, theme: t, language: "vi", quizGuideSeen: false } }); }, theme);
+  await site.goto("http://localhost:5173/forms-aria.html");
+  await ui.goto(`chrome-extension://${id}/sidepanel.html?tabId=${tabId}`);
+  await ui.waitForSelector("textarea");
+  await ui.click("[data-dd=mode]");
+  await ui.click(".dd-menu [data-value=quiz]");
+  await ui.waitForSelector("[data-quiz-guide]");
+  await ui.screenshot({ path: path.join(OUT, `${theme}-15-quiz-guide.png`) });
+  await ui.fill("textarea", "Tên tôi là Nguyen Van A");
+  await ui.evaluate(() => document.querySelector("[data-solve=go]").click());
+  await ui.waitForSelector("[data-quiz-line=ok]", { timeout: 20000 });
+  await ui.screenshot({ path: path.join(OUT, `${theme}-16-quiz-solved.png`) });
+  await ui.click("[data-quiz-guide] button.primary");
+  await site.goto("http://localhost:5173/dark.html");
+  await ui.evaluate(() => document.querySelector("[data-solve=go]").click());
+  await ui.waitForSelector("[data-quiz-line=empty]", { timeout: 20000 });
+  await ui.screenshot({ path: path.join(OUT, `${theme}-17-quiz-empty.png`) });
+}
+await ui.evaluate(async () => { const s = (await chrome.storage.local.get("fa_settings")).fa_settings; await chrome.storage.local.set({ fa_settings: { ...s, mode: "agent", quizGuideSeen: false } }); });
+
 // English UI: same views with language "en".
 await ui.evaluate(async () => { const s = (await chrome.storage.local.get("fa_settings")).fa_settings; await chrome.storage.local.set({ fa_settings: { ...s, theme: "dark", language: "en" } }); });
 await site.goto("http://localhost:5173/forms-aria.html");
@@ -210,7 +232,11 @@ await ui.screenshot({ path: path.join(OUT, "en-1-empty.png") });
 await ui.click("[data-dd=mode]");
 await ui.waitForTimeout(250);
 await ui.screenshot({ path: path.join(OUT, "en-2-mode-menu.png") });
-await ui.keyboard.press("Escape");
+await ui.click(".dd-menu [data-value=quiz]");
+await ui.waitForSelector("[data-quiz-guide]");
+await ui.screenshot({ path: path.join(OUT, "en-2b-quiz.png") });
+await ui.click("[data-dd=mode]");
+await ui.click(".dd-menu [data-value=agent]");
 await ui.click("[data-nav=history]");
 await ui.waitForSelector(".hrow");
 await ui.screenshot({ path: path.join(OUT, "en-3-history.png") });

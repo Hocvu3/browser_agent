@@ -1,0 +1,15 @@
+<!doctype html><html lang="vi"><head><meta charset="utf-8"><title>Bố cục lạ (odd-layout)</title>
+<style>.pick{cursor:pointer;display:inline-block;padding:8px 14px;border:1px solid #999;border-radius:8px;margin:6px}.pick.on{background:#ffd}</style></head><body>
+<p style="font-size:20px">2 + 3 bằng bao nhiêu?</p>
+<!-- Each answer sits deep in its own branch: no extractor groups them, so the model has to find them. -->
+<div id="board"></div>
+<button id="next">Tiếp tục</button>
+<script>
+const wrap = (el, n) => { for (let i = 0; i < n; i++) { const d = document.createElement("div"); d.appendChild(el); el = d; } return el; };
+for (const o of ["4", "5", "6", "7"]) {
+  const s = document.createElement("span"); s.className = "pick"; s.tabIndex = 0; s.textContent = o;
+  s.onclick = () => { document.querySelectorAll(".pick").forEach((x) => x.classList.remove("on")); s.classList.add("on"); window.__result = { picked: o }; };
+  document.getElementById("board").appendChild(wrap(s, 6));
+}
+document.getElementById("next").onclick = () => (window.__result = { ...(window.__result || {}), next: true });
+</script></body></html>

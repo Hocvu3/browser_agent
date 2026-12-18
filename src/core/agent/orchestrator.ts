@@ -1,21 +1,20 @@
-// AgentOrchestrator: the entry point the side panel calls. Routes a request
-// to a skill (IntentRouter, no model call), wires the context, and reports
-// per-task metrics (LLM calls, time, tokens).
+// AgentOrchestrator: the entry point the side panel calls. Runs the mode's skill (Agent: the
+// general agent; Quiz: answer the questions on the current screen), wires the context, and
+// reports per-task metrics (LLM calls, time, tokens).
 
 import type { Settings } from "../../shared/settings";
 import { LLMGateway } from "../llm/gateway";
 import type { Msg } from "../llm/types";
 import { ActionExecutor } from "../action/executor";
 import { ProfileRepository } from "../memory/profiles";
-import { StopError, type AgentContext, type AgentEvent, type ChoiceRequest, type Skill } from "./context";
-import { INTENT_QUIZ } from "./prompts";
+import { StopError, type AgentContext, type AgentEvent, type ChoiceRequest } from "./context";
 import { FormQuizSkill } from "./skills/formquiz";
 import { GeneralAgentSkill } from "./skills/general";
 import { TabBridge } from "./tab-bridge";
 import { tr } from "../../shared/i18n";
-import { attachmentContext, MAX_FILES, type Attachment } from "../../shared/attachments";
+import { MAX_FILES, type Attachment } from "../../shared/attachments";
 
-export type Mode = "auto" | "agent" | "quiz";
+export type Mode = "agent" | "quiz";
 
 function untilStop<T>(p: Promise<T>, signal: AbortSignal): Promise<T> {
   return new Promise<T>((resolve, reject) => {
@@ -92,7 +91,8 @@ export class AgentOrchestrator {
     const bridge = this.bridge;
     const exec = new ActionExecutor(bridge, () => this.settings);
     this.userMessages.push(text);
-    this.files = [...this.files, ...attachments].slice(-MAX_FILES);
+    // Quiz mode sends its reference files with every press: keep one copy of each.
+    this.files = [...this.files.filter((f) => !attachments.some((a) => a.id === f.id)), ...attachments].slice(-MAX_FILES);
     const ctx: AgentContext = {
       bridge,
       exec,
@@ -114,20 +114,20 @@ export class AgentOrchestrator {
     try {
       await bridge.ensureInjected();
       await bridge.overlay("show", tr("FastAgent đang làm việc…", "FastAgent is working…"), tr("Dừng", "Stop"));
-      const skill = await this.route(ctx, text, mode);
-      // Quiz mode races timers: the cursor still shows each click, but barely waits.
-      if (!(skill instanceof GeneralAgentSkill)) exec.cursorMs = 60;
-      this.emit({ type: "step", text: skill.name === "formquiz" ? tr("Chế độ quiz/form (nhanh)", "Quiz/form mode (fast)") : tr("Chế độ agent", "Agent mode"), icon: "llm" });
-      const res = await skill.run(ctx, text);
-      summary = res.summary;
-      if (!(skill instanceof GeneralAgentSkill) || res.askedUser) this.emit({ type: "done", summary });
-      else this.emit({ type: "done", summary: "" });
-      if (skill instanceof GeneralAgentSkill) this.history.push(...skill.transcript);
-      else {
-        const files = attachmentContext(attachments);
-        this.history.push({ role: "user", content: files.text ? `${text}\n\n${files.text}` : text, images: files.images.length ? files.images : undefined }, { role: "assistant", content: summary });
+      if (mode === "quiz") {
+        // Quiz runs against timers: the cursor still shows each click, but barely waits.
+        exec.cursorMs = 60;
+        const res = await new FormQuizSkill().run(ctx, text);
+        summary = res.summary;
+        this.emit({ type: "done", summary, empty: res.empty });
+      } else {
+        const skill = new GeneralAgentSkill({ history: this.history, quiz: (instr) => new FormQuizSkill().run(ctx, instr || text) });
+        const res = await skill.run(ctx, text);
+        summary = res.summary;
+        this.emit({ type: "done", summary: res.askedUser ? summary : "" });
+        this.history.push(...skill.transcript);
+        this.history = this.history.slice(-20);
       }
-      this.history = this.history.slice(-20);
     } catch (e) {
       if (e instanceof StopError || ctrl.signal.aborted) this.emit({ type: "done", summary: tr("Đã dừng.", "Stopped.") });
       else this.emit({ type: "error", text: String((e as Error).message || e) });
@@ -145,22 +145,5 @@ export class AgentOrchestrator {
       });
       this.ctrl = null;
     }
-  }
-
-  /** IntentRouter: a regex plus one page read decide; no model call. */
-  private async route(ctx: AgentContext, text: string, mode: Mode): Promise<Skill> {
-    const quiz = new FormQuizSkill();
-    if (mode === "quiz") return quiz;
-    const general = new GeneralAgentSkill({ history: this.history, quiz: (instr) => quiz.run(ctx, instr || text) });
-    if (mode === "agent") return general;
-    if (INTENT_QUIZ.test(text)) {
-      try {
-        const pm = await ctx.bridge.pageModel(await ctx.profiles.get(new URL(await ctx.bridge.url()).hostname.replace(/^www\./, "")));
-        if (pm.questions.length > 0 || pm.controls.start != null) return quiz;
-      } catch {
-        /* fall back to the general agent */
-      }
-    }
-    return general;
   }
 }

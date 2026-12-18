@@ -13,7 +13,7 @@ export type AgentEvent =
   | { type: "assistant"; text: string }
   | { type: "step"; text: string; ok?: boolean; icon?: "act" | "read" | "llm" | "quiz" | "warn"; image?: string }
   | { type: "question"; text: string }
-  | { type: "done"; summary: string }
+  | { type: "done"; summary: string; /** Quiz: nothing was filled (no question yet). */ empty?: boolean }
   | { type: "error"; text: string }
   | { type: "metrics"; llmCalls: number; ms: number; tokensIn: number; tokensOut: number; ttftAvg: number };
 
@@ -60,6 +60,8 @@ export interface SkillResult {
   summary: string;
   /** The skill needs the user (question shown); the run ends. */
   askedUser?: boolean;
+  /** Quiz: no question was found, nothing filled. */
+  empty?: boolean;
 }
 
 /** Strategy interface implemented by every skill. */

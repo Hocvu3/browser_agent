@@ -30,6 +30,18 @@ function answerQuiz(user) {
   return out.map((o) => JSON.stringify(o)).join("\n");
 }
 
+// Quiz on an unrecognised layout: the page state comes as "[ref] role "name"" lines. Pick the
+// refs of the right answers, or say there is no question yet.
+function solveScreen(user) {
+  const out = [];
+  for (const [re, want] of CORRECT) {
+    if (!re.test(user)) continue;
+    const refs = [...user.matchAll(/\[(\d+)\] [\w-]+ "([^"]*)"/g)].filter((m) => want.includes(m[2].trim())).map((m) => Number(m[1]));
+    if (refs.length) out.push({ pick: refs });
+  }
+  return out.length ? out.map((o) => JSON.stringify(o)).join("\n") : '{"none":true}';
+}
+
 const textOf = (m) => (typeof m.content === "string" ? m.content : (m.content || []).map((p) => p.text || "").join("\n"));
 
 function generalStep(messages) {
@@ -141,6 +153,7 @@ export function startMockLLM(port = 5199) {
         return res.end(JSON.stringify({ error: { message: "quota exceeded for this model", code: 400 } }));
       }
       const sys = j.messages?.[0]?.content || "";
+      if (process.env.DEBUG_MOCK) console.error("MOCK system:", String(sys).slice(0, 60));
       const user = j.messages?.filter((m) => m.role === "user").pop()?.content || "";
       res.writeHead(200, { "Content-Type": "text/event-stream" });
       const send = (delta, finish = null) => res.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`);
@@ -149,8 +162,9 @@ export function startMockLLM(port = 5199) {
         const text = answerQuiz(typeof user === "string" ? user : "");
         for (const line of text.split("\n")) send({ content: line + "\n" });
         send({}, "stop");
-      } else if (/identify the quiz\/form structure/.test(sys)) {
-        send({ content: '{"is_quiz": false, "questions": []}' });
+      } else if (/has brought the screen to the current question/.test(sys)) {
+        const text = solveScreen(typeof user === "string" ? user : "");
+        for (const line of text.split("\n")) send({ content: line + "\n" });
         send({}, "stop");
       } else {
         const step = generalStep(j.messages);
