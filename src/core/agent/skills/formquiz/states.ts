@@ -219,6 +219,7 @@ export class SubmitState extends QuizState {
   async run(r: QuizRun): Promise<QuizState | null> {
     const { ctx } = r;
     if (!ctx.settings().autoSubmit) {
+      ctx.emit({ type: "status", text: "Chờ bạn xác nhận nộp bài…" });
       const ok = await ctx.confirm(`Đã trả lời ${r.answered} câu. Bấm "${this.label}" để nộp bài?`);
       if (!ok) return new DoneState(`Đã điền ${r.answered} câu, chưa nộp (bạn chọn không nộp).`);
     }

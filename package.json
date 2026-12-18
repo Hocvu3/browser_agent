@@ -12,7 +12,9 @@
     "postinstall": "wxt prepare",
     "test": "vitest run",
     "test:e2e": "node test/e2e/run.mjs",
-    "fixtures": "node test/fixtures/serve.mjs"
+    "fixtures": "node test/fixtures/serve.mjs",
+    "assets": "node scripts/assets.mjs",
+    "test:all": "npm run compile && npm test && npm run build && npm run test:e2e"
   },
   "devDependencies": {
     "@preact/preset-vite": "^2.10.6",

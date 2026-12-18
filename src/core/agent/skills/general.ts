@@ -127,6 +127,7 @@ export class GeneralAgentSkill implements Skill {
     ];
     this.transcript.push({ role: "user", content: instruction });
     let jsonProtocol = false;
+    let failures = 0; // consecutive failed steps → escalate to the smart model
     const maxSteps = this.opts.maxSteps ?? s.maxSteps;
 
     for (let step = 0; step < maxSteps; step++) {
@@ -147,11 +148,13 @@ export class GeneralAgentSkill implements Skill {
         outcomes.set(call.id, p);
       };
 
+      const role = failures >= 2 ? "smart" : "fast";
+      if (role === "smart" && failures === 2) ctx.emit({ type: "step", text: "Hai bước liên tiếp thất bại → chuyển sang model reasoning", icon: "llm" });
       let result;
       try {
         result = await ctx.llm.complete(
-          { messages: compact(messages), tools: jsonProtocol ? undefined : tools, maxTokens: 2048, temperature: s.temperature, reasoning: "off", signal: ctx.signal },
-          "fast",
+          { messages: compact(messages), tools: jsonProtocol ? undefined : tools, maxTokens: 2048, temperature: s.temperature, reasoning: role === "fast" ? "off" : "high", signal: ctx.signal },
+          role,
           {
             onText: (d) => {
               if (!jsonProtocol) ctx.emit({ type: "assistant_delta", text: d });
@@ -196,6 +199,7 @@ export class GeneralAgentSkill implements Skill {
           o = { content: `Error: ${(e as Error).message}` };
         }
         if (o.image) images.push(o.image);
+        if (c.name === "act") failures = /FAILED|invalid action|Error:/.test(o.content) ? failures + 1 : 0;
         if (jsonProtocol) parts.push(`Result of ${c.name}:\n${o.content}`);
         else messages.push({ role: "tool", toolCallId: c.id, name: c.name, content: o.content });
       }
