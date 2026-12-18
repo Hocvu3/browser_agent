@@ -8,14 +8,15 @@ import { Dropdown, Segmented } from "./Dropdown";
 import { IconCheck, IconChevron, IconGauge, IconPencil, IconPlus, IconRefresh, IconTrash } from "./icons";
 import { ProfilesView } from "./ProfilesView";
 import { TransferView } from "./TransferView";
+import { setLang, tr } from "../shared/i18n";
 
 const uid = (p: string) => `${p}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
 
-const REASONING = [
-  { value: "default", label: "Mặc định" },
-  { value: "off", label: "Tắt" },
-  { value: "low", label: "Thấp" },
-  { value: "high", label: "Cao" },
+const reasoning = () => [
+  { value: "default", label: tr("Mặc định", "Default") },
+  { value: "off", label: tr("Tắt", "Off") },
+  { value: "low", label: tr("Thấp", "Low") },
+  { value: "high", label: tr("Cao", "High") },
 ];
 
 function shortUrl(u: string): string {
@@ -25,7 +26,7 @@ function shortUrl(u: string): string {
 // Compare settings ignoring the active model (picked from the chat, not here).
 const key = (x: Settings) => JSON.stringify({ ...x, activeModelId: "" });
 
-/** Settings save themselves shortly after each change and confirm with "Đã lưu". */
+/** Settings save themselves shortly after each change and confirm with "Đã lưu" / "Saved". */
 export function SettingsView({ settings, onSave }: { settings: Settings; onSave: (s: Settings) => Promise<void> }) {
   const [s, setS] = useState<Settings>(settings);
   const [open, setOpen] = useState<string | null>(null);
@@ -70,10 +71,10 @@ export function SettingsView({ settings, onSave }: { settings: Settings; onSave:
   const updModel = (id: string, patch: Partial<ModelEntry>) => upd({ models: s.models.map((m) => (m.id === id ? { ...m, ...patch } : m)) });
   const note = (k: string, v: string) => setMsg((m) => ({ ...m, [k]: v }));
   const toggle = (id: string) => setOpen(open === id ? null : id);
-  const provName = (id: string) => s.providers.find((p) => p.id === id)?.name || "chưa chọn provider";
+  const provName = (id: string) => s.providers.find((p) => p.id === id)?.name || tr("chưa chọn provider", "no provider");
 
   function addModel() {
-    const m: ModelEntry = { id: uid("m"), label: "Model mới", providerId: s.providers[0]?.id || "", model: "", reasoning: "default" };
+    const m: ModelEntry = { id: uid("m"), label: tr("Model mới", "New model"), providerId: s.providers[0]?.id || "", model: "", reasoning: "default" };
     upd({ models: [...s.models, m] });
     setSec((x) => ({ ...x, models: true }));
     setOpen(m.id);
@@ -91,22 +92,22 @@ export function SettingsView({ settings, onSave }: { settings: Settings; onSave:
     const pr = getPreset(p.preset);
     const ids = [pr.suggest.fast, pr.suggest.smart].filter((x): x is string => !!x && !s.models.some((m) => m.providerId === p.id && m.model === x));
     upd({ models: [...s.models, ...ids.map((model) => ({ id: uid("m"), label: model, providerId: p.id, model, reasoning: "default" as const }))] });
-    note(p.id, ids.length ? `Đã thêm ${ids.join(", ")}` : "Đã có đủ model gợi ý");
+    note(p.id, ids.length ? tr(`Đã thêm ${ids.join(", ")}`, `Added ${ids.join(", ")}`) : tr("Đã có đủ model gợi ý", "Suggested models already added"));
   }
 
   async function fetchModels(p: ProviderConfig) {
-    note(p.id, "Đang kết nối…");
+    note(p.id, tr("Đang kết nối…", "Connecting…"));
     try {
       const list = await createAdapter(p).listModels();
       setModels((m) => ({ ...m, [p.id]: list.map((x) => x.id) }));
-      note(p.id, `✓ Kết nối được · ${list.length} model`);
+      note(p.id, tr(`✓ Kết nối được · ${list.length} model`, `✓ Connected · ${list.length} models`));
     } catch (e) {
       note(p.id, `✗ ${(e as Error).message}`);
     }
   }
 
   async function bench(m: ModelEntry) {
-    note(m.id, "Đang đo…");
+    note(m.id, tr("Đang đo…", "Measuring…"));
     try {
       const r = await new LLMGateway(s).benchmark(m.id);
       note(m.id, `TTFT ${r.ttft}ms · ${r.ms}ms · ${r.tokPerSec} tok/s`);
@@ -119,8 +120,19 @@ export function SettingsView({ settings, onSave }: { settings: Settings; onSave:
     <div class="set">
       <section class="sec">
         <div class="kv">
-          <span>Giao diện</span>
-          <Segmented value={s.theme} options={[{ value: "auto", label: "Auto" }, { value: "dark", label: "Tối" }, { value: "light", label: "Sáng" }]} onChange={(v) => upd({ theme: v })} />
+          <span>{tr("Giao diện", "Theme")}</span>
+          <Segmented value={s.theme} options={[{ value: "auto", label: "Auto" }, { value: "dark", label: tr("Tối", "Dark") }, { value: "light", label: tr("Sáng", "Light") }]} onChange={(v) => upd({ theme: v })} />
+        </div>
+        <div class="kv" data-setting="language">
+          <span>{tr("Ngôn ngữ", "Language")}</span>
+          <Segmented
+            value={s.language}
+            options={[{ value: "vi", label: "Tiếng Việt" }, { value: "en", label: "English" }]}
+            onChange={(v) => {
+              setLang(v); // switch now; the save follows with the other settings
+              upd({ language: v });
+            }}
+          />
         </div>
       </section>
 
@@ -130,7 +142,7 @@ export function SettingsView({ settings, onSave }: { settings: Settings; onSave:
           <span onClick={(e) => e.preventDefault()}>
           <Dropdown
             name="add-provider"
-            title="Thêm provider"
+            title={tr("Thêm provider", "Add provider")}
             align="right"
             value=""
             trigger={<IconPlus size={15} />}
@@ -140,33 +152,33 @@ export function SettingsView({ settings, onSave }: { settings: Settings; onSave:
           </span>
           <IconChevron size={14} />
         </summary>
-        {!s.providers.length && <div class="hint">Chưa có provider. Bấm + và chọn loại; 9router chọn "OpenAI-compatible", Base URL http://localhost:20128/v1.</div>}
+        {!s.providers.length && <div class="hint">{tr('Chưa có provider. Bấm + và chọn loại; 9router chọn "OpenAI-compatible", Base URL http://localhost:20128/v1.', 'No provider yet. Press + and pick a type; for 9router pick "OpenAI-compatible", Base URL http://localhost:20128/v1.')}</div>}
         {s.providers.map((p) => {
           const pr = getPreset(p.preset);
           const keyOk = !pr.needsKey || !!p.apiKey;
           return (
             <div key={p.id}>
               <div class={`li ${open === p.id ? "open" : ""}`} onClick={() => toggle(p.id)}>
-                <span class={`dot ${keyOk ? "ok" : "warn"}`} title={keyOk ? "" : "Chưa có API key"} />
+                <span class={`dot ${keyOk ? "ok" : "warn"}`} title={keyOk ? "" : tr("Chưa có API key", "No API key yet")} />
                 <div class="main">
                   <div class="name">{p.name}</div>
-                  <div class="sub">{msg[p.id] || `${shortUrl(p.baseUrl)}${keyOk ? "" : " · chưa có key"}`}</div>
+                  <div class="sub">{msg[p.id] || `${shortUrl(p.baseUrl)}${keyOk ? "" : tr(" · chưa có key", " · no key")}`}</div>
                 </div>
                 <div class="acts" onClick={(e) => e.stopPropagation()}>
-                  <button class="icon ghost" title="Kiểm tra kết nối" onClick={() => fetchModels(p)}><IconRefresh size={15} /></button>
-                  <button class="icon ghost" title="Sửa" onClick={() => toggle(p.id)}><IconPencil size={15} /></button>
-                  <button class="icon ghost" title="Xoá" onClick={() => upd({ providers: s.providers.filter((x) => x.id !== p.id) })}><IconTrash size={15} /></button>
+                  <button class="icon ghost" title={tr("Kiểm tra kết nối", "Test connection")} onClick={() => fetchModels(p)}><IconRefresh size={15} /></button>
+                  <button class="icon ghost" title={tr("Sửa", "Edit")} onClick={() => toggle(p.id)}><IconPencil size={15} /></button>
+                  <button class="icon ghost" title={tr("Xoá", "Delete")} onClick={() => upd({ providers: s.providers.filter((x) => x.id !== p.id) })}><IconTrash size={15} /></button>
                 </div>
               </div>
               {open === p.id && (
                 <div class="edit">
                   <div class="grid2">
                     <div class="f">
-                      <label>Tên</label>
+                      <label>{tr("Tên", "Name")}</label>
                       <input value={p.name} onInput={(e) => updProv(p.id, { name: (e.target as HTMLInputElement).value })} />
                     </div>
                     <div class="f">
-                      <label>Loại</label>
+                      <label>{tr("Loại", "Type")}</label>
                       <Dropdown
                         variant="field"
                         value={p.preset}
@@ -180,15 +192,15 @@ export function SettingsView({ settings, onSave }: { settings: Settings; onSave:
                   </div>
                   <div class="f">
                     <label>Base URL</label>
-                    <input value={p.baseUrl} placeholder="vd. http://localhost:20128/v1" onInput={(e) => updProv(p.id, { baseUrl: (e.target as HTMLInputElement).value })} />
+                    <input value={p.baseUrl} placeholder={tr("vd. http://localhost:20128/v1", "e.g. http://localhost:20128/v1")} onInput={(e) => updProv(p.id, { baseUrl: (e.target as HTMLInputElement).value })} />
                   </div>
                   <div class="f">
                     <label>API key</label>
-                    <input type="password" value={p.apiKey} placeholder={pr.needsKey ? "sk-…" : "không bắt buộc"} onInput={(e) => updProv(p.id, { apiKey: (e.target as HTMLInputElement).value })} />
+                    <input type="password" value={p.apiKey} placeholder={pr.needsKey ? "sk-…" : tr("không bắt buộc", "optional")} onInput={(e) => updProv(p.id, { apiKey: (e.target as HTMLInputElement).value })} />
                   </div>
                   {pr.help && <div class="hint">{pr.help}</div>}
                   {(pr.suggest.fast || pr.suggest.smart) && (
-                    <button class="link" onClick={() => addSuggested(p)}>+ Thêm model gợi ý</button>
+                    <button class="link" onClick={() => addSuggested(p)}>+ {tr("Thêm model gợi ý", "Add suggested models")}</button>
                   )}
                 </div>
               )}
@@ -202,7 +214,7 @@ export function SettingsView({ settings, onSave }: { settings: Settings; onSave:
           <span class="grow">Models{s.models.length ? ` (${s.models.length})` : ""}</span>
           <button
             class="icon ghost"
-            title={s.providers.length ? "Thêm model" : "Thêm provider trước"}
+            title={s.providers.length ? tr("Thêm model", "Add model") : tr("Thêm provider trước", "Add a provider first")}
             disabled={!s.providers.length}
             onClick={(e) => {
               e.preventDefault();
@@ -213,25 +225,25 @@ export function SettingsView({ settings, onSave }: { settings: Settings; onSave:
           </button>
           <IconChevron size={14} />
         </summary>
-        {!s.models.length && <div class="hint">{s.providers.length ? "Chưa có model. Bấm + để thêm." : "Thêm provider ở trên trước, rồi thêm model."}</div>}
+        {!s.models.length && <div class="hint">{s.providers.length ? tr("Chưa có model. Bấm + để thêm.", "No model yet. Press + to add one.") : tr("Thêm provider ở trên trước, rồi thêm model.", "Add a provider above first, then a model.")}</div>}
         {s.models.map((m) => (
           <div key={m.id}>
             <div class={`li ${open === m.id ? "open" : ""}`} onClick={() => toggle(m.id)}>
-              <span class={`dot ${settings.activeModelId === m.id ? "on" : ""}`} title={settings.activeModelId === m.id ? "Đang dùng" : ""} />
+              <span class={`dot ${settings.activeModelId === m.id ? "on" : ""}`} title={settings.activeModelId === m.id ? tr("Đang dùng", "In use") : ""} />
               <div class="main">
-                <div class="name">{m.label || "(chưa đặt tên)"}</div>
-                <div class="sub">{msg[m.id] || `${provName(m.providerId)} · ${m.model || "chưa chọn model id"}`}</div>
+                <div class="name">{m.label || tr("(chưa đặt tên)", "(unnamed)")}</div>
+                <div class="sub">{msg[m.id] || `${provName(m.providerId)} · ${m.model || tr("chưa chọn model id", "no model id")}`}</div>
               </div>
               <div class="acts" onClick={(e) => e.stopPropagation()}>
                 <button class="icon ghost" title="Benchmark" onClick={() => bench(m)}><IconGauge size={15} /></button>
-                <button class="icon ghost" title="Sửa" onClick={() => toggle(m.id)}><IconPencil size={15} /></button>
-                <button class="icon ghost" title="Xoá" onClick={() => upd({ models: s.models.filter((x) => x.id !== m.id) })}><IconTrash size={15} /></button>
+                <button class="icon ghost" title={tr("Sửa", "Edit")} onClick={() => toggle(m.id)}><IconPencil size={15} /></button>
+                <button class="icon ghost" title={tr("Xoá", "Delete")} onClick={() => upd({ models: s.models.filter((x) => x.id !== m.id) })}><IconTrash size={15} /></button>
               </div>
             </div>
             {open === m.id && (
               <div class="edit grid2">
                 <div class="f">
-                  <label>Tên</label>
+                  <label>{tr("Tên", "Name")}</label>
                   <input value={m.label} onInput={(e) => updModel(m.id, { label: (e.target as HTMLInputElement).value })} />
                 </div>
                 <div class="f">
@@ -255,8 +267,8 @@ export function SettingsView({ settings, onSave }: { settings: Settings; onSave:
                   <Dropdown variant="field" value={m.providerId} options={s.providers.map((p) => ({ value: p.id, label: p.name, hint: shortUrl(p.baseUrl) }))} onChange={(v) => updModel(m.id, { providerId: v })} />
                 </div>
                 <div class="f">
-                  <label title="Chỉ có tác dụng với provider hỗ trợ (OpenAI, OpenRouter)">Reasoning</label>
-                  <Dropdown variant="field" value={m.reasoning || "default"} options={REASONING} onChange={(v) => updModel(m.id, { reasoning: v as ModelEntry["reasoning"] })} />
+                  <label title={tr("Chỉ có tác dụng với provider hỗ trợ (OpenAI, OpenRouter)", "Only for providers that support it (OpenAI, OpenRouter)")}>Reasoning</label>
+                  <Dropdown variant="field" value={m.reasoning || "default"} options={reasoning()} onChange={(v) => updModel(m.id, { reasoning: v as ModelEntry["reasoning"] })} />
                 </div>
               </div>
             )}
@@ -266,17 +278,17 @@ export function SettingsView({ settings, onSave }: { settings: Settings; onSave:
 
 
       <details class="sec">
-        <summary class="sec-h">
-          Nâng cao
+        <summary class="sec-h" data-sec="advanced">
+          {tr("Nâng cao", "Advanced")}
           <IconChevron size={14} />
         </summary>
         <div class="kv">
-          <span title="CDP / chrome.debugger: input thật như người dùng, cho site chống bot">Trusted input</span>
-          <Segmented value={s.cdpMode} options={[{ value: "fallback", label: "Khi cần" }, { value: "always", label: "Luôn" }, { value: "off", label: "Tắt" }]} onChange={(v) => upd({ cdpMode: v })} />
+          <span title={tr("CDP / chrome.debugger: input thật như người dùng, cho site chống bot", "CDP / chrome.debugger: real user-like input, for sites that block bots")}>Trusted input</span>
+          <Segmented value={s.cdpMode} options={[{ value: "fallback", label: tr("Khi cần", "When needed") }, { value: "always", label: tr("Luôn", "Always") }, { value: "off", label: tr("Tắt", "Off") }]} onChange={(v) => upd({ cdpMode: v })} />
         </div>
         {(
           [
-            ["vision", "Cho phép chụp màn hình"],
+            ["vision", tr("Cho phép chụp màn hình", "Allow screenshots")],
           ] as const
         ).map(([k, text]) => (
           <label class="kv" key={k}>
@@ -285,7 +297,7 @@ export function SettingsView({ settings, onSave }: { settings: Settings; onSave:
           </label>
         ))}
         <div class="kv">
-          <span>Chờ trang ổn định (ms)</span>
+          <span>{tr("Chờ trang ổn định (ms)", "Wait for the page to settle (ms)")}</span>
           <input class="num" type="number" min={50} max={2000} value={s.settleMs} onInput={(e) => upd({ settleMs: Number((e.target as HTMLInputElement).value) || 200 })} />
         </div>
       </details>
@@ -294,7 +306,7 @@ export function SettingsView({ settings, onSave }: { settings: Settings; onSave:
 
       <TransferView settings={{ ...s, activeModelId: settings.activeModelId }} onImport={applyImport} />
 
-      <div class={`saved ${saved ? "show" : ""}`} role="status"><IconCheck size={14} /> Đã lưu</div>
+      <div class={`saved ${saved ? "show" : ""}`} role="status"><IconCheck size={14} /> {tr("Đã lưu", "Saved")}</div>
     </div>
   );
 }

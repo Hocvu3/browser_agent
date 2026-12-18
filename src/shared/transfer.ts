@@ -9,6 +9,7 @@
 // Everything runs locally (WebCrypto); nothing is sent anywhere.
 
 import { normalizeSettings, type Settings } from "./settings";
+import { tr } from "./i18n";
 
 const PREFIX = "FA1.";
 const ITERATIONS = 600_000;
@@ -37,7 +38,7 @@ export class TransferError extends Error {}
 
 /** Encrypt the settings (API keys included) into a shareable string. */
 export async function exportSettings(settings: Settings, passphrase: string): Promise<string> {
-  if (passphrase.length < MIN_PASSPHRASE) throw new TransferError(`Mật khẩu cần ít nhất ${MIN_PASSPHRASE} ký tự.`);
+  if (passphrase.length < MIN_PASSPHRASE) throw new TransferError(tr(`Mật khẩu cần ít nhất ${MIN_PASSPHRASE} ký tự.`, `The passphrase needs at least ${MIN_PASSPHRASE} characters.`));
   const salt = crypto.getRandomValues(new Uint8Array(16));
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const key = await deriveKey(passphrase, salt);
@@ -53,22 +54,22 @@ export async function exportSettings(settings: Settings, passphrase: string): Pr
 /** Decrypt a string from exportSettings. Throws TransferError on a wrong passphrase or a damaged string. */
 export async function importSettings(text: string, passphrase: string): Promise<Settings> {
   const s = text.replace(/\s+/g, "");
-  if (!s.startsWith(PREFIX)) throw new TransferError("Không phải chuỗi cấu hình FastAgent (phải bắt đầu bằng FA1.).");
+  if (!s.startsWith(PREFIX)) throw new TransferError(tr("Không phải chuỗi cấu hình FastAgent (phải bắt đầu bằng FA1.).", "Not a FastAgent settings string (it starts with FA1.)."));
   let raw: Uint8Array<ArrayBuffer>;
   try {
     raw = fromB64url(s.slice(PREFIX.length));
   } catch {
-    throw new TransferError("Chuỗi bị hỏng (thiếu hoặc thừa ký tự).");
+    throw new TransferError(tr("Chuỗi bị hỏng (thiếu hoặc thừa ký tự).", "The string is damaged (characters missing or extra)."));
   }
-  if (raw.length < 16 + 12 + 17) throw new TransferError("Chuỗi bị hỏng (quá ngắn).");
+  if (raw.length < 16 + 12 + 17) throw new TransferError(tr("Chuỗi bị hỏng (quá ngắn).", "The string is damaged (too short)."));
   const key = await deriveKey(passphrase, raw.slice(0, 16));
   let plain: ArrayBuffer;
   try {
     plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: raw.slice(16, 28), additionalData: enc.encode(PREFIX) }, key, raw.slice(28));
   } catch {
-    throw new TransferError("Sai mật khẩu, hoặc chuỗi đã bị sửa.");
+    throw new TransferError(tr("Sai mật khẩu, hoặc chuỗi đã bị sửa.", "Wrong passphrase, or the string was modified."));
   }
   const data = JSON.parse(new TextDecoder().decode(plain)) as { v?: number; settings?: unknown };
-  if (data.v !== 1 || !data.settings) throw new TransferError("Phiên bản chuỗi không được hỗ trợ.");
+  if (data.v !== 1 || !data.settings) throw new TransferError(tr("Phiên bản chuỗi không được hỗ trợ.", "This string version is not supported."));
   return normalizeSettings(data.settings);
 }

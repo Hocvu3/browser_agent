@@ -6,6 +6,7 @@ import { IconBack, IconHistory, IconPlus, IconSettings, IconZap } from "./icons"
 import { newSessionId, type Session } from "./sessions";
 import { SettingsView } from "./SettingsView";
 import { followTheme } from "./theme";
+import { setLang, tr } from "../shared/i18n";
 
 type View = "chat" | "settings" | "history";
 
@@ -30,7 +31,8 @@ export function App({ initialView = "chat", standalone = false }: { initialView?
     await saveSettings(s);
   };
   const toggle = (v: View) => setView(view === v ? "chat" : v);
-  const title = view === "settings" ? "Cài đặt" : "Lịch sử";
+  setLang(settings.language); // before children render, so every tr() below uses it
+  const title = view === "settings" ? tr("Cài đặt", "Settings") : tr("Lịch sử", "History");
 
   return (
     <div class="app">
@@ -40,14 +42,14 @@ export function App({ initialView = "chat", standalone = false }: { initialView?
         {standalone ? (
           <span class="logo"><IconZap /></span>
         ) : (
-          view !== "chat" && <button class="icon ghost" title="Quay lại chat" onClick={() => setView("chat")}><IconBack /></button>
+          view !== "chat" && <button class="icon ghost" data-nav="back" title={tr("Quay lại chat", "Back to chat")} onClick={() => setView("chat")}><IconBack /></button>
         )}
-        <span class="title">{standalone ? "FastAgent · Cài đặt" : view === "chat" ? "" : title}</span>
+        <span class="title">{standalone ? `FastAgent · ${tr("Cài đặt", "Settings")}` : view === "chat" ? "" : title}</span>
         {!standalone && (
           <>
-            <button class="icon ghost" title="Chat mới" disabled={busy} onClick={() => { setSession(blank()); setView("chat"); }}><IconPlus /></button>
-            <button class={`icon ghost ${view === "history" ? "on" : ""}`} title="Lịch sử" onClick={() => toggle("history")}><IconHistory /></button>
-            <button class={`icon ghost ${view === "settings" ? "on" : ""}`} title="Cài đặt" onClick={() => toggle("settings")}><IconSettings /></button>
+            <button class="icon ghost" data-nav="new" title={tr("Chat mới", "New chat")} disabled={busy} onClick={() => { setSession(blank()); setView("chat"); }}><IconPlus /></button>
+            <button class={`icon ghost ${view === "history" ? "on" : ""}`} data-nav="history" title={tr("Lịch sử", "History")} onClick={() => toggle("history")}><IconHistory /></button>
+            <button class={`icon ghost ${view === "settings" ? "on" : ""}`} data-nav="settings" title={tr("Cài đặt", "Settings")} onClick={() => toggle("settings")}><IconSettings /></button>
           </>
         )}
       </div>
@@ -60,7 +62,7 @@ export function App({ initialView = "chat", standalone = false }: { initialView?
         <HistoryView
           currentId={session.id}
           onOpen={(s) => {
-            if (busy && s.id !== session.id) return alert("Đang chạy một task, hãy dừng nó trước khi mở cuộc trò chuyện khác.");
+            if (busy && s.id !== session.id) return alert(tr("Đang chạy một task, hãy dừng nó trước khi mở cuộc trò chuyện khác.", "A task is running. Stop it before opening another chat."));
             setSession(s);
             setView("chat");
           }}

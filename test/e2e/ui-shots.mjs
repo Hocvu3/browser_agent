@@ -30,7 +30,7 @@ const tabId = await ui.evaluate(async () => (await chrome.tabs.query({ url: "htt
 // Fresh install: nothing configured yet.
 await ui.waitForSelector("textarea");
 await ui.screenshot({ path: path.join(OUT, "fresh-1-chat.png") });
-await ui.click("button[title='Cài đặt']");
+await ui.click("[data-nav=settings]");
 await ui.waitForSelector(".set");
 await ui.screenshot({ path: path.join(OUT, "fresh-2-settings.png") });
 await ui.evaluate(() =>
@@ -39,6 +39,7 @@ await ui.evaluate(() =>
       providers: [{ id: "p", name: "mock", preset: "custom", protocol: "openai", baseUrl: "http://localhost:5199/v1", apiKey: "" }],
       models: [{ id: "m1", label: "9Router Turbo", providerId: "p", model: "mock" }, { id: "m2", label: "9Router Normal", providerId: "p", model: "mock" }],
       activeModelId: "m1",
+      language: "vi",
     },
   }),
 );
@@ -62,15 +63,15 @@ for (const theme of ["dark", "light"]) {
     // Extension pages forbid eval, so poll from Node instead of waitForFunction.
     for (const end = Date.now() + 30000; Date.now() < end && !(await ui.evaluate(() => document.documentElement.dataset.metrics)); ) await ui.waitForTimeout(150);
   } else {
-    await ui.click("button[title='Lịch sử']");
+    await ui.click("[data-nav=history]");
     await ui.click(".hrow");
   }
   await ui.waitForTimeout(300);
   await ui.screenshot({ path: path.join(OUT, `${theme}-2-chat.png`) });
-  await ui.click("button[title='Lịch sử']");
+  await ui.click("[data-nav=history]");
   await ui.waitForSelector(".hrow");
   await ui.screenshot({ path: path.join(OUT, `${theme}-3-history.png`) });
-  await ui.click("button[title='Cài đặt']");
+  await ui.click("[data-nav=settings]");
   await ui.waitForSelector(".set");
   await ui.screenshot({ path: path.join(OUT, `${theme}-4-settings.png`) });
   for (const sum of await ui.$$("details:not([open]) > summary")) {
@@ -92,7 +93,7 @@ for (const theme of ["dark", "light"]) {
   await ui.screenshot({ path: path.join(OUT, `${theme}-6-settings-advanced.png`) });
   await ui.click("[data-transfer=export]");
   await ui.fill(".set input[type=password]", "mat-khau-123");
-  await ui.click("button:has-text('Tạo chuỗi')");
+  await ui.click("[data-transfer=create]");
   await ui.waitForSelector("textarea.code", { timeout: 15000 });
   await ui.evaluate(() => document.querySelector(".set").scrollTo(0, 1e6));
   await ui.screenshot({ path: path.join(OUT, `${theme}-9-transfer-export.png`) });
@@ -115,6 +116,32 @@ for (const theme of ["dark", "light"]) {
   await ui.waitForTimeout(800);
   await ui.screenshot({ path: path.join(OUT, `${theme}-8-choice-answered.png`) });
 }
+// English UI: same views with language "en".
+await ui.evaluate(async () => { const s = (await chrome.storage.local.get("fa_settings")).fa_settings; await chrome.storage.local.set({ fa_settings: { ...s, theme: "dark", language: "en" } }); });
+await site.goto("http://localhost:5173/forms-aria.html");
+await ui.goto(`chrome-extension://${id}/sidepanel.html?tabId=${tabId}`);
+await ui.waitForSelector("textarea");
+await ui.screenshot({ path: path.join(OUT, "en-1-empty.png") });
+await ui.click("[data-dd=mode]");
+await ui.waitForTimeout(250);
+await ui.screenshot({ path: path.join(OUT, "en-2-mode-menu.png") });
+await ui.keyboard.press("Escape");
+await ui.click("[data-nav=history]");
+await ui.waitForSelector(".hrow");
+await ui.screenshot({ path: path.join(OUT, "en-3-history.png") });
+await ui.click("[data-nav=settings]");
+await ui.waitForSelector(".set");
+await ui.screenshot({ path: path.join(OUT, "en-4-settings.png") });
+for (const sum of await ui.$$("details > summary")) await sum.click();
+await ui.click("details:has(> summary:has-text('Models')) .li >> nth=0");
+await ui.waitForTimeout(250);
+await ui.evaluate(() => document.querySelector(".set").scrollTo(0, 1e6));
+await ui.screenshot({ path: path.join(OUT, "en-5-settings-open.png") });
+// Switching the language in Settings takes effect at once.
+await ui.evaluate(() => document.querySelector(".set").scrollTo(0, 0));
+await ui.click("[data-setting=language] button:has-text('Tiếng Việt')");
+await ui.waitForTimeout(700);
+await ui.screenshot({ path: path.join(OUT, "en-6-switched-to-vi.png") });
 await ctx.close();
 fixtures.close();
 mock.close();

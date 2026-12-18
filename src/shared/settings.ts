@@ -2,6 +2,7 @@
 // except to the provider they belong to).
 
 import type { ProviderConfig } from "../core/llm/types";
+import { browserLang } from "./i18n";
 
 /** A model the user saved and can pick in the side panel (like "Opus" / "Sonnet"). */
 export interface ModelEntry {
@@ -43,7 +44,7 @@ export const DEFAULT_SETTINGS: Settings = {
   settleMs: 200,
   temperature: 0.2,
   theme: "auto",
-  language: "vi",
+  language: browserLang(),
 };
 
 const KEY = "fa_settings";
@@ -78,6 +79,7 @@ function migrate(s: Record<string, unknown>): Partial<Settings> {
 export function normalizeSettings(raw: unknown): Settings {
   const s = migrate({ ...((raw as Record<string, unknown>) || {}) });
   const out: Settings = { ...DEFAULT_SETTINGS, ...s };
+  if (out.language !== "vi" && out.language !== "en") out.language = browserLang();
   if (!out.models.some((m) => m.id === out.activeModelId)) out.activeModelId = out.models[0]?.id || "";
   return out;
 }

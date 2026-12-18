@@ -59,7 +59,7 @@ const settings = REAL
       models: [{ id: "m", label: "mock", providerId: "p_mock", model: "mock-fast" }],
       activeModelId: "m",
     };
-await panel.evaluate((s) => chrome.storage.local.set({ fa_settings: { ...s, cdpMode: "fallback" } }), settings);
+await panel.evaluate((s) => chrome.storage.local.set({ fa_settings: { ...s, cdpMode: "fallback", language: "vi" } }), settings);
 
 const only = process.argv[2];
 const results = [];
@@ -145,11 +145,11 @@ if (!only || "transfer".includes(only)) {
   }, KEY);
   const ui = await ctx.newPage();
   await ui.goto(`chrome-extension://${extId}/sidepanel.html`);
-  await ui.click("button[title='Cài đặt']");
-  await ui.click("summary:has-text('Chuyển cấu hình')");
+  await ui.click("[data-nav=settings]");
+  await ui.click("[data-sec=transfer]");
   await ui.click("[data-transfer=export]");
   await ui.fill(".set input[type=password]", "mat-khau-123");
-  await ui.click("button:has-text('Tạo chuỗi')");
+  await ui.click("[data-transfer=create]");
   await ui.waitForSelector("textarea.code", { timeout: 15000 });
   const blob = await ui.inputValue("textarea.code");
   await ui.close();
@@ -162,22 +162,22 @@ if (!only || "transfer".includes(only)) {
   const sw2 = ctx2.serviceWorkers()[0] || (await ctx2.waitForEvent("serviceworker"));
   const ui2 = await ctx2.newPage();
   await ui2.goto(`chrome-extension://${new URL(sw2.url()).host}/sidepanel.html`);
-  await ui2.click("button[title='Cài đặt']");
-  await ui2.click("summary:has-text('Chuyển cấu hình')");
+  await ui2.click("[data-nav=settings]");
+  await ui2.click("[data-sec=transfer]");
   await ui2.click("[data-transfer=import]");
   await ui2.fill("textarea.code", blob);
   await ui2.fill(".set input[type=password]", "sai-mat-khau");
-  await ui2.click("button:has-text('Nhập và thay')");
+  await ui2.click("[data-transfer=apply]");
   const wrong = await ui2.waitForSelector("[data-transfer-msg=error]", { timeout: 15000 }).then((e) => e.textContent());
   await ui2.fill(".set input[type=password]", "mat-khau-123");
-  await ui2.click("button:has-text('Nhập và thay')");
+  await ui2.click("[data-transfer=apply]");
   await ui2.waitForSelector("[data-transfer-msg=ok]", { timeout: 15000 });
   const got = await ui2.evaluate(async () => (await chrome.storage.local.get("fa_settings")).fa_settings);
   if (process.env.VERBOSE) console.log(JSON.stringify({ key: got?.providers?.map((p) => p.apiKey), active: got?.activeModelId, models: got?.models?.map((m) => m.id) }));
   await ctx2.close();
-  const pass = !blob.includes(KEY) && /Sai mật khẩu/.test(wrong) && got?.providers?.[0]?.apiKey === KEY && got?.activeModelId === "m_x" && got?.models?.some((m) => m.model === "x-model");
+  const pass = !blob.includes(KEY) && /Sai mật khẩu|Wrong passphrase/.test(wrong) && got?.providers?.[0]?.apiKey === KEY && got?.activeModelId === "m_x" && got?.models?.some((m) => m.model === "x-model");
   results.push({ site: "transfer-clone", pass, score: "-", ms: 0, metrics: "" });
-  console.log(`${pass ? "PASS" : "FAIL"}  ${"transfer-clone".padEnd(22)} export ${blob.length} chars · key hidden: ${!blob.includes(KEY)} · wrong pass rejected: ${/Sai mật khẩu/.test(wrong)} · cloned key+models: ${got?.providers?.[0]?.apiKey === KEY && got?.activeModelId === "m_x"}`);
+  console.log(`${pass ? "PASS" : "FAIL"}  ${"transfer-clone".padEnd(22)} export ${blob.length} chars · key hidden: ${!blob.includes(KEY)} · wrong pass rejected: ${/Sai mật khẩu|Wrong passphrase/.test(wrong)} · cloned key+models: ${got?.providers?.[0]?.apiKey === KEY && got?.activeModelId === "m_x"}`);
 }
 await ctx.close();
 fixtures.close();

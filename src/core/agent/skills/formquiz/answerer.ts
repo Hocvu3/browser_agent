@@ -7,6 +7,7 @@ import { JsonObjectStream } from "../../../llm/stream";
 import { checkAbort } from "../../context";
 import { QUIZ_SYSTEM, quizUserPrompt } from "../../prompts";
 import type { QuizRun } from "./quiz-context";
+import { tr } from "../../../../shared/i18n";
 
 export interface Answer {
   q: string;
@@ -98,7 +99,7 @@ export async function fillAnswer(run: QuizRun, q: Question, a: Answer): Promise<
         await exec.run({ do: "click", ref: o.ref }, { trusted });
       } else if (should) refs.push(o.ref);
     }
-    ctx.emit({ type: "step", text: `${q.qid}: chọn ${want.map((i) => String.fromCharCode(65 + i)).join(", ")} — ${q.options[want[0]].label.slice(0, 50)}`, ok: true, icon: "quiz" });
+    ctx.emit({ type: "step", text: `${q.qid}: ${tr("chọn", "picked")} ${want.map((i) => String.fromCharCode(65 + i)).join(", ")} — ${q.options[want[0]].label.slice(0, 50)}`, ok: true, icon: "quiz" });
     return { qid: q.qid, ok: true, refs, expect: "checked" };
   }
   if (q.inputRef != null) {
@@ -108,7 +109,7 @@ export async function fillAnswer(run: QuizRun, q: Question, a: Answer): Promise<
       q.kind === "dropdown"
         ? await exec.run({ do: "select", ref: q.inputRef, value: text })
         : await exec.run({ do: "type", ref: q.inputRef, text }, { trusted });
-    ctx.emit({ type: "step", text: `${q.qid}: ${q.kind === "dropdown" ? "chọn" : "điền"} "${text.slice(0, 50)}"${r.ok ? "" : ` — ${r.error}`}`, ok: r.ok, icon: "quiz" });
+    ctx.emit({ type: "step", text: `${q.qid}: ${q.kind === "dropdown" ? tr("chọn", "picked") : tr("điền", "typed")} "${text.slice(0, 50)}"${r.ok ? "" : ` — ${r.error}`}`, ok: r.ok, icon: "quiz" });
     return { qid: q.qid, ok: r.ok, refs: [q.inputRef], expect: "value", value: text, error: r.error };
   }
   return { qid: q.qid, ok: false, refs: [], expect: "checked", error: "nothing to fill" };
@@ -138,7 +139,7 @@ export async function verifyAndRepair(run: QuizRun, reports: FillReport[]): Prom
       const again = await ctx.bridge.onRef("verify", ref, (x) => ({ ref: x, expect: rep.expect, value: rep.value })).catch(() => null);
       if (r.ok && (again?.res.ok ?? true)) {
         fixed++;
-        ctx.emit({ type: "step", text: `${rep.qid}: trang bỏ qua sự kiện giả lập → đã điền lại bằng CDP`, ok: true, icon: "warn" });
+        ctx.emit({ type: "step", text: `${rep.qid}: ${tr("trang bỏ qua sự kiện giả lập → đã điền lại bằng CDP", "the page ignored synthetic events → refilled with CDP")}`, ok: true, icon: "warn" });
       } else rep.ok = false;
     }
   }

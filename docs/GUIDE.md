@@ -25,7 +25,7 @@ Sau khi publish (xem [PUBLISHING.md](PUBLISHING.md)), người dùng chỉ cần
 
 ## 2. Cấu hình model (9router)
 
-Mở side panel, bấm icon ⚙ (Cài đặt) ở góc phải trên. Trên cùng là **Giao diện** (Auto / Tối / Sáng). Mọi thay đổi **tự lưu** sau nửa giây và hiện ✓ **Đã lưu** ở dưới, không cần bấm nút. Cài mới thì **chưa có provider và model nào** (ô model dưới khung chat hiện **+ Thêm model**). **Providers** và **Models** là hai mục gập/mở như các mục khác, tiêu đề có số lượng và nút **+**. Mỗi model và provider là một dòng: bấm vào dòng để mở phần sửa; rê chuột để hiện các icon: đo tốc độ (benchmark), sửa, xoá.
+Mở side panel, bấm icon ⚙ (Cài đặt) ở góc phải trên. Trên cùng là **Giao diện** (Auto / Tối / Sáng) và **Ngôn ngữ** (Tiếng Việt / English). Mọi thay đổi **tự lưu** sau nửa giây và hiện ✓ **Đã lưu** ở dưới, không cần bấm nút. Cài mới thì **chưa có provider và model nào** (ô model dưới khung chat hiện **+ Thêm model**). **Providers** và **Models** là hai mục gập/mở như các mục khác, tiêu đề có số lượng và nút **+**. Mỗi model và provider là một dòng: bấm vào dòng để mở phần sửa; rê chuột để hiện các icon: đo tốc độ (benchmark), sửa, xoá.
 
 1. **Providers**: bấm **+** cạnh PROVIDERS → **OpenAI-compatible (9router, custom)**, đặt tên `9router`, Base URL `http://localhost:20128/v1`. Chấm vàng nghĩa là chưa có key, chấm xanh là đã đủ.
    - Điền **API key**. Nếu 9router báo `401 Missing API key` nghĩa là bản 9router của bạn đang bật xác thực, bắt buộc phải có key.
@@ -37,6 +37,7 @@ Mở side panel, bấm icon ⚙ (Cài đặt) ở góc phải trên. Trên cùng
    - **Không có tự động chuyển model.** Mọi bước (hành động, trả lời quiz, nhận diện layout lạ) đều chạy bằng đúng model đang chọn. Nếu model lỗi, agent chỉ thử lại trên chính model đó rồi báo lỗi, không tự đổi sang model khác.
    - Icon đồng hồ đo (benchmark) đo TTFT (thời gian tới token đầu) và tốc độ token/giây; kết quả hiện ngay dưới tên model.
 3. **Giao diện**: **Auto** (mặc định) lấy theo màu của site đang mở: site nền tối thì panel tối, site nền sáng thì panel sáng; tự đổi khi bạn chuyển tab. Trang extension không đọc được (vd. `chrome://`) thì lấy theo cài đặt sáng/tối của hệ điều hành. Hoặc chọn cố định **Tối** / **Sáng**.
+   - **Ngôn ngữ**: Tiếng Việt hoặc English, đổi là áp dụng ngay cho toàn bộ giao diện và thông báo của agent. Cài mới thì lấy theo ngôn ngữ của Chrome (Chrome tiếng Việt → Tiếng Việt, còn lại → English). Câu trả lời của model vẫn theo ngôn ngữ bạn gõ.
 4. **Nâng cao** (gập sẵn): trusted input (Khi cần / Luôn / Tắt), cho chụp màn hình, thời gian chờ trang ổn định. Không có giới hạn số bước: agent chạy đến khi xong việc, hỏi lại bạn, hoặc bạn bấm ■.
 5. **Sites đã học** (gập sẵn): layout agent đã học cho từng site; xoá để agent học lại.
 

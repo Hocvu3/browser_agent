@@ -12,6 +12,7 @@ import { INTENT_QUIZ } from "./prompts";
 import { FormQuizSkill } from "./skills/formquiz";
 import { GeneralAgentSkill } from "./skills/general";
 import { TabBridge } from "./tab-bridge";
+import { tr } from "../../shared/i18n";
 
 export type Mode = "auto" | "agent" | "quiz";
 
@@ -105,9 +106,9 @@ export class AgentOrchestrator {
     let summary = "";
     try {
       await bridge.ensureInjected();
-      await bridge.overlay("show", "FastAgent đang làm việc…");
+      await bridge.overlay("show", tr("FastAgent đang làm việc…", "FastAgent is working…"));
       const skill = await this.route(ctx, text, mode);
-      this.emit({ type: "step", text: skill.name === "formquiz" ? "Chế độ quiz/form (nhanh)" : "Chế độ agent", icon: "llm" });
+      this.emit({ type: "step", text: skill.name === "formquiz" ? tr("Chế độ quiz/form (nhanh)", "Quiz/form mode (fast)") : tr("Chế độ agent", "Agent mode"), icon: "llm" });
       const res = await skill.run(ctx, text);
       summary = res.summary;
       if (!(skill instanceof GeneralAgentSkill) || res.askedUser) this.emit({ type: "done", summary });
@@ -116,7 +117,7 @@ export class AgentOrchestrator {
       else this.history.push({ role: "user", content: text }, { role: "assistant", content: summary });
       this.history = this.history.slice(-20);
     } catch (e) {
-      if (e instanceof StopError || ctrl.signal.aborted) this.emit({ type: "done", summary: "Đã dừng." });
+      if (e instanceof StopError || ctrl.signal.aborted) this.emit({ type: "done", summary: tr("Đã dừng.", "Stopped.") });
       else this.emit({ type: "error", text: String((e as Error).message || e) });
     } finally {
       await bridge.overlay("hide");

@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "preact/hooks";
 import { IconCheck } from "./icons";
+import { tr } from "../shared/i18n";
 
 export interface ChoiceItem {
   question: string;
@@ -28,9 +29,9 @@ export function ChoiceCard({ item, onAnswer }: { item: ChoiceItem; onAnswer: (an
               <IconCheck size={14} /> {item.answer.join(", ")}
             </>
           ) : item.answer === null ? (
-            "Bỏ qua: để agent tự chọn"
+            tr("Bỏ qua: để agent tự chọn", "Skipped: the agent picks")
           ) : (
-            "Đã dừng"
+            tr("Đã dừng", "Stopped")
           )}
         </div>
       </div>
@@ -81,7 +82,7 @@ export function ChoiceCard({ item, onAnswer }: { item: ChoiceItem; onAnswer: (an
       }}
     >
       <div class="q">{item.question}</div>
-      {item.multi && <div class="hint">Chọn một hoặc nhiều</div>}
+      {item.multi && <div class="hint">{tr("Chọn một hoặc nhiều", "Pick one or more")}</div>}
       <div class="opts">
         {item.options.map((o, i) => row(i, <span class="lbl">{o}</span>))}
         {row(
@@ -89,7 +90,7 @@ export function ChoiceCard({ item, onAnswer }: { item: ChoiceItem; onAnswer: (an
           <input
             ref={otherRef}
             class="other-input"
-            placeholder="Khác: tự nhập câu trả lời…"
+            placeholder={tr("Khác: tự nhập câu trả lời…", "Other: type your own answer…")}
             value={other}
             onClick={(e) => e.stopPropagation()}
             onFocus={() => !sel.includes(OTHER) && toggle(OTHER)}
@@ -102,8 +103,8 @@ export function ChoiceCard({ item, onAnswer }: { item: ChoiceItem; onAnswer: (an
         )}
       </div>
       <div class="row">
-        <button class="ghost" onClick={() => onAnswer(null)} title="Để agent tự chọn">Bỏ qua</button>
-        <button class="primary" data-choice-submit onClick={send} disabled={!ready}>Gửi</button>
+        <button class="ghost" onClick={() => onAnswer(null)} title={tr("Để agent tự chọn", "Let the agent pick")}>{tr("Bỏ qua", "Skip")}</button>
+        <button class="primary" data-choice-submit onClick={send} disabled={!ready}>{tr("Gửi", "Send")}</button>
       </div>
     </div>
   );

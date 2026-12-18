@@ -6,6 +6,7 @@ import { ChoiceCard, type ChoiceItem } from "./ChoiceCard";
 import { Dropdown } from "./Dropdown";
 import { IconListChecks, IconPlus, IconPointer, IconSend, IconSettings, IconStop, IconWand, IconZap } from "./icons";
 import { sessions, type Session } from "./sessions";
+import { tr } from "../shared/i18n";
 
 type Item =
   | { kind: "user"; text: string }
@@ -52,10 +53,10 @@ interface ChatProps {
   onManageModels: () => void;
 }
 
-const MODES = [
-  { value: "auto" as const, label: "Tự động", hint: "Quiz/form đi đường tắt, còn lại là agent", icon: <IconWand size={15} /> },
-  { value: "agent" as const, label: "Agent", hint: "Mọi tác vụ: click, tra cứu, nhiều tab", icon: <IconPointer size={15} /> },
-  { value: "quiz" as const, label: "Quiz / Form", hint: "Nhanh nhất: 1 lượt gọi model mỗi trang", icon: <IconListChecks size={15} /> },
+const modes = () => [
+  { value: "auto" as const, label: tr("Tự động", "Auto"), hint: tr("Quiz/form đi đường tắt, còn lại là agent", "Quizzes/forms take the fast path, the rest the agent"), icon: <IconWand size={15} /> },
+  { value: "agent" as const, label: "Agent", hint: tr("Mọi tác vụ: click, tra cứu, nhiều tab", "Any task: click, look up, several tabs"), icon: <IconPointer size={15} /> },
+  { value: "quiz" as const, label: "Quiz / Form", hint: tr("Nhanh nhất: 1 lượt gọi model mỗi trang", "Fastest: 1 model call per page"), icon: <IconListChecks size={15} /> },
 ];
 
 export function Chat({ settings, session, onPickModel, onBusy, onManageModels }: ChatProps) {
@@ -192,7 +193,7 @@ export function Chat({ settings, session, onPickModel, onBusy, onManageModels }:
       xs.map((it, k) => {
         if (k === i && it.kind === "confirm" && !it.answered) {
           it.resolve(ok);
-          return { ...it, answered: true, text: `${it.text} → ${ok ? "Đồng ý" : "Từ chối"}` };
+          return { ...it, answered: true, text: `${it.text} → ${ok ? tr("Đồng ý", "Allowed") : tr("Từ chối", "Declined")}` };
         }
         return it;
       }),
@@ -206,7 +207,7 @@ export function Chat({ settings, session, onPickModel, onBusy, onManageModels }:
           <div class="empty">
             <div class="empty-logo"><IconZap size={22} /></div>
             <b>FastAgent</b>
-            <p>Nói việc cần làm, tôi thao tác trên trang thay bạn.</p>
+            <p>{tr("Nói việc cần làm, tôi thao tác trên trang thay bạn.", "Say what you need; I'll do it on the page for you.")}</p>
           </div>
         )}
         {items.map((it, i) => {
@@ -215,7 +216,7 @@ export function Chat({ settings, session, onPickModel, onBusy, onManageModels }:
               <div key={i} class={`step ${it.ok === false ? "bad" : ""}`}>
                 <span class="i">{ICON[it.icon || "act"]}</span>
                 {it.text}
-                {it.image && <img class="shot" src={it.image} alt="Ảnh chụp màn hình" title="Bấm để phóng to" onClick={(e) => (e.target as HTMLElement).classList.toggle("big")} />}
+                {it.image && <img class="shot" src={it.image} alt={tr("Ảnh chụp màn hình", "Screenshot")} title={tr("Bấm để phóng to", "Click to zoom")} onClick={(e) => (e.target as HTMLElement).classList.toggle("big")} />}
               </div>
             );
           if (it.kind === "metrics") return null;
@@ -226,8 +227,8 @@ export function Chat({ settings, session, onPickModel, onBusy, onManageModels }:
                 {it.text}
                 {!it.answered && (
                   <div class="row">
-                    <button class="primary" onClick={() => answer(i, true)}>Đồng ý</button>
-                    <button onClick={() => answer(i, false)}>Từ chối</button>
+                    <button class="primary" onClick={() => answer(i, true)}>{tr("Đồng ý", "Allow")}</button>
+                    <button onClick={() => answer(i, false)}>{tr("Từ chối", "Decline")}</button>
                   </div>
                 )}
               </div>
@@ -239,8 +240,8 @@ export function Chat({ settings, session, onPickModel, onBusy, onManageModels }:
       <div class="composer">
         <div class="box">
           <textarea
-            placeholder="Bạn muốn làm gì trên trang này?"
-            title="Enter để gửi, Shift+Enter xuống dòng"
+            placeholder={tr("Bạn muốn làm gì trên trang này?", "What should I do on this page?")}
+            title={tr("Enter để gửi, Shift+Enter xuống dòng", "Enter to send, Shift+Enter for a new line")}
             value={input}
             onInput={(e) => setInput((e.target as HTMLTextAreaElement).value)}
             onKeyDown={(e) => {
@@ -251,7 +252,7 @@ export function Chat({ settings, session, onPickModel, onBusy, onManageModels }:
             }}
           />
           <div class="row">
-            <Dropdown name="mode" title="Chế độ" value={mode} options={MODES} onChange={setMode} />
+            <Dropdown name="mode" title={tr("Chế độ", "Mode")} value={mode} options={modes()} onChange={setMode} />
             <span class="grow" />
             {settings.models.length ? (
               <Dropdown
@@ -261,17 +262,17 @@ export function Chat({ settings, session, onPickModel, onBusy, onManageModels }:
                 value={settings.activeModelId}
                 options={settings.models.map((m) => ({ value: m.id, label: m.label, hint: m.model }))}
                 onChange={onPickModel}
-                footer={{ label: <><IconSettings size={14} /> Quản lý model</>, onClick: onManageModels }}
+                footer={{ label: <><IconSettings size={14} /> {tr("Quản lý model", "Manage models")}</>, onClick: onManageModels }}
               />
             ) : (
-              <button class="dd-btn add-model" data-dd="model" onClick={onManageModels} title="Chưa có model: mở Cài đặt để thêm">
-                <IconPlus size={14} /> Thêm model
+              <button class="dd-btn add-model" data-dd="model" onClick={onManageModels} title={tr("Chưa có model: mở Cài đặt để thêm", "No model yet: open Settings to add one")}>
+                <IconPlus size={14} /> {tr("Thêm model", "Add a model")}
               </button>
             )}
             {busy ? (
-              <button class="danger icon round" onClick={() => orch.current!.stop()} title="Dừng"><IconStop /></button>
+              <button class="danger icon round" onClick={() => orch.current!.stop()} title={tr("Dừng", "Stop")}><IconStop /></button>
             ) : (
-              <button class="primary icon round" onClick={send} disabled={!input.trim()} title="Gửi"><IconSend /></button>
+              <button class="primary icon round" onClick={send} disabled={!input.trim()} title={tr("Gửi", "Send")}><IconSend /></button>
             )}
           </div>
         </div>

@@ -13,6 +13,7 @@ import { checkAbort, type AgentContext, type Skill, type SkillResult } from "../
 import { diff, nodeLine, serialize } from "../observe";
 import { GENERAL_SYSTEM } from "../prompts";
 import type { MergedSnapshot } from "../tab-bridge";
+import { tr } from "../../../shared/i18n";
 
 const ACTION_SCHEMA = {
   type: "object",
@@ -114,7 +115,8 @@ interface Outcome {
   image?: string;
 }
 
-const KIND_VI = { pay: "thanh toán / mua", delete: "xoá", send: "gửi / nộp" } as const;
+const kindName = (k: "pay" | "delete" | "send") =>
+  ({ pay: tr("thanh toán / mua", "pay / buy"), delete: tr("xoá", "delete"), send: tr("gửi / nộp", "send / submit") })[k];
 
 export class GeneralAgentSkill implements Skill {
   readonly name = "general";
@@ -142,7 +144,7 @@ export class GeneralAgentSkill implements Skill {
     // No step limit: the run ends when the model finishes, asks the user, or the user presses Stop.
     for (let step = 0; ; step++) {
       checkAbort(ctx);
-      ctx.emit({ type: "status", text: step === 0 ? "Đang đọc trang và suy nghĩ…" : "Đang suy nghĩ bước tiếp…" });
+      ctx.emit({ type: "status", text: step === 0 ? tr("Đang đọc trang và suy nghĩ…", "Reading the page and thinking…") : tr("Đang suy nghĩ bước tiếp…", "Thinking about the next step…") });
 
       const outcomes = new Map<string, Promise<Outcome>>();
       let chain: Promise<unknown> = Promise.resolve();
@@ -174,7 +176,7 @@ export class GeneralAgentSkill implements Skill {
           jsonProtocol = true;
           system += JSON_PROTOCOL;
           messages[0] = { role: "system", content: system };
-          ctx.emit({ type: "step", text: "Model không hỗ trợ tool calling → chuyển sang giao thức JSON", icon: "warn" });
+          ctx.emit({ type: "step", text: tr("Model không hỗ trợ tool calling → chuyển sang giao thức JSON", "The model has no tool calling → switched to the JSON protocol"), icon: "warn" });
           step--;
           continue;
         }
@@ -229,13 +231,13 @@ export class GeneralAgentSkill implements Skill {
         return { content: "ok", end: { summary } };
       }
       case "ask_user": {
-        const q = String(args.question || "Bạn muốn tôi làm gì tiếp?");
+        const q = String(args.question || tr("Bạn muốn tôi làm gì tiếp?", "What should I do next?"));
         const options = Array.isArray(args.options) ? [...new Set(args.options.map((o) => String(o).trim()).filter(Boolean))].slice(0, 8) : [];
         if (options.length >= 2) {
-          ctx.emit({ type: "status", text: "Chờ bạn chọn…" });
+          ctx.emit({ type: "status", text: tr("Chờ bạn chọn…", "Waiting for your choice…") });
           const ans = await ctx.choose({ question: q, options, multi: !!args.multi });
           if (!ans?.length) return { content: "The user skipped this question. Choose the most sensible option yourself, continue, and say which one you chose in the final summary." };
-          ctx.emit({ type: "status", text: "Đang tiếp tục…" });
+          ctx.emit({ type: "status", text: tr("Đang tiếp tục…", "Continuing…") });
           return { content: `The user answered: ${ans.join("; ")}. Continue the task with this answer.` };
         }
         ctx.emit({ type: "question", text: q });
@@ -261,13 +263,13 @@ export class GeneralAgentSkill implements Skill {
         await ctx.bridge.ensureInjected();
         const snap = await ctx.bridge.snapshot();
         setSnap(snap);
-        ctx.emit({ type: "step", text: `${call.name === "open_tab" ? "Mở tab" : "Chuyển tab"}: ${snap.title}`, icon: "read", ok: true });
+        ctx.emit({ type: "step", text: `${call.name === "open_tab" ? tr("Mở tab", "Opened tab") : tr("Chuyển tab", "Switched to tab")}: ${snap.title}`, icon: "read", ok: true });
         return { content: `<page>\n${serialize(snap)}\n</page>` };
       }
       case "screenshot": {
         const tab = await chrome.tabs.get(ctx.bridge.tabId);
         const image = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "jpeg", quality: 60 });
-        ctx.emit({ type: "step", text: "Chụp màn hình", icon: "read", ok: true, image });
+        ctx.emit({ type: "step", text: tr("Chụp màn hình", "Took a screenshot"), icon: "read", ok: true, image });
         return { content: "Screenshot attached below.", image };
       }
       case "answer_quiz": {
@@ -285,7 +287,7 @@ export class GeneralAgentSkill implements Skill {
         const frames = await ctx.bridge.refreshFrames();
         const parts = await Promise.all(frames.map((f) => ctx.bridge.rpc("readText", { maxChars: max }, f).catch(() => null)));
         const text = parts.filter(Boolean).map((p) => p!.text).filter(Boolean).join("\n\n--- frame ---\n").slice(0, max);
-        ctx.emit({ type: "step", text: `Đọc nội dung trang (${text.length} ký tự)`, icon: "read", ok: true });
+        ctx.emit({ type: "step", text: tr(`Đọc nội dung trang (${text.length} ký tự)`, `Read the page text (${text.length} characters)`), icon: "read", ok: true });
         const warn = looksLikeInjection(text) ? `\n${INJECTION_NOTE}` : "";
         return { content: `<page_text>\n${text}\n</page_text>${parts.some((p) => p?.truncated) ? "\n(truncated)" : ""}${warn}` };
       }
@@ -323,10 +325,10 @@ export class GeneralAgentSkill implements Skill {
       const kind = cmd.do === "click" || cmd.do === "dblclick" || (cmd.do === "press" && /enter/i.test(cmd.keys)) ? actionKind(node?.name) : null;
       if (kind) {
         const consent = consentFor(kind, ctx.userMessages.at(-1) || "");
-        const ok = consent === "yes" || (consent === "ask" && (await ctx.confirm(`Bấm "${node?.name}"? Bạn chưa yêu cầu bước ${KIND_VI[kind]} này.`)));
+        const ok = consent === "yes" || (consent === "ask" && (await ctx.confirm(tr(`Bấm "${node?.name}"? Bạn chưa yêu cầu bước ${kindName(kind)} này.`, `Click "${node?.name}"? You did not ask for this ${kindName(kind)} step.`))));
         if (!ok) {
           lines.push(`${i + 1}. ${cmd.do} [${(cmd as { ref?: number }).ref}] "${node?.name}": ${consent === "no" ? "the user's request says not to do this" : "declined by the user"}. Don't retry it.`);
-          ctx.emit({ type: "step", text: `Không bấm "${node?.name}" (${consent === "no" ? "theo yêu cầu của bạn" : "bạn từ chối"})`, ok: false, icon: "warn" });
+          ctx.emit({ type: "step", text: tr(`Không bấm "${node?.name}" (${consent === "no" ? "theo yêu cầu của bạn" : "bạn từ chối"})`, `Did not click "${node?.name}" (${consent === "no" ? "as you asked" : "you declined"})`), ok: false, icon: "warn" });
           break;
         }
       }
@@ -381,19 +383,19 @@ function toCommand(a: Record<string, unknown>): Command | null {
 function describe(c: Command): string {
   switch (c.do) {
     case "type":
-      return `Gõ "${c.text.slice(0, 30)}"`;
+      return tr(`Gõ "${c.text.slice(0, 30)}"`, `Typed "${c.text.slice(0, 30)}"`);
     case "select":
-      return `Chọn "${c.value}"`;
+      return tr(`Chọn "${c.value}"`, `Selected "${c.value}"`);
     case "navigate":
-      return `Mở ${c.url}`;
+      return tr(`Mở ${c.url}`, `Opened ${c.url}`);
     case "press":
-      return `Nhấn ${c.keys}`;
+      return tr(`Nhấn ${c.keys}`, `Pressed ${c.keys}`);
     case "scroll":
-      return `Cuộn ${c.direction || "down"}`;
+      return tr(`Cuộn ${c.direction === "up" ? "lên" : "xuống"}`, `Scrolled ${c.direction || "down"}`);
     case "wait":
-      return `Chờ ${c.ms}ms`;
+      return tr(`Chờ ${c.ms}ms`, `Waited ${c.ms}ms`);
     case "back":
-      return "Quay lại";
+      return tr("Quay lại", "Went back");
     default:
       return c.do === "click" ? "Click" : c.do;
   }

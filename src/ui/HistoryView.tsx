@@ -1,6 +1,7 @@
 import { useEffect, useState } from "preact/hooks";
 import { IconTrash } from "./icons";
 import { sessions, type Session } from "./sessions";
+import { tr } from "../shared/i18n";
 
 function when(t: number): string {
   const d = new Date(t);
@@ -26,8 +27,8 @@ export function HistoryView({ currentId, onOpen }: { currentId: string; onOpen: 
   const shown = (list || []).filter((s) => !q || s.title.toLowerCase().includes(q.toLowerCase()) || host(s.url).includes(q.toLowerCase()));
   return (
     <div class="page">
-      <input class="search" placeholder="Tìm trong lịch sử…" value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} />
-      {list && !list.length && <p class="muted">Chưa có cuộc trò chuyện nào.</p>}
+      <input class="search" placeholder={tr("Tìm trong lịch sử…", "Search history…")} value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} />
+      {list && !list.length && <p class="muted">{tr("Chưa có cuộc trò chuyện nào.", "No chats yet.")}</p>}
       <div class="hist">
         {shown.map((s) => (
           <div key={s.id} class={`hrow ${s.id === currentId ? "on" : ""}`} onClick={() => onOpen(s)} title={s.title}>
@@ -40,7 +41,7 @@ export function HistoryView({ currentId, onOpen }: { currentId: string; onOpen: 
             </div>
             <button
               class="icon ghost"
-              title="Xoá"
+              title={tr("Xoá", "Delete")}
               onClick={(e) => {
                 e.stopPropagation();
                 void sessions.remove(s.id).then(load);
@@ -52,8 +53,8 @@ export function HistoryView({ currentId, onOpen }: { currentId: string; onOpen: 
         ))}
       </div>
       {!!list?.length && (
-        <button class="ghost" style="margin-top:10px" onClick={() => confirm("Xoá toàn bộ lịch sử?") && void sessions.clear().then(load)}>
-          Xoá toàn bộ lịch sử
+        <button class="ghost" style="margin-top:10px" onClick={() => confirm(tr("Xoá toàn bộ lịch sử?", "Delete all history?")) && void sessions.clear().then(load)}>
+          {tr("Xoá toàn bộ lịch sử", "Delete all history")}
         </button>
       )}
     </div>

@@ -38,7 +38,7 @@ export const sessions = {
   },
   async save(s: Session): Promise<void> {
     // Screenshots are large and not needed to continue a chat.
-    const history = s.history.map((m) => (m.images ? { ...m, images: undefined, content: `${m.content}\n[ảnh chụp màn hình đã lược bỏ]` } : m));
+    const history = s.history.map((m) => (m.images ? { ...m, images: undefined, content: `${m.content}\n[screenshot removed]` } : m));
     const list = (await all()).filter((x) => x.id !== s.id);
     list.push({ ...s, history });
     list.sort((a, b) => b.updatedAt - a.updatedAt);
