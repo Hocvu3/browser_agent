@@ -2,6 +2,7 @@
 // returns the next state; the page decides the path (auto-advance, Check →
 // Continue, Next, Submit), the agent only observes fingerprints.
 
+import { consentFor } from "../../../safety/intent";
 import type { PageModel, Question } from "../../../../shared/types";
 import { hash, sleep } from "../../../../shared/util";
 import { parseJsonLoose } from "../../../llm/stream";
@@ -206,7 +207,10 @@ export class SubmitState extends QuizState {
 
   async run(r: QuizRun): Promise<QuizState | null> {
     const { ctx } = r;
-    if (!ctx.settings().autoSubmit) {
+    // Submit if the user asked for it, stop if they said not to, otherwise ask.
+    const consent = consentFor("submit", ctx.userMessages.at(-1) || "");
+    if (consent === "no") return new DoneState(`Đã điền ${r.answered} câu, chưa nộp (theo yêu cầu của bạn).`);
+    if (consent === "ask") {
       ctx.emit({ type: "status", text: "Chờ bạn xác nhận nộp bài…" });
       const ok = await ctx.confirm(`Đã trả lời ${r.answered} câu. Bấm "${this.label}" để nộp bài?`);
       if (!ok) return new DoneState(`Đã điền ${r.answered} câu, chưa nộp (bạn chọn không nộp).`);

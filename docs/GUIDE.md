@@ -37,7 +37,7 @@ Mở side panel, bấm icon ⚙ (Cài đặt) ở góc phải trên. Trên cùng
    - **Không có tự động chuyển model.** Mọi bước (hành động, trả lời quiz, nhận diện layout lạ) đều chạy bằng đúng model đang chọn. Nếu model lỗi, agent chỉ thử lại trên chính model đó rồi báo lỗi, không tự đổi sang model khác.
    - Icon đồng hồ đo (benchmark) đo TTFT (thời gian tới token đầu) và tốc độ token/giây; kết quả hiện ngay dưới tên model.
 3. **Giao diện**: **Auto** (mặc định) lấy theo màu của site đang mở: site nền tối thì panel tối, site nền sáng thì panel sáng; tự đổi khi bạn chuyển tab. Trang extension không đọc được (vd. `chrome://`) thì lấy theo cài đặt sáng/tối của hệ điều hành. Hoặc chọn cố định **Tối** / **Sáng**.
-4. **Nâng cao** (gập sẵn): trusted input (Khi cần / Luôn / Tắt), tự nộp bài, hỏi trước hành động nhạy cảm, cho chụp màn hình, thời gian chờ trang ổn định. Không có giới hạn số bước: agent chạy đến khi xong việc, hỏi lại bạn, hoặc bạn bấm ■.
+4. **Nâng cao** (gập sẵn): trusted input (Khi cần / Luôn / Tắt), cho chụp màn hình, thời gian chờ trang ổn định. Không có giới hạn số bước: agent chạy đến khi xong việc, hỏi lại bạn, hoặc bạn bấm ■.
 5. **Sites đã học** (gập sẵn): layout agent đã học cho từng site; xoá để agent học lại.
 
 **Đổi model khi đang dùng:** bấm tên model dưới khung chat (góc phải, cạnh nút gửi) và chọn trong menu; dòng **Quản lý model** ở cuối menu mở thẳng Cài đặt. Task tiếp theo sẽ chạy bằng model đó. Gợi ý: dùng model nhanh cho quiz và việc thường; khi gặp trang khó hoặc câu cần suy luận thì tự chuyển sang model reasoning rồi chạy lại.
@@ -76,7 +76,7 @@ Mở trang cần làm việc, mở side panel, gõ yêu cầu và nhấn Enter. 
   - Shadow DOM, và iframe kể cả khác domain (kiểu H5P/SCORM trong LMS).
 - Tự biết trang **tự chuyển câu** hay phải bấm **Next / Tiếp**, hay phải bấm **Check → Continue**. Hành vi đó được ghi nhớ cho từng site.
 - Gặp popup, nút "Bắt đầu làm bài", hoặc lỗi bắt buộc nhập, agent tổng quát sẽ xử lý vài bước rồi quay lại điền quiz.
-- **Nộp bài cuối luôn hỏi bạn trước**, trừ khi bạn bật "Tự bấm Nộp bài" trong Settings.
+- **Nộp bài theo đúng câu bạn gõ**: có "nộp", "gửi", "submit" (vd. "làm bài này rồi nộp") thì agent tự nộp; có "đừng nộp", "chưa gửi", "don't submit" thì agent điền xong và dừng; không nhắc gì thì agent hỏi bạn trước khi bấm Nộp.
 - Layout lạ: model đang chọn được gọi **1 lần** để nhận diện cấu trúc. Selector được lưu lại, nên các trang sau và lần sau không phải gọi nữa. Xem và xoá trong **Cài đặt → Sites đã học**.
 
 ### Thanh trên cùng và lịch sử
@@ -106,7 +106,7 @@ Một số site bỏ qua click giả lập (chỉ nhận `isTrusted`). Khi phát
 
 ## 5. An toàn
 
-- Agent hỏi trước khi bấm các nút giống thanh toán, mua, xoá, gửi tiền.
+- Nút **thanh toán / mua / xoá / gửi / đăng bài** cũng theo câu bạn gõ, không có công tắc trong Cài đặt: bạn yêu cầu ("đặt mua đôi giày này", "xoá hết email quảng cáo", "điền form rồi gửi") thì agent bấm luôn; bạn dặn không ("thêm vào giỏ nhưng đừng thanh toán") thì agent không bấm; không nhắc đến thì agent hỏi trước. Việc này kiểm tra bằng regex trên câu của bạn, không tốn lượt gọi model và không phụ thuộc model.
 - Không gõ mật khẩu hoặc số thẻ, trừ khi chính bạn đã gõ giá trị đó trong chat.
 - Text trên trang luôn được coi là dữ liệu. Nếu trang chứa câu kiểu "ignore previous instructions", agent sẽ được cảnh báo và bỏ qua.
 - API key chỉ lưu trong `chrome.storage.local` của trình duyệt, và chỉ gửi tới provider bạn đã cấu hình.

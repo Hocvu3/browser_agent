@@ -24,9 +24,7 @@ export interface Settings {
   /** CDP (chrome.debugger) driver: fallback when synthetic events fail, always, or never. */
   cdpMode: "fallback" | "always" | "off";
   /** Click the final submit button without asking. */
-  autoSubmit: boolean;
   /** Ask before clicks that look like pay / buy / delete / send. */
-  confirmSensitive: boolean;
   /** Offer the screenshot tool to the general agent. */
   vision: boolean;
   /** Quiet window used to decide that the page has settled after an action. */
@@ -54,8 +52,6 @@ export const DEFAULT_SETTINGS: Settings = {
   ],
   activeModelId: "m_turbo",
   cdpMode: "fallback",
-  autoSubmit: false,
-  confirmSensitive: true,
   vision: true,
   settleMs: 200,
   temperature: 0.2,
@@ -84,6 +80,9 @@ function migrate(s: Record<string, unknown>): Partial<Settings> {
   delete s.answerWithSmart;
   delete s.recheckLowConfidence;
   delete s.maxSteps; // no step limit any more
+  // Submit / pay / delete / send now follow the user's request (safety/intent.ts).
+  delete s.autoSubmit;
+  delete s.confirmSensitive;
   // The "9router" preset was folded into the generic OpenAI-compatible one.
   if (Array.isArray(s.providers)) s.providers = (s.providers as ProviderConfig[]).map((p) => (p.preset === "9router" ? { ...p, preset: "custom" } : p));
   return s as Partial<Settings>;

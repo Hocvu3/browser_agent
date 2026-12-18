@@ -19,7 +19,8 @@ src/
                          observe.ts (serialize/diff), prompts.ts, context.ts,
                          skills/general.ts, skills/formquiz/ (State machine)
     memory/profiles.ts   Repository cho SiteProfile
-    safety/policy.ts     Xác nhận hành động nhạy cảm, phát hiện injection, trường bí mật
+    safety/intent.ts     Đọc câu của user: nộp / thanh toán / xoá / gửi → làm, không làm, hay hỏi
+    safety/policy.ts     Phát hiện injection, trường bí mật
   shared/                types, messages (typed RPC), settings, util
   ui/                    App, Chat, SettingsView, ProfilesView
 ```

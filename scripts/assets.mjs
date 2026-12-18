@@ -24,10 +24,10 @@ for (const size of [16, 32, 48, 96, 128]) {
 fs.copyFileSync(path.join(ROOT, "public/icon/128.png"), path.join(ROOT, "store/icon-128.png"));
 
 // Small promo tile 440x280 and marquee 1400x560
-const promo = (w, h, big) => `<html><body style="margin:0;width:${w}px;height:${h}px;display:flex;align-items:center;gap:${big ? 48 : 20}px;padding:0 ${big ? 90 : 28}px;box-sizing:border-box;font-family:system-ui;background:linear-gradient(135deg,#0b0d12,#1e1b4b);color:#fff">
+const promo = (w, h, big) => `<html><body style="margin:0;width:${w}px;height:${h}px;display:flex;align-items:center;gap:${big ? 48 : 20}px;padding:0 ${big ? 90 : 28}px;box-sizing:border-box;font-family:system-ui;background:linear-gradient(135deg,#1f1e1c,#3a2a22);color:#faf9f5">
   <img src="${svgUrl}" width="${big ? 220 : 110}"><div><div style="font-size:${big ? 72 : 38}px;font-weight:800">FastAgent</div>
-  <div style="font-size:${big ? 30 : 16}px;color:#c7d2fe;margin-top:6px">Fast AI browser agent · your own model</div>
-  <div style="font-size:${big ? 24 : 13}px;color:#a5b4fc;margin-top:${big ? 20 : 10}px">Forms & quizzes in 1 model call per page · 9router, OpenAI, Claude, Gemini…</div></div></body></html>`;
+  <div style="font-size:${big ? 30 : 16}px;color:#ecd9cf;margin-top:6px">Fast AI browser agent · your own model</div>
+  <div style="font-size:${big ? 24 : 13}px;color:#e3a589;margin-top:${big ? 20 : 10}px">Forms & quizzes in 1 model call per page · 9router, OpenAI, Claude, Gemini…</div></div></body></html>`;
 for (const [w, h, name] of [[440, 280, "promo-small-440x280.png"], [1400, 560, "promo-marquee-1400x560.png"]]) {
   await page.setViewportSize({ width: w, height: h });
   await page.setContent(promo(w, h, w > 1000));
@@ -57,7 +57,6 @@ if (fs.existsSync(path.join(EXT, "manifest.json"))) {
         models: [{ id: "m1", label: "9Router Turbo", providerId: "p", model: "9Router_Turbo" }, { id: "m2", label: "9Router Normal", providerId: "p", model: "9Router_Normal" }],
         activeModelId: "m1",
         theme: "dark",
-        autoSubmit: false,
       },
     }),
   );

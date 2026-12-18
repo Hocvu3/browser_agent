@@ -16,10 +16,10 @@ export function showOverlay(text: string): void {
     const root = host.attachShadow({ mode: "closed" });
     root.innerHTML = `
       <style>
-        .b{font:12px/1.2 system-ui,sans-serif;background:#111827;color:#fff;border-radius:999px;padding:8px 10px 8px 14px;display:flex;gap:10px;align-items:center;box-shadow:0 4px 16px rgba(0,0,0,.3)}
-        .d{width:8px;height:8px;border-radius:50%;background:#22c55e;animation:p 1s infinite}
+        .b{font:12px/1.2 system-ui,sans-serif;background:#1f1e1c;color:#ecebe6;border-radius:999px;padding:8px 10px 8px 14px;display:flex;gap:10px;align-items:center;box-shadow:0 4px 16px rgba(0,0,0,.3)}
+        .d{width:8px;height:8px;border-radius:50%;background:#d97757;animation:p 1s infinite}
         @keyframes p{50%{opacity:.3}}
-        button{all:unset;cursor:pointer;background:#ef4444;color:#fff;border-radius:999px;padding:4px 10px;font-weight:600}
+        button{all:unset;cursor:pointer;background:#c6613f;color:#fff;border-radius:999px;padding:4px 10px;font-weight:600}
       </style>
       <div class="b"><span class="d"></span><span class="t"></span><button>Stop</button></div>`;
     label = root.querySelector(".t");
@@ -40,7 +40,7 @@ export function highlight(ref: number): void {
   const el = refs.get(ref) as HTMLElement | null;
   if (!el?.style) return;
   const prev = el.style.outline;
-  el.style.outline = "2px solid #6366f1";
+  el.style.outline = "2px solid #d97757";
   setTimeout(() => {
     el.style.outline = prev;
   }, 400);

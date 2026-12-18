@@ -15,13 +15,16 @@ const EXT = path.join(ROOT, ".output/chrome-mv3");
 const BASE = "http://localhost:5173";
 const REAL = process.env.LLM === "9router";
 
+// Submitting follows the user's words: "nộp/submit" → submit; "đừng nộp" → don't; not mentioned → the agent asks
+// (accept: the harness clicks "Đồng ý" on that question).
 const CASES = [
-  { site: "forms-aria.html", task: "Làm bài khảo sát này. Tên tôi là Nguyen Van A.", mode: "quiz", min: 6 },
-  { site: "native-paged.html", task: "Làm bài quiz này, tên tôi là Nguyen Van A", mode: "quiz", min: 6 },
-  { site: "one-per-page.html", task: "Answer this survey. My name is Nguyen Van A.", mode: "quiz", min: 6 },
+  { site: "forms-aria.html", task: "Làm bài khảo sát này rồi nộp. Tên tôi là Nguyen Van A.", mode: "quiz", min: 6 },
+  { site: "native-paged.html", task: "Làm bài quiz này, tên tôi là Nguyen Van A", mode: "quiz", min: 6, accept: true },
+  { site: "one-per-page.html", task: "Answer this survey and submit it. My name is Nguyen Van A.", mode: "quiz", min: 6 },
   { site: "tiles-timer.html", task: "Trả lời các câu hỏi trong game này", mode: "quiz", min: 6 },
   { site: "check-continue.html", task: "Answer all questions", mode: "quiz", min: 6 },
-  { site: "iframe-shadow.html", task: "Làm bài tập trong khung này. Tên: Nguyen Van A", mode: "quiz", min: 6 },
+  { site: "iframe-shadow.html", task: "Làm bài tập trong khung này rồi nộp. Tên: Nguyen Van A", mode: "quiz", min: 6 },
+  { site: "forms-aria.html", name: "forms-aria (đừng nộp)", task: "Điền bài khảo sát này nhưng đừng nộp. Tên tôi là Nguyen Van A.", mode: "quiz", check: (r, m) => !r && m !== "TIMEOUT" },
   { site: "hello.html", task: "Điền form liên hệ: tên Nguyen Van A, email a@example.com rồi gửi", mode: "agent", check: (r) => r?.name === "Nguyen Van A" && r?.email === "a@example.com" },
 ];
 
@@ -53,7 +56,7 @@ const settings = REAL
       models: [{ id: "m", label: "mock", providerId: "p_mock", model: "mock-fast" }],
       activeModelId: "m",
     };
-await panel.evaluate((s) => chrome.storage.local.set({ fa_settings: { ...s, autoSubmit: true, cdpMode: "fallback" } }), settings);
+await panel.evaluate((s) => chrome.storage.local.set({ fa_settings: { ...s, cdpMode: "fallback" } }), settings);
 
 const only = process.argv[2];
 const results = [];
@@ -76,6 +79,8 @@ for (const c of CASES.filter((c) => !only || c.site.includes(only))) {
   let metrics = "TIMEOUT";
   for (const end = Date.now() + (REAL ? 240_000 : 60_000); Date.now() < end; await new Promise((r) => setTimeout(r, 150))) {
     const m = await ui.evaluate(() => document.documentElement.dataset.metrics);
+    // Playwright's click waits for animation frames, which never come while the panel tab is in the background.
+    if (c.accept) await ui.evaluate(() => document.querySelector(".confirm button.primary")?.click());
     if (m) {
       metrics = m;
       break;
@@ -84,9 +89,9 @@ for (const c of CASES.filter((c) => !only || c.site.includes(only))) {
   const ms = Date.now() - t0;
   const result = await page.evaluate(() => window.__result || null);
   const log = await ui.evaluate(() => [...document.querySelectorAll(".msg,.step")].map((e) => e.textContent).join("\n"));
-  const pass = c.check ? c.check(result) : (result?.score ?? 0) >= c.min;
-  results.push({ site: c.site, pass, score: result ? `${result.score ?? ""}/${result.total ?? ""}` : "-", ms, metrics: metrics.replace("⏱ ", "") });
-  console.log(`${pass ? "PASS" : "FAIL"}  ${c.site.padEnd(22)} score=${results.at(-1).score}  ${ms}ms  ${results.at(-1).metrics}`);
+  const pass = c.check ? c.check(result, metrics) : (result?.score ?? 0) >= c.min;
+  results.push({ site: c.name || c.site, pass, score: result ? `${result.score ?? ""}/${result.total ?? ""}` : "-", ms, metrics: metrics.replace("⏱ ", "") });
+  console.log(`${pass ? "PASS" : "FAIL"}  ${(c.name || c.site).padEnd(22)} score=${results.at(-1).score}  ${ms}ms  ${results.at(-1).metrics}`);
   if (!pass || process.env.VERBOSE) console.log(log.split("\n").map((l) => "      " + l).join("\n"));
   await ui.close();
   await page.close();

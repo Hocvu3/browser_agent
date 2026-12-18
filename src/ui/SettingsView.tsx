@@ -243,8 +243,6 @@ export function SettingsView({ settings, onSave }: { settings: Settings; onSave:
         </div>
         {(
           [
-            ["autoSubmit", "Tự nộp bài, không hỏi"],
-            ["confirmSensitive", "Hỏi trước khi thanh toán, xoá, gửi"],
             ["vision", "Cho phép chụp màn hình"],
           ] as const
         ).map(([k, text]) => (

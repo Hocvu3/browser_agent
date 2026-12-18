@@ -6,7 +6,8 @@ import type { Command } from "../../../shared/types";
 import type { Msg, ToolCall, ToolSpec } from "../../llm/types";
 import { LLMError } from "../../llm/types";
 import { parseJsonLoose } from "../../llm/stream";
-import { INJECTION_NOTE, isSensitiveLabel, looksLikeInjection, userGaveSecret } from "../../safety/policy";
+import { actionKind, consentFor } from "../../safety/intent";
+import { INJECTION_NOTE, looksLikeInjection, userGaveSecret } from "../../safety/policy";
 import { normalizeUrl } from "../../action/executor";
 import { checkAbort, type AgentContext, type Skill, type SkillResult } from "../context";
 import { diff, nodeLine, serialize } from "../observe";
@@ -103,6 +104,8 @@ interface Outcome {
   end?: SkillResult;
   image?: string;
 }
+
+const KIND_VI = { pay: "thanh toán / mua", delete: "xoá", send: "gửi / nộp" } as const;
 
 export class GeneralAgentSkill implements Skill {
   readonly name = "general";
@@ -297,10 +300,14 @@ export class GeneralAgentSkill implements Skill {
         break;
       }
       const node = "ref" in cmd && cmd.ref != null ? byRef.get(cmd.ref) : undefined;
-      if ((cmd.do === "click" || cmd.do === "dblclick" || (cmd.do === "press" && /enter/i.test(cmd.keys))) && s.confirmSensitive && isSensitiveLabel(node?.name)) {
-        const ok = await ctx.confirm(`Cho phép bấm "${node?.name}"? (hành động có thể thanh toán / xoá / gửi đi)`);
+      // Pay / delete / send: do it if the user asked, skip it if they said not to, otherwise ask.
+      const kind = cmd.do === "click" || cmd.do === "dblclick" || (cmd.do === "press" && /enter/i.test(cmd.keys)) ? actionKind(node?.name) : null;
+      if (kind) {
+        const consent = consentFor(kind, ctx.userMessages.at(-1) || "");
+        const ok = consent === "yes" || (consent === "ask" && (await ctx.confirm(`Bấm "${node?.name}"? Bạn chưa yêu cầu bước ${KIND_VI[kind]} này.`)));
         if (!ok) {
-          lines.push(`${i + 1}. ${cmd.do} [${(cmd as { ref?: number }).ref}] declined by the user. Don't retry it.`);
+          lines.push(`${i + 1}. ${cmd.do} [${(cmd as { ref?: number }).ref}] "${node?.name}": ${consent === "no" ? "the user's request says not to do this" : "declined by the user"}. Don't retry it.`);
+          ctx.emit({ type: "step", text: `Không bấm "${node?.name}" (${consent === "no" ? "theo yêu cầu của bạn" : "bạn từ chối"})`, ok: false, icon: "warn" });
           break;
         }
       }

@@ -33,7 +33,6 @@ await ui.evaluate(() =>
       providers: [{ id: "p", name: "mock", preset: "custom", protocol: "openai", baseUrl: "http://localhost:5199/v1", apiKey: "" }],
       models: [{ id: "m1", label: "9Router Turbo", providerId: "p", model: "mock" }, { id: "m2", label: "9Router Normal", providerId: "p", model: "mock" }],
       activeModelId: "m1",
-      autoSubmit: true,
     },
   }),
 );
@@ -52,7 +51,7 @@ for (const theme of ["dark", "light"]) {
     await ui.screenshot({ path: path.join(OUT, `${theme}-1c-model-menu.png`) });
     await ui.keyboard.press("Escape");
     await ui.click("textarea");
-    await ui.fill("textarea", "Làm bài khảo sát này giúp tôi. Tên tôi là Nguyen Van A.");
+    await ui.fill("textarea", "Làm bài khảo sát này rồi nộp. Tên tôi là Nguyen Van A.");
     await ui.click("button.primary");
     // Extension pages forbid eval, so poll from Node instead of waitForFunction.
     for (const end = Date.now() + 30000; Date.now() < end && !(await ui.evaluate(() => document.documentElement.dataset.metrics)); ) await ui.waitForTimeout(150);

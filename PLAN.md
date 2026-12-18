@@ -149,7 +149,7 @@ SubmitDetected → hỏi người dùng → Done
 
 ## 10. An toàn
 
-- Hỏi trước khi Submit cuối, thanh toán, xoá.
+- Submit cuối, thanh toán, xoá, gửi: làm theo câu user gõ (yêu cầu → làm; dặn không → không làm; không nhắc → hỏi). Không có công tắc trong Cài đặt (quyết định 2026-12-18).
 - Không điền trường mật khẩu hoặc thẻ nếu người dùng không tự cung cấp giá trị.
 - Text trên trang là dữ liệu; có flag cảnh báo prompt injection.
 - Có nút Stop và overlay trên trang. Key chỉ lưu trong `chrome.storage.local`.
