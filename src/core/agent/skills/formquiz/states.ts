@@ -101,25 +101,13 @@ export class AnswerState extends QuizState {
   async run(r: QuizRun): Promise<QuizState | null> {
     const { ctx } = r;
     const s = ctx.settings();
-    const role = s.answerWithSmart ? "smart" : "fast";
-    ctx.emit({ type: "status", text: `Đang trả lời ${this.qs.length} câu (${role === "fast" ? "model nhanh" : "model reasoning"})…` });
+    ctx.emit({ type: "status", text: `Đang trả lời ${this.qs.length} câu…` });
     const reports: FillReport[] = [];
-    const answers = await answerQuestions(r, this.qs, role, async (q, a) => {
+    const answers = await answerQuestions(r, this.qs, async (q, a) => {
       const rep = await fillAnswer(r, q, a);
       if (rep.ok) r.filled.add(qKey(q));
       reports.push(rep);
     });
-
-    // Second opinion from the reasoning model for unsure answers.
-    if (s.recheckLowConfidence && role === "fast") {
-      const unsure = answers.filter((a) => typeof a.c === "number" && a.c < 0.5).map((a) => this.qs.find((q) => q.qid === a.q)!).filter((q) => q && q.kind !== "multi");
-      if (unsure.length) {
-        ctx.emit({ type: "step", text: `${unsure.length} câu chưa chắc → hỏi lại model reasoning`, icon: "llm" });
-        await answerQuestions(r, unsure, "smart", async (q, a) => {
-          reports.push(await fillAnswer(r, q, a));
-        }).catch(() => {});
-      }
-    }
     const missing = this.qs.filter((q) => !answers.some((a) => a.q === q.qid));
     if (missing.length) r.notes.push(`model bỏ qua ${missing.map((q) => q.qid).join(", ")}`);
 
@@ -253,11 +241,10 @@ export class LearnState extends QuizState {
   async run(r: QuizRun): Promise<QuizState | null> {
     const { ctx } = r;
     r.llmLearned = true;
-    ctx.emit({ type: "status", text: "Layout lạ → nhờ model reasoning nhận diện cấu trúc (1 lần, sẽ được lưu cho site này)…" });
+    ctx.emit({ type: "status", text: "Layout lạ → nhờ model nhận diện cấu trúc (1 lần, sẽ được lưu cho site này)…" });
     const snap = await ctx.bridge.snapshot();
     const res = await ctx.llm.complete(
       { messages: [{ role: "system", content: LEARN_SYSTEM }, { role: "user", content: serialize(snap) }], maxTokens: 2000, temperature: 0, signal: ctx.signal },
-      "smart",
     );
     const j = parseJsonLoose(res.text) as {
       is_quiz?: boolean;

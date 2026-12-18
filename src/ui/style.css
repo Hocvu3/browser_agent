@@ -1,4 +1,4 @@
-:root {
+:root, :root[data-theme=dark] {
   --bg: #0b0d12;
   --panel: #12151c;
   --line: #232838;
@@ -10,9 +10,8 @@
   --warn: #f59e0b;
   color-scheme: dark;
 }
-@media (prefers-color-scheme: light) {
-  :root { --bg: #f7f8fb; --panel: #fff; --line: #e3e6ee; --text: #151821; --muted: #667085; color-scheme: light; }
-}
+:root[data-theme=light] { --bg: #f7f8fb; --panel: #fff; --line: #e3e6ee; --text: #151821; --muted: #667085; color-scheme: light; }
+.top select.model { width: auto; max-width: 170px; padding: 3px 6px; font-size: 12px; border-radius: 999px; }
 * { box-sizing: border-box; }
 html, body, #app { height: 100%; margin: 0; }
 body { font: 13px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }

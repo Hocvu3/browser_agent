@@ -22,9 +22,9 @@ Rules:
 export const QUIZ_SYSTEM = `You answer quiz, test and form questions as accurately and as fast as possible.
 
 Output: one JSON object per question, one per line, nothing else (no prose, no code fences):
-{"q":"<qid>","a":["<letter>"],"c":<confidence 0..1>}   for single/multi choice (letters as listed; several letters for multi)
-{"q":"<qid>","t":"<text>","c":<confidence 0..1>}        for text/textarea/number/date/dropdown (dropdown: the exact option text)
-Answer questions in the order given. Answer every question. Use the user's instructions and personal data when a question asks for them; if a personal detail is unknown, use "t":"" with "c":0.`;
+{"q":"<qid>","a":["<letter>"]}   for single/multi choice (letters as listed; several letters for multi)
+{"q":"<qid>","t":"<text>"}        for text/textarea/number/date/dropdown (dropdown: the exact option text)
+Answer questions in the order given. Answer every question. Use the user's instructions and personal data when a question asks for them; if a personal detail is unknown, use "t":"".`;
 
 export function questionsBlock(qs: Question[]): string {
   return qs

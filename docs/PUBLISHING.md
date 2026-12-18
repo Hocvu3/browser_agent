@@ -42,7 +42,7 @@ Built for speed:
 • The page state is sent with your request and only changes are sent after each action — no wasted "read the page" calls.
 • Many actions per model call; actions start while the model is still answering.
 • Forms, surveys and quizzes: every visible question answered in one call, filled as the answer streams in. Layouts are learnt per site.
-• Two model roles: a fast model for actions, a reasoning model only when needed.
+• Pick any model from the header, like choosing between a fast and a reasoning model; it never switches on its own.
 
 Private by design: your API keys and settings stay in your browser. Page content is sent only to the model provider you configured, only when you run a task. No account, no analytics.
 

@@ -12,7 +12,6 @@ export interface Answer {
   q: string;
   a?: string[];
   t?: string;
-  c?: number;
 }
 
 export interface FillReport {
@@ -25,7 +24,7 @@ export interface FillReport {
 }
 
 /** Ask the model; call `onAnswer` for each answer while streaming. */
-export async function answerQuestions(run: QuizRun, qs: Question[], role: "fast" | "smart", onAnswer: (q: Question, a: Answer) => Promise<void>): Promise<Answer[]> {
+export async function answerQuestions(run: QuizRun, qs: Question[], onAnswer: (q: Question, a: Answer) => Promise<void>): Promise<Answer[]> {
   const { ctx } = run;
   const pm = run.pm!;
   const parser = new JsonObjectStream();
@@ -49,10 +48,8 @@ export async function answerQuestions(run: QuizRun, qs: Question[], role: "fast"
       ],
       maxTokens: Math.min(4096, 120 + qs.length * 90 + qs.filter((q) => q.kind === "textarea").length * 400),
       temperature: 0,
-      reasoning: role === "fast" ? "off" : "high",
       signal: ctx.signal,
     },
-    role,
     { onText: (d) => parser.push(d).forEach(handle) },
   );
   await chain;
@@ -71,7 +68,6 @@ function normalize(obj: unknown): Answer | null {
   else if (typeof ans === "string" && /^[A-Za-z](\s*,\s*[A-Za-z])*$/.test(ans.trim())) a.a = ans.split(",").map((x) => x.trim());
   if (o.t != null || o.text != null) a.t = String(o.t ?? o.text);
   else if (typeof ans === "string" && !a.a) a.t = ans;
-  if (typeof o.c === "number") a.c = o.c;
   return a;
 }
 

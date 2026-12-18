@@ -45,13 +45,15 @@ await panel.goto(`chrome-extension://${extId}/sidepanel.html`);
 const settings = REAL
   ? {
       providers: [{ id: "p_9router", name: "9router", preset: "9router", protocol: "openai", baseUrl: process.env.ROUTER_URL || "http://localhost:20128/v1", apiKey: process.env.ROUTER_KEY || "" }],
-      roles: { fast: { providerId: "p_9router", model: process.env.FAST || "9Router_Turbo" }, smart: { providerId: "p_9router", model: process.env.SMART || "9Router_Normal" } },
+      models: [{ id: "m", label: "eval", providerId: "p_9router", model: process.env.MODEL || "9Router_Turbo" }],
+      activeModelId: "m",
     }
   : {
       providers: [{ id: "p_mock", name: "mock", preset: "custom", protocol: "openai", baseUrl: "http://localhost:5199/v1", apiKey: "" }],
-      roles: { fast: { providerId: "p_mock", model: "mock-fast" }, smart: { providerId: "p_mock", model: "mock-smart" } },
+      models: [{ id: "m", label: "mock", providerId: "p_mock", model: "mock-fast" }],
+      activeModelId: "m",
     };
-await panel.evaluate((s) => chrome.storage.local.set({ fa_settings: { ...s, autoSubmit: true, cdpMode: "fallback", recheckLowConfidence: false } }), settings);
+await panel.evaluate((s) => chrome.storage.local.set({ fa_settings: { ...s, autoSubmit: true, cdpMode: "fallback" } }), settings);
 
 const only = process.argv[2];
 const results = [];
@@ -83,6 +85,29 @@ for (const c of CASES.filter((c) => !only || c.site.includes(only))) {
   results.push({ site: c.site, pass, score: result ? `${result.score ?? ""}/${result.total ?? ""}` : "-", ms, metrics: metrics.replace("⏱ ", "") });
   console.log(`${pass ? "PASS" : "FAIL"}  ${c.site.padEnd(22)} score=${results.at(-1).score}  ${ms}ms  ${results.at(-1).metrics}`);
   if (!pass || process.env.VERBOSE) console.log(log.split("\n").map((l) => "      " + l).join("\n"));
+  await ui.close();
+  await page.close();
+}
+if (!only || "theme".includes(only)) {
+  // Theme "auto" follows the site: dark page → dark panel, light page → light panel.
+  const page = await ctx.newPage();
+  await page.goto(`${BASE}/dark.html`);
+  const tabId = await panel.evaluate(async (url) => (await chrome.tabs.query({ url })).at(0)?.id, page.url());
+  const ui = await ctx.newPage();
+  await ui.goto(`chrome-extension://${extId}/sidepanel.html?tabId=${tabId}`);
+  // Poll from Node: in-page waits stall while the panel tab is in the background.
+  const themeIs = async (t) => {
+    for (const end = Date.now() + 8000; Date.now() < end; await new Promise((r) => setTimeout(r, 200))) {
+      if ((await ui.evaluate(() => document.documentElement.dataset.theme)) === t) return true;
+    }
+    return false;
+  };
+  const dark = await themeIs("dark");
+  await page.goto(`${BASE}/hello.html`);
+  const light = await themeIs("light");
+  const pass = dark && light;
+  results.push({ site: "theme-auto", pass, score: `${+dark + +light}/2`, ms: 0, metrics: "" });
+  console.log(`${pass ? "PASS" : "FAIL"}  ${"theme-auto".padEnd(22)} dark site→${dark ? "dark" : "✗"}, light site→${light ? "light" : "✗"}`);
   await ui.close();
   await page.close();
 }

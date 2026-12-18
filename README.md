@@ -14,7 +14,8 @@ Mục tiêu thiết kế là **ít lượt gọi LLM nhất có thể** mà vẫ
 | Quiz/form: heuristic local nhận diện câu hỏi; **mọi câu trên trang được trả lời trong 1 lượt gọi**; câu nào stream xong đáp án thì điền ngay | Mỗi trang tốn 1 lượt gọi |
 | Cache layout theo site (SiteProfile) | Lần sau trên cùng site, hiểu layout tốn 0 lượt gọi |
 | CDP (trusted input) tự bật khi trang bỏ qua sự kiện giả lập | Chạy được cả site chống bot |
-| Hai vai trò model: **fast** cho các bước hành động, **smart** (reasoning) cho layout lạ, câu khó, và khi agent bị kẹt | Vừa nhanh vừa chắc |
+| **Bạn tự chọn model** ở đầu side panel (như chọn Opus hay Sonnet); không tự động đổi model | Biết chắc model nào đang chạy |
+| Theme Auto lấy theo site đang mở, hoặc cố định Dark/Light | Panel hợp màu với trang |
 
 ## Bắt đầu nhanh
 
@@ -26,8 +27,9 @@ npm run build          # → .output/chrome-mv3
 1. Mở `chrome://extensions` và bật **Developer mode**.
 2. Bấm **Load unpacked**, chọn thư mục `.output/chrome-mv3`.
 3. Bấm icon ⚡ (hoặc **Alt+Shift+F**) để mở side panel.
-4. Vào **Settings**: điền URL và API key 9router, chọn model **fast** và **smart**, bấm **Benchmark** để kiểm tra, rồi bấm **Lưu**.
-5. Mở một trang bất kỳ, gõ yêu cầu vào chat, ví dụ "làm bài quiz này", "tóm tắt trang này", "điền form với tên …".
+4. Vào **Settings**: điền URL và API key 9router, thêm hoặc sửa danh sách **Models** (có sẵn 9Router Turbo và 9Router Normal), bấm **Benchmark** để kiểm tra, rồi bấm **Lưu**.
+5. Chọn model ở ô đầu side panel.
+6. Mở một trang bất kỳ, gõ yêu cầu vào chat, ví dụ "làm bài quiz này", "tóm tắt trang này", "điền form với tên …".
 
 Hướng dẫn sử dụng chi tiết: [docs/GUIDE.md](docs/GUIDE.md)
 

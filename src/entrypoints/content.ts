@@ -9,6 +9,7 @@ import { execCommand, pointOf, verify } from "../core/action/dom-driver";
 import { hideOverlay, highlight, showOverlay } from "../core/perception/overlay";
 import { cssPath, refs } from "../core/perception/dom";
 import { learnProfile } from "../core/perception/learn";
+import { pageTheme } from "../core/perception/theme";
 
 type Handlers = { [M in ContentMethod]: (req: ContentRpc[M]["req"]) => ContentRpc[M]["res"] | Promise<ContentRpc[M]["res"]> };
 
@@ -51,6 +52,7 @@ export default defineContentScript({
       learn: (req) => learnProfile(req.groups, req.controls),
       readText: (req) => readText(req.maxChars),
       find: (req) => ({ nodes: findNodes(req.query, req.limit) }),
+      theme: () => ({ theme: pageTheme() }),
     };
 
     chrome.runtime.onMessage.addListener((msg: RpcEnvelope & { frameId?: number }, _sender, sendResponse) => {

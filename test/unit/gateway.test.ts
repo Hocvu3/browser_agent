@@ -1,5 +1,5 @@
 import { LLMGateway } from "../../src/core/llm/gateway";
-import { DEFAULT_SETTINGS } from "../../src/shared/settings";
+import { DEFAULT_SETTINGS, normalizeSettings } from "../../src/shared/settings";
 
 function sse(text: string): Response {
   const body = `data: ${JSON.stringify({ choices: [{ delta: { content: text } }] })}\n\ndata: [DONE]\n\n`;
@@ -14,20 +14,30 @@ describe("LLMGateway", () => {
       { id: "a", name: "a", preset: "custom", protocol: "openai" as const, baseUrl: "http://a/v1", apiKey: "" },
       { id: "b", name: "b", preset: "custom", protocol: "openai" as const, baseUrl: "http://b/v1", apiKey: "" },
     ],
-    roles: { fast: { providerId: "a", model: "fast" }, smart: { providerId: "b", model: "smart" } },
+    models: [
+      { id: "ma", label: "A", providerId: "a", model: "model-a" },
+      { id: "mb", label: "B", providerId: "b", model: "model-b" },
+    ],
+    activeModelId: "mb",
   };
 
-  it("falls back to the other role when the first provider fails", async () => {
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => (String(url).startsWith("http://a") ? new Response("down", { status: 503 }) : sse("from b")));
-    const gw = new LLMGateway(settings);
-    const r = await gw.complete({ messages: [{ role: "user", content: "x" }] }, "fast");
-    expect(r.text).toBe("from b");
-    expect(r.provider).toBe("b");
-    expect(gw.stats.some((s) => !s.ok)).toBe(true);
+  it("uses exactly the model the user picked", async () => {
+    const f = vi.spyOn(globalThis, "fetch").mockImplementation(async () => sse("hi"));
+    const r = await new LLMGateway(settings).complete({ messages: [{ role: "user", content: "x" }] });
+    expect(r.model).toBe("model-b");
+    expect(String(f.mock.calls[0][0])).toContain("http://b/v1");
   });
 
-  it("does not fall back on bad requests", async () => {
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ error: { message: "bad" } }), { status: 400 }));
-    await expect(new LLMGateway(settings).complete({ messages: [] }, "fast")).rejects.toMatchObject({ kind: "bad_request" });
+  it("never switches to another model when the picked one fails", async () => {
+    const f = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ error: { message: "bad" } }), { status: 400 }));
+    await expect(new LLMGateway(settings).complete({ messages: [] })).rejects.toMatchObject({ kind: "bad_request" });
+    expect(f.mock.calls.every((c) => String(c[0]).startsWith("http://b"))).toBe(true);
+  });
+
+  it("migrates v0.1 fast/smart roles into a model list", () => {
+    const s = normalizeSettings({ roles: { fast: { providerId: "a", model: "x" }, smart: { providerId: "a", model: "y" } }, answerWithSmart: true });
+    expect(s.models.map((m) => m.model)).toEqual(["x", "y"]);
+    expect(s.activeModelId).toBe(s.models[0].id);
+    expect("roles" in s).toBe(false);
   });
 });

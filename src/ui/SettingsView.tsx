@@ -3,7 +3,9 @@ import { LLMGateway } from "../core/llm/gateway";
 import { getPreset, PRESETS } from "../core/llm/presets";
 import { createAdapter } from "../core/llm/registry";
 import type { ProviderConfig } from "../core/llm/types";
-import type { ModelRole, Settings } from "../shared/settings";
+import type { ModelEntry, Settings } from "../shared/settings";
+
+const uid = (p: string) => `${p}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
 
 export function SettingsView({ settings, onSave }: { settings: Settings; onSave: (s: Settings) => Promise<void> }) {
   const [s, setS] = useState<Settings>(settings);
@@ -13,12 +15,22 @@ export function SettingsView({ settings, onSave }: { settings: Settings; onSave:
 
   const upd = (patch: Partial<Settings>) => setS((x) => ({ ...x, ...patch }));
   const updProv = (id: string, patch: Partial<ProviderConfig>) => upd({ providers: s.providers.map((p) => (p.id === id ? { ...p, ...patch } : p)) });
+  const updModel = (id: string, patch: Partial<ModelEntry>) => upd({ models: s.models.map((m) => (m.id === id ? { ...m, ...patch } : m)) });
   const note = (k: string, v: string) => setMsg((m) => ({ ...m, [k]: v }));
 
   function addProvider(presetId: string) {
     const pr = getPreset(presetId);
-    const id = `p_${presetId}_${Date.now().toString(36)}`;
-    upd({ providers: [...s.providers, { id, name: pr.name, preset: pr.id, protocol: pr.protocol, baseUrl: pr.baseUrl, apiKey: "", headers: pr.headers }] });
+    upd({ providers: [...s.providers, { id: uid("p"), name: pr.name, preset: pr.id, protocol: pr.protocol, baseUrl: pr.baseUrl, apiKey: "", headers: pr.headers }] });
+  }
+
+  function addModel(providerId = s.providers[0]?.id || "", model = "", label = "") {
+    upd({ models: [...s.models, { id: uid("m"), label: label || model || "Model mới", providerId, model, reasoning: "default" }] });
+  }
+
+  function addSuggested(p: ProviderConfig) {
+    const pr = getPreset(p.preset);
+    const ids = [pr.suggest.fast, pr.suggest.smart].filter((x): x is string => !!x && !s.models.some((m) => m.providerId === p.id && m.model === x));
+    upd({ models: [...s.models, ...ids.map((model) => ({ id: uid("m"), label: model, providerId: p.id, model, reasoning: "default" as const }))] });
   }
 
   async function fetchModels(p: ProviderConfig) {
@@ -32,57 +44,82 @@ export function SettingsView({ settings, onSave }: { settings: Settings; onSave:
     }
   }
 
-  async function bench(role: ModelRole) {
-    note(role, "Đang đo…");
+  async function bench(m: ModelEntry) {
+    note(m.id, "Đang đo…");
     try {
-      const r = await new LLMGateway(s).benchmark(role);
-      note(role, `✓ ${r.model}: TTFT ${r.ttft}ms · tổng ${r.ms}ms · ~${r.tokPerSec} tok/s`);
+      const r = await new LLMGateway(s).benchmark(m.id);
+      note(m.id, `✓ TTFT ${r.ttft}ms · tổng ${r.ms}ms · ~${r.tokPerSec} tok/s`);
     } catch (e) {
-      note(role, `✗ ${(e as Error).message}`);
+      note(m.id, `✗ ${(e as Error).message}`);
     }
   }
 
-  function setRole(role: ModelRole, patch: Partial<Settings["roles"][ModelRole]>) {
-    upd({ roles: { ...s.roles, [role]: { ...s.roles[role], ...patch } } });
-  }
-
   async function save() {
-    await onSave(s);
+    if (!s.models.length) {
+      setSaved("Cần ít nhất 1 model");
+      return;
+    }
+    // The model picked in the header meanwhile wins, unless it was deleted here.
+    const active = s.models.some((m) => m.id === settings.activeModelId) ? settings.activeModelId : s.models[0].id;
+    await onSave({ ...s, activeModelId: active });
     setSaved("Đã lưu ✓");
     setTimeout(() => setSaved(""), 1500);
   }
 
-  const allModels = (pid: string) => models[pid] || [];
-
   return (
     <div class="page">
       <div class="card">
-        <h3>Model theo vai trò</h3>
+        <h3>Models</h3>
         <p class="muted">
-          <b>fast</b>: các bước hành động và trả lời quiz (cần nhanh). <b>smart</b>: model reasoning, chậm mà chắc. Dùng để nhận diện layout lạ, hỏi lại câu chưa chắc, và làm fallback khi model fast lỗi.
+          Danh sách model để chọn ở ô đầu side panel (giống chọn Opus hay Sonnet). Mọi việc đều chạy bằng đúng model đang chọn: không tự chuyển model, kể cả khi lỗi.
         </p>
-        {(["fast", "smart"] as ModelRole[]).map((role) => (
-          <div key={role}>
-            <label>{role === "fast" ? "Fast (nhanh)" : "Smart (reasoning)"}</label>
+        {s.models.map((m) => (
+          <div key={m.id} style="border-top:1px solid var(--line);padding-top:8px;margin-top:8px">
             <div class="grid2">
-              <select value={s.roles[role].providerId} onChange={(e) => setRole(role, { providerId: (e.target as HTMLSelectElement).value })}>
-                {s.providers.map((p) => (
-                  <option key={p.id} value={p.id}>{p.name}</option>
-                ))}
-              </select>
-              <input list={`models-${role}`} value={s.roles[role].model} placeholder="model id" onInput={(e) => setRole(role, { model: (e.target as HTMLInputElement).value })} />
-              <datalist id={`models-${role}`}>
-                {allModels(s.roles[role].providerId).map((m) => (
-                  <option key={m} value={m} />
-                ))}
-              </datalist>
+              <div>
+                <label>Tên hiển thị</label>
+                <input value={m.label} onInput={(e) => updModel(m.id, { label: (e.target as HTMLInputElement).value })} />
+              </div>
+              <div>
+                <label>Provider</label>
+                <select value={m.providerId} onChange={(e) => updModel(m.id, { providerId: (e.target as HTMLSelectElement).value })}>
+                  {s.providers.map((p) => (
+                    <option key={p.id} value={p.id}>{p.name}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label>Model id</label>
+                <input list={`ml-${m.id}`} value={m.model} placeholder="vd. 9Router_Turbo" onInput={(e) => updModel(m.id, { model: (e.target as HTMLInputElement).value })} />
+                <datalist id={`ml-${m.id}`}>
+                  {(models[m.providerId] || []).map((x) => (
+                    <option key={x} value={x} />
+                  ))}
+                </datalist>
+              </div>
+              <div>
+                <label>Reasoning</label>
+                <select value={m.reasoning || "default"} onChange={(e) => updModel(m.id, { reasoning: (e.target as HTMLSelectElement).value as ModelEntry["reasoning"] })}>
+                  <option value="default">Mặc định của model</option>
+                  <option value="off">Tắt / tối thiểu</option>
+                  <option value="low">Thấp</option>
+                  <option value="high">Cao</option>
+                </select>
+              </div>
             </div>
             <div class="inline" style="margin-top:6px">
-              <button onClick={() => bench(role)}>Benchmark</button>
-              <span class="muted">{msg[role]}</span>
+              <button onClick={() => bench(m)}>Benchmark</button>
+              <button onClick={() => upd({ models: s.models.filter((x) => x.id !== m.id) })} disabled={s.models.length <= 1}>Xoá</button>
+              <span class="muted">{msg[m.id]}{settings.activeModelId === m.id ? " · đang dùng" : ""}</span>
             </div>
           </div>
         ))}
+        <div style="margin-top:10px">
+          <button onClick={() => addModel()}>+ Thêm model</button>
+        </div>
+        <p class="muted">
+          "Reasoning" chỉ có tác dụng với provider hỗ trợ tham số này (OpenAI, OpenRouter). Với 9router, hãy chọn combo hoặc model tương ứng.
+        </p>
       </div>
 
       <div class="card">
@@ -118,11 +155,7 @@ export function SettingsView({ settings, onSave }: { settings: Settings; onSave:
               {pr.help && <p class="muted">{pr.help}</p>}
               <div class="inline" style="margin-top:6px">
                 <button onClick={() => fetchModels(p)}>Lấy danh sách model</button>
-                {pr.suggest.fast && (
-                  <button onClick={() => upd({ roles: { fast: { providerId: p.id, model: pr.suggest.fast! }, smart: { providerId: p.id, model: pr.suggest.smart || pr.suggest.fast! } } })}>
-                    Dùng gợi ý
-                  </button>
-                )}
+                {(pr.suggest.fast || pr.suggest.smart) && <button onClick={() => addSuggested(p)}>+ Model gợi ý</button>}
                 <button onClick={() => upd({ providers: s.providers.filter((x) => x.id !== p.id) })} disabled={s.providers.length <= 1}>Xoá</button>
               </div>
               <div class="muted">{msg[p.id]}</div>
@@ -139,6 +172,16 @@ export function SettingsView({ settings, onSave }: { settings: Settings; onSave:
       </div>
 
       <div class="card">
+        <h3>Giao diện</h3>
+        <label>Theme</label>
+        <select value={s.theme} onChange={(e) => upd({ theme: (e.target as HTMLSelectElement).value as Settings["theme"] })}>
+          <option value="auto">Auto: theo màu của site đang mở</option>
+          <option value="dark">Dark</option>
+          <option value="light">Light</option>
+        </select>
+      </div>
+
+      <div class="card">
         <h3>Hành vi</h3>
         <label>Trusted input (CDP / chrome.debugger)</label>
         <select value={s.cdpMode} onChange={(e) => upd({ cdpMode: (e.target as HTMLSelectElement).value as Settings["cdpMode"] })}>
@@ -147,8 +190,6 @@ export function SettingsView({ settings, onSave }: { settings: Settings; onSave:
           <option value="off">Tắt</option>
         </select>
         {[
-          ["answerWithSmart", "Trả lời quiz bằng model reasoning (chính xác hơn, chậm hơn)"],
-          ["recheckLowConfidence", "Hỏi lại model reasoning cho câu model nhanh chưa chắc"],
           ["autoSubmit", "Tự bấm Nộp bài / Submit cuối mà không hỏi"],
           ["confirmSensitive", "Hỏi trước khi bấm nút thanh toán / mua / xoá / gửi"],
           ["vision", "Cho agent chụp màn hình (cần model có vision)"],

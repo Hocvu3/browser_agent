@@ -54,7 +54,9 @@ if (fs.existsSync(path.join(EXT, "manifest.json"))) {
     chrome.storage.local.set({
       fa_settings: {
         providers: [{ id: "p", name: "9router", preset: "custom", protocol: "openai", baseUrl: "http://localhost:5199/v1", apiKey: "" }],
-        roles: { fast: { providerId: "p", model: "9Router_Turbo" }, smart: { providerId: "p", model: "9Router_Normal" } },
+        models: [{ id: "m1", label: "9Router Turbo", providerId: "p", model: "9Router_Turbo" }, { id: "m2", label: "9Router Normal", providerId: "p", model: "9Router_Normal" }],
+        activeModelId: "m1",
+        theme: "dark",
         autoSubmit: false,
       },
     }),

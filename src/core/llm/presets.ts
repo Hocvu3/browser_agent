@@ -21,7 +21,7 @@ export interface Preset {
   protocol: ProtocolKind;
   baseUrl: string;
   needsKey: boolean;
-  /** Suggested model ids for the fast and smart roles. */
+  /** Suggested model ids (a quick one and a stronger one) for "+ Model gợi ý". */
   suggest: { fast?: string; smart?: string };
   headers?: Record<string, string>;
   quirks: PresetQuirks;

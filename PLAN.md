@@ -16,7 +16,7 @@ Có site tự chuyển câu, có site phải bấm Next/Check; agent phải xử
 | Hiểu form/quiz | Heuristic chạy local trước, LLM chỉ khi không chắc, rồi **cache cấu trúc theo site** | Từ lần thứ 2 trên cùng site, hiểu layout tốn 0 lượt gọi |
 | Trả lời | Gom mọi câu đang hiển thị vào 1 lượt gọi, output JSON theo schema, vừa nhận stream vừa điền | 1 lượt gọi mỗi trang |
 | Provider | `LLMGateway` (Facade), chuỗi middleware, Adapter cho từng provider | Thêm provider mới chỉ cần viết thêm adapter |
-| Model qua 9router | 2 vai trò: **fast** (gợi ý `9Router_Turbo`) và **smart/reasoning** (gợi ý `9Router_Normal`), đổi được trong Settings | fast cho các bước hành động; smart cho lập kế hoạch, sửa lỗi, câu khó |
+| Model qua 9router | Danh sách model do user tự chọn ở header (mặc định `9Router_Turbo`, `9Router_Normal`) | Không tự động chuyển model (quyết định 2026-12-18): user chọn thủ công, như chọn Opus hay Sonnet |
 | CdpDriver | **Bật** (quyền `debugger`) | Sự kiện thật (`isTrusted=true`) khi site bỏ qua sự kiện giả lập |
 | Watch-rule | DSL dạng JSON (v2) | Chrome Web Store cấm chạy code từ xa |
 
@@ -80,10 +80,10 @@ Fixture là bản mô phỏng layout, không sao chép branding. Chúng nằm tr
 | Module | Pattern | Vai trò |
 |---|---|---|
 | `core/llm/adapters/*` | **Adapter** | Chuyển request chuẩn nội bộ sang format từng provider và ngược lại |
-| `core/llm/gateway` | **Facade** | `gateway.chat(req, {role:"fast"})` |
+| `core/llm/gateway` | **Facade** | `gateway.complete(req)`: dùng model đang chọn |
 | `core/llm/middleware/*` | **Chain of Responsibility / Decorator** | Timeout, retry, fallback, metrics |
 | `core/llm/registry` | **Factory + Registry** | Tạo adapter từ cấu hình |
-| `core/llm/routing` | **Strategy** | Vai trò `fast` / `smart` → provider và model |
+| `shared/settings` | **Registry** | Danh sách `models` + `activeModelId` → provider và model |
 | `core/perception/extractors/*` | **Strategy + Chain** | Profile, native, ARIA, structural, LLM. Extractor nào chắc chắn nhất thì thắng |
 | `core/action/commands` | **Command** | Hành động là object serialize được: gom lô, log, cache |
 | `core/action/drivers/*` | **Strategy** | DomDriver (nhanh), CdpDriver (sự kiện thật) |
@@ -183,9 +183,10 @@ Xem `docs/PUBLISHING.md`.
 
 | Mốc | Trạng thái |
 |---|---|
-| M0–M6 | Xong. Gateway và adapter, snapshot/diff, shadow DOM và iframe, DomDriver và CdpDriver, agent tổng quát (gom lô, `read_text`, `find`, đa tab, screenshot, tự chuyển sang smart khi thất bại), FormQuiz state machine, SiteProfile học và tự sửa |
+| M0–M6 | Xong. Gateway và adapter, snapshot/diff, shadow DOM và iframe, DomDriver và CdpDriver, agent tổng quát (gom lô, `read_text`, `find`, đa tab, screenshot), FormQuiz state machine, SiteProfile học và tự sửa |
 | M7 | Phần lớn xong: safety, UI, privacy policy, icon và ảnh store, tài liệu, CI và release workflow. Còn lại: nộp bản Unlisted |
-| Test | Unit 16/16. E2E 7/7 trên fixture (mock LLM). Eval với 9router thật cần `ROUTER_KEY` |
+| Model | Chọn thủ công ở header; bỏ cả 5 cơ chế tự chuyển (Learn bằng smart, hỏi lại câu chưa chắc, trả lời bằng smart, leo thang khi thất bại, fallback khi lỗi). Theme Auto/Dark/Light, Auto theo site |
+| Test | Unit 17/17. E2E 8/8 trên fixture (mock LLM). Eval với 9router thật cần `ROUTER_KEY` |
 | Còn lại | ActionCache (phát lại chuỗi hành động), watch-rule DSL, kéo-thả và matching, Firefox |
 
 ## 14. Tham khảo từ OpenSidekick (MIT)

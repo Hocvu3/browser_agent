@@ -30,12 +30,12 @@ src/
 Chat → AgentOrchestrator.run(text, mode, tabId)
    ├─ IntentRouter (regex + 1 lần đọc page model, không gọi LLM)
    ├─ GeneralAgentSkill
-   │    snapshot → [LLM fast: tools act/read_text/find/open_tab/answer_quiz/ask_user/finish]
+   │    snapshot → [model đang chọn: tools act/read_text/find/open_tab/answer_quiz/ask_user/finish]
    │    tool chạy ngay khi JSON stream xong → executor → settle → diff → lượt gọi kế tiếp
    └─ FormQuizSkill (state machine)
         Observe → Answer (1 lượt gọi, NDJSON stream, điền ngay) → Verify (CDP nếu cần)
         → Transition (fingerprint đổi? / Check / Next / Submit) → … → Done
-        Learn (smart, 1 lần cho mỗi site) · Stuck (GeneralAgentSkill tối đa 6 bước)
+        Learn (1 lần cho mỗi site) · Stuck (GeneralAgentSkill tối đa 6 bước)
 ```
 
 Side panel nói chuyện **trực tiếp** với content script của từng frame (`chrome.tabs.sendMessage` với `frameId`). Service worker không nằm trên đường đi nóng. `TabBridge` đánh số ref toàn cục cho phần tử ở mọi frame.

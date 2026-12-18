@@ -3,22 +3,26 @@
 
 import type { ProviderConfig } from "../core/llm/types";
 
-export type ModelRole = "fast" | "smart";
-
-export interface RoleTarget {
+/** A model the user saved and can pick in the side panel (like "Opus" / "Sonnet"). */
+export interface ModelEntry {
+  id: string;
+  /** Name shown in the picker. */
+  label: string;
   providerId: string;
   model: string;
+  /** Reasoning effort to request ("default" = don't send anything). */
+  reasoning?: "default" | "off" | "low" | "high";
 }
+
+export type ThemeMode = "auto" | "dark" | "light";
 
 export interface Settings {
   providers: ProviderConfig[];
-  roles: Record<ModelRole, RoleTarget>;
+  models: ModelEntry[];
+  /** The model every request uses. Picked by the user; never switched automatically. */
+  activeModelId: string;
   /** CDP (chrome.debugger) driver: fallback when synthetic events fail, always, or never. */
   cdpMode: "fallback" | "always" | "off";
-  /** Answer quiz questions with the smart model instead of the fast one. */
-  answerWithSmart: boolean;
-  /** Re-ask the smart model for answers the fast model was unsure about. */
-  recheckLowConfidence: boolean;
   /** Click the final submit button without asking. */
   autoSubmit: boolean;
   /** Ask before clicks that look like pay / buy / delete / send. */
@@ -29,6 +33,8 @@ export interface Settings {
   /** Quiet window used to decide that the page has settled after an action. */
   settleMs: number;
   temperature: number;
+  /** auto = follow the colours of the site in the active tab. */
+  theme: ThemeMode;
   language: "vi" | "en";
 }
 
@@ -43,32 +49,64 @@ export const DEFAULT_SETTINGS: Settings = {
       apiKey: "",
     },
   ],
-  roles: {
-    fast: { providerId: "p_9router", model: "9Router_Turbo" },
-    smart: { providerId: "p_9router", model: "9Router_Normal" },
-  },
+  models: [
+    { id: "m_turbo", label: "9Router Turbo", providerId: "p_9router", model: "9Router_Turbo", reasoning: "default" },
+    { id: "m_normal", label: "9Router Normal", providerId: "p_9router", model: "9Router_Normal", reasoning: "default" },
+  ],
+  activeModelId: "m_turbo",
   cdpMode: "fallback",
-  answerWithSmart: false,
-  recheckLowConfidence: true,
   autoSubmit: false,
   confirmSensitive: true,
   vision: true,
   maxSteps: 40,
   settleMs: 200,
   temperature: 0.2,
+  theme: "auto",
   language: "vi",
 };
 
 const KEY = "fa_settings";
 
+/** Settings saved by v0.1 had fast/smart roles: turn them into model entries. */
+function migrate(s: Record<string, unknown>): Partial<Settings> {
+  const roles = s.roles as Record<string, { providerId: string; model: string }> | undefined;
+  if (roles && !Array.isArray(s.models)) {
+    const models: ModelEntry[] = [];
+    for (const [k, t] of Object.entries(roles)) {
+      if (t?.model && !models.some((m) => m.providerId === t.providerId && m.model === t.model)) {
+        models.push({ id: `m_${k}`, label: t.model, providerId: t.providerId, model: t.model, reasoning: "default" });
+      }
+    }
+    if (models.length) {
+      s.models = models;
+      s.activeModelId = models[0].id;
+    }
+  }
+  delete s.roles;
+  delete s.answerWithSmart;
+  delete s.recheckLowConfidence;
+  return s as Partial<Settings>;
+}
+
+export function normalizeSettings(raw: unknown): Settings {
+  const s = migrate({ ...((raw as Record<string, unknown>) || {}) });
+  const out: Settings = { ...DEFAULT_SETTINGS, ...s };
+  if (!out.models.length) out.models = DEFAULT_SETTINGS.models;
+  if (!out.models.some((m) => m.id === out.activeModelId)) out.activeModelId = out.models[0].id;
+  return out;
+}
+
 export async function loadSettings(): Promise<Settings> {
   const got = await chrome.storage.local.get(KEY);
-  const s = got[KEY] as Partial<Settings> | undefined;
-  return { ...DEFAULT_SETTINGS, ...(s || {}), roles: { ...DEFAULT_SETTINGS.roles, ...(s?.roles || {}) } };
+  return normalizeSettings(got[KEY]);
 }
 
 export async function saveSettings(s: Settings): Promise<void> {
   await chrome.storage.local.set({ [KEY]: s });
+}
+
+export function activeModel(s: Settings): ModelEntry | undefined {
+  return s.models.find((m) => m.id === s.activeModelId) || s.models[0];
 }
 
 export function onSettingsChanged(cb: (s: Settings) => void): () => void {

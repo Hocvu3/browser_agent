@@ -31,14 +31,17 @@ Mở side panel, vào tab **Settings**.
    - Điền **API key** của 9router. Nếu 9router báo `401 Missing API key` nghĩa là bản 9router của bạn đang bật xác thực, bắt buộc phải có key.
    - Nếu 9router chạy trên máy khác hoặc server, sửa lại Base URL, ví dụ `https://router.example.com/v1`.
    - Bấm **Lấy danh sách model** để kiểm tra kết nối và nạp gợi ý tên model.
-2. **Model theo vai trò**:
-   - **Fast**: model nhanh. Dùng cho mọi bước hành động và để trả lời quiz. Gợi ý: `9Router_Turbo`, hoặc combo nhanh nhất bạn có.
-   - **Smart (reasoning)**: model chậm mà chắc. Dùng để nhận diện layout lạ (chỉ 1 lần cho mỗi site), hỏi lại câu model fast chưa chắc, gỡ khi agent thất bại 2 bước liên tiếp, và làm fallback khi model fast lỗi. Gợi ý: `9Router_Normal`, hoặc model reasoning của bạn.
-   - Nếu bạn có **hai key khác nhau** cho fast và reasoning: bấm **+ Thêm provider → 9router** để tạo provider thứ hai cùng URL nhưng khác key, rồi chọn provider tương ứng cho từng vai trò.
-3. Bấm **Benchmark** ở mỗi vai trò để đo TTFT (thời gian tới token đầu) và tốc độ token/giây. Vai trò fast nên có TTFT càng thấp càng tốt.
-4. Bấm **Lưu**.
+2. **Models**: danh sách model để chọn ở ô đầu side panel, giống chọn Opus hay Sonnet. Mặc định có sẵn `9Router Turbo` (nhanh) và `9Router Normal` (chậm mà chắc).
+   - Mỗi model gồm: tên hiển thị, provider, model id (gõ hoặc chọn từ danh sách đã lấy) và mức **Reasoning** (Mặc định / Tắt / Thấp / Cao; chỉ có tác dụng với provider hỗ trợ, như OpenAI hay OpenRouter).
+   - Bấm **+ Thêm model** để thêm. Nếu bạn có **hai key khác nhau** (vd. một key cho model nhanh, một key cho model reasoning): bấm **+ Thêm provider → 9router** để tạo provider thứ hai cùng URL nhưng khác key, rồi chọn provider đó cho model tương ứng.
+   - **Không có tự động chuyển model.** Mọi bước (hành động, trả lời quiz, nhận diện layout lạ) đều chạy bằng đúng model đang chọn. Nếu model lỗi, agent chỉ thử lại trên chính model đó rồi báo lỗi, không tự đổi sang model khác.
+3. Bấm **Benchmark** ở mỗi model để đo TTFT (thời gian tới token đầu) và tốc độ token/giây.
+4. **Giao diện**: **Auto** (mặc định) lấy theo màu của site đang mở: site nền tối thì panel tối, site nền sáng thì panel sáng; tự đổi khi bạn chuyển tab. Trang extension không đọc được (vd. `chrome://`) thì lấy theo cài đặt sáng/tối của hệ điều hành. Hoặc chọn cố định **Dark** / **Light**.
+5. Bấm **Lưu**.
 
-Các provider khác (OpenAI, Anthropic, OpenRouter, Groq, Gemini, DeepSeek, Ollama, LM Studio, Custom): chọn trong **+ Thêm provider**, điền key, rồi bấm **Dùng gợi ý** để điền sẵn model fast và smart.
+**Đổi model khi đang dùng:** chọn ở ô model đầu side panel. Task tiếp theo sẽ chạy bằng model đó. Gợi ý: dùng model nhanh cho quiz và việc thường; khi gặp trang khó hoặc câu cần suy luận thì tự chuyển sang model reasoning rồi chạy lại.
+
+Các provider khác (OpenAI, Anthropic, OpenRouter, Groq, Gemini, DeepSeek, Ollama, LM Studio, Custom): chọn trong **+ Thêm provider**, điền key, rồi bấm **+ Model gợi ý** để thêm sẵn model nhanh và model mạnh của provider đó.
 
 > **Ollama:** phải khởi động với `OLLAMA_ORIGINS="chrome-extension://*"`, nếu không sẽ bị lỗi 403.
 
@@ -73,7 +76,7 @@ Mở trang cần làm việc, mở side panel, gõ yêu cầu và nhấn Enter. 
 - Tự biết trang **tự chuyển câu** hay phải bấm **Next / Tiếp**, hay phải bấm **Check → Continue**. Hành vi đó được ghi nhớ cho từng site.
 - Gặp popup, nút "Bắt đầu làm bài", hoặc lỗi bắt buộc nhập, agent tổng quát sẽ xử lý vài bước rồi quay lại điền quiz.
 - **Nộp bài cuối luôn hỏi bạn trước**, trừ khi bạn bật "Tự bấm Nộp bài" trong Settings.
-- Layout lạ: model smart được gọi **1 lần** để nhận diện cấu trúc. Selector được lưu lại, nên các trang sau và lần sau không phải gọi nữa. Xem và xoá trong tab **Sites**.
+- Layout lạ: model đang chọn được gọi **1 lần** để nhận diện cấu trúc. Selector được lưu lại, nên các trang sau và lần sau không phải gọi nữa. Xem và xoá trong tab **Sites**.
 
 ### Đọc số liệu sau mỗi task
 
@@ -103,17 +106,17 @@ Một số site bỏ qua click giả lập (chỉ nhận `isTrusted`). Khi phát
 | Triệu chứng | Cách xử lý |
 |---|---|
 | `Auth failed (401)` | Sai hoặc thiếu API key của provider đó |
-| `Model can't call tools` | Model không hỗ trợ function calling. Agent tự chuyển sang giao thức JSON, nhưng nên chọn model hỗ trợ tools cho vai trò fast |
+| `Model can't call tools` | Model không hỗ trợ function calling. Agent tự chuyển sang giao thức JSON, nhưng nên chọn model hỗ trợ tools |
 | `Can't access this page` | Trang `chrome://`, Chrome Web Store, hoặc trang PDF nội bộ: extension không được phép đọc |
 | Quiz trả lời xong nhưng không chuyển câu | Xem log: agent đã bấm nút nào. Có thể do nút Next có nhãn lạ. Agent tổng quát sẽ thử, hoặc bạn gõ "bấm nút X rồi làm tiếp" |
 | Profile site học sai | Vào tab **Sites** và xoá profile của site đó. Lần sau agent sẽ học lại |
-| 9router chậm hoặc timeout | Benchmark lại, đổi combo nhanh hơn cho vai trò fast. Timeout mặc định: 45s chờ token đầu, 30s nếu stream bị treo |
+| 9router chậm hoặc timeout | Benchmark lại, rồi chọn combo nhanh hơn ở ô model. Timeout mặc định: 45s chờ token đầu, 30s nếu stream bị treo |
 
 ## 7. Chạy eval với model thật
 
 ```bash
 npm run build
-LLM=9router ROUTER_KEY=sk-... FAST=9Router_Turbo SMART=9Router_Normal npm run test:e2e
+LLM=9router ROUTER_KEY=sk-... MODEL=9Router_Turbo npm run test:e2e
 # thêm ROUTER_URL=... nếu 9router không ở localhost:20128
 # chạy 1 site: npm run test:e2e -- tiles      · xem log chi tiết: VERBOSE=1 · xem trình duyệt: HEADED=1
 ```

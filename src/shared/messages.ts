@@ -23,6 +23,8 @@ export interface ContentRpc {
   readText: { req: { maxChars?: number }; res: { text: string; truncated: boolean } };
   /** Find elements whose name/text matches a query (beyond the snapshot cap). */
   find: { req: { query: string; limit?: number }; res: { nodes: SnapNode[] } };
+  /** Whether the page looks dark or light (side panel theme "auto"). */
+  theme: { req: {}; res: { theme: "dark" | "light" } };
   /** Turn LLM-identified refs into reusable selectors for a SiteProfile. */
   learn: {
     req: { groups: { optionRefs: number[]; textRef?: number }[]; controls: Partial<Record<"next" | "submit" | "check" | "start", number>> };
