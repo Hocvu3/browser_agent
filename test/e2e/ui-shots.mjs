@@ -43,6 +43,15 @@ for (const theme of ["dark", "light"]) {
   await ui.waitForSelector("textarea");
   await ui.screenshot({ path: path.join(OUT, `${theme}-1-empty.png`) });
   if (theme === "dark") {
+    await ui.click("[data-dd=mode]");
+    await ui.waitForTimeout(250);
+    await ui.screenshot({ path: path.join(OUT, `${theme}-1b-mode-menu.png`) });
+    await ui.click(".dd-menu [data-value=auto]");
+    await ui.click("[data-dd=model]");
+    await ui.waitForTimeout(250);
+    await ui.screenshot({ path: path.join(OUT, `${theme}-1c-model-menu.png`) });
+    await ui.keyboard.press("Escape");
+    await ui.click("textarea");
     await ui.fill("textarea", "Làm bài khảo sát này giúp tôi. Tên tôi là Nguyen Van A.");
     await ui.click("button.primary");
     await ui.waitForSelector(".metrics", { timeout: 30000 });
@@ -56,10 +65,18 @@ for (const theme of ["dark", "light"]) {
   await ui.waitForSelector(".hrow");
   await ui.screenshot({ path: path.join(OUT, `${theme}-3-history.png`) });
   await ui.click("button[title='Cài đặt']");
-  await ui.waitForSelector(".savebar");
+  await ui.waitForSelector(".set");
   await ui.screenshot({ path: path.join(OUT, `${theme}-4-settings.png`) });
-  await ui.evaluate(() => document.querySelector(".page").scrollTo(0, 1e6));
-  await ui.screenshot({ path: path.join(OUT, `${theme}-5-settings-bottom.png`) });
+  await ui.click(".sec .li >> nth=0");
+  await ui.click(".edit .dd.field .dd-btn >> nth=1");
+  await ui.waitForTimeout(250);
+  await ui.screenshot({ path: path.join(OUT, `${theme}-5-settings-model-open.png`) });
+  await ui.keyboard.press("Escape");
+  await ui.click(".sec .li >> nth=0");
+  for (const sum of await ui.$$("details > summary")) await sum.click();
+  await ui.waitForTimeout(250);
+  await ui.evaluate(() => document.querySelector(".set").scrollTo(0, 1e6));
+  await ui.screenshot({ path: path.join(OUT, `${theme}-6-settings-advanced.png`) });
 }
 await ctx.close();
 fixtures.close();

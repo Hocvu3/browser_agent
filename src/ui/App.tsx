@@ -51,7 +51,7 @@ export function App({ initialView = "chat", standalone = false }: { initialView?
       </div>
       {/* The chat stays mounted while other views are open, so a running task keeps going. */}
       <div style={{ display: view === "chat" ? "contents" : "none" }}>
-        {!standalone && <Chat key={session.id} settings={settings} session={session} onPickModel={pickModel} onBusy={setBusy} />}
+        {!standalone && <Chat key={session.id} settings={settings} session={session} onPickModel={pickModel} onBusy={setBusy} onManageModels={() => setView("settings")} />}
       </div>
       {view === "settings" && <SettingsView settings={settings} onSave={async (s) => { await saveSettings(s); setSettings(s); }} />}
       {view === "history" && (

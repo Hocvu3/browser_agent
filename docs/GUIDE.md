@@ -25,23 +25,24 @@ Sau khi publish (xem [PUBLISHING.md](PUBLISHING.md)), người dùng chỉ cần
 
 ## 2. Cấu hình model (9router)
 
-Mở side panel, bấm icon ⚙ (Cài đặt) ở góc phải trên.
+Mở side panel, bấm icon ⚙ (Cài đặt) ở góc phải trên. Mọi thay đổi **tự lưu** (hiện "Đã lưu" ở dưới), không có nút Lưu. Mỗi model và provider là một dòng: bấm vào dòng để mở phần sửa; rê chuột để hiện các icon: đo tốc độ (benchmark), sửa, xoá.
 
-1. **Providers**: provider `9router` đã có sẵn với Base URL `http://localhost:20128/v1`.
-   - Điền **API key** của 9router. Nếu 9router báo `401 Missing API key` nghĩa là bản 9router của bạn đang bật xác thực, bắt buộc phải có key.
+1. **Providers**: provider `9router` đã có sẵn với Base URL `http://localhost:20128/v1`. Chấm vàng nghĩa là chưa có key, chấm xanh là đã đủ.
+   - Mở dòng `9router`, điền **API key**. Nếu 9router báo `401 Missing API key` nghĩa là bản 9router của bạn đang bật xác thực, bắt buộc phải có key.
    - Nếu 9router chạy trên máy khác hoặc server, sửa lại Base URL, ví dụ `https://router.example.com/v1`.
-   - Bấm **Lấy danh sách model** để kiểm tra kết nối và nạp gợi ý tên model.
-2. **Models**: danh sách model để chọn ở ô dưới khung chat, giống chọn Opus hay Sonnet. Mặc định có sẵn `9Router Turbo` (nhanh) và `9Router Normal` (chậm mà chắc).
-   - Mỗi model gồm: tên hiển thị, provider, model id (gõ hoặc chọn từ danh sách đã lấy) và mức **Reasoning** (Mặc định / Tắt / Thấp / Cao; chỉ có tác dụng với provider hỗ trợ, như OpenAI hay OpenRouter).
-   - Bấm **+ Thêm model** để thêm. Nếu bạn có **hai key khác nhau** (vd. một key cho model nhanh, một key cho model reasoning): bấm **+ Thêm provider → 9router** để tạo provider thứ hai cùng URL nhưng khác key, rồi chọn provider đó cho model tương ứng.
+   - Bấm icon ↻ để kiểm tra kết nối; kết quả hiện ngay dưới tên provider.
+2. **Models**: danh sách model để chọn ở ô dưới khung chat, giống chọn Opus hay Sonnet. Mặc định có sẵn `9Router Turbo` (nhanh) và `9Router Normal` (chậm mà chắc). Chấm tím là model đang dùng.
+   - Mỗi model gồm: tên, model id (bấm vào ô sẽ tự tải danh sách model của provider để chọn), provider và mức **Reasoning** (Mặc định / Tắt / Thấp / Cao; chỉ có tác dụng với provider hỗ trợ, như OpenAI hay OpenRouter).
+   - Bấm **+** cạnh chữ MODELS để thêm. Nếu bạn có **hai key khác nhau** (vd. một key cho model nhanh, một key cho model reasoning): bấm **+** cạnh PROVIDERS → 9router để tạo provider thứ hai cùng URL nhưng khác key, rồi chọn provider đó cho model tương ứng.
    - **Không có tự động chuyển model.** Mọi bước (hành động, trả lời quiz, nhận diện layout lạ) đều chạy bằng đúng model đang chọn. Nếu model lỗi, agent chỉ thử lại trên chính model đó rồi báo lỗi, không tự đổi sang model khác.
-3. Bấm **Benchmark** ở mỗi model để đo TTFT (thời gian tới token đầu) và tốc độ token/giây.
-4. **Giao diện**: **Auto** (mặc định) lấy theo màu của site đang mở: site nền tối thì panel tối, site nền sáng thì panel sáng; tự đổi khi bạn chuyển tab. Trang extension không đọc được (vd. `chrome://`) thì lấy theo cài đặt sáng/tối của hệ điều hành. Hoặc chọn cố định **Dark** / **Light**.
-5. Bấm **Lưu**.
+   - Icon đồng hồ đo (benchmark) đo TTFT (thời gian tới token đầu) và tốc độ token/giây; kết quả hiện ngay dưới tên model.
+3. **Giao diện**: **Auto** (mặc định) lấy theo màu của site đang mở: site nền tối thì panel tối, site nền sáng thì panel sáng; tự đổi khi bạn chuyển tab. Trang extension không đọc được (vd. `chrome://`) thì lấy theo cài đặt sáng/tối của hệ điều hành. Hoặc chọn cố định **Tối** / **Sáng**.
+4. **Nâng cao** (gập sẵn): trusted input (Khi cần / Luôn / Tắt), tự nộp bài, hỏi trước hành động nhạy cảm, cho chụp màn hình, số bước tối đa, thời gian chờ trang ổn định.
+5. **Sites đã học** (gập sẵn): layout agent đã học cho từng site; xoá để agent học lại.
 
-**Đổi model khi đang dùng:** chọn ở ô model dưới khung chat (góc phải, cạnh nút gửi). Task tiếp theo sẽ chạy bằng model đó. Gợi ý: dùng model nhanh cho quiz và việc thường; khi gặp trang khó hoặc câu cần suy luận thì tự chuyển sang model reasoning rồi chạy lại.
+**Đổi model khi đang dùng:** bấm tên model dưới khung chat (góc phải, cạnh nút gửi) và chọn trong menu; dòng **Quản lý model** ở cuối menu mở thẳng Cài đặt. Task tiếp theo sẽ chạy bằng model đó. Gợi ý: dùng model nhanh cho quiz và việc thường; khi gặp trang khó hoặc câu cần suy luận thì tự chuyển sang model reasoning rồi chạy lại.
 
-Các provider khác (OpenAI, Anthropic, OpenRouter, Groq, Gemini, DeepSeek, Ollama, LM Studio, Custom): chọn trong **+ Thêm provider**, điền key, rồi bấm **+ Model gợi ý** để thêm sẵn model nhanh và model mạnh của provider đó.
+Các provider khác (OpenAI, Anthropic, OpenRouter, Groq, Gemini, DeepSeek, Ollama, LM Studio, Custom): bấm **+** cạnh PROVIDERS, điền key, rồi bấm **+ Thêm model gợi ý** để thêm sẵn model nhanh và model mạnh của provider đó.
 
 > **Ollama:** phải khởi động với `OLLAMA_ORIGINS="chrome-extension://*"`, nếu không sẽ bị lỗi 403.
 

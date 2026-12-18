@@ -42,3 +42,17 @@ export const IconCpu = (p: P) => (
 export const IconWand = (p: P) => (
   <Svg {...p}><path d="m15 4-1.5 1.5M19 8l1.5-1.5M17 3v2M21 7h-2" /><path d="m3 21 12-12 1.5 1.5L4.5 22.5z" /></Svg>
 );
+export const IconChevron = (p: P) => <Svg {...p}><path d="m6 9 6 6 6-6" /></Svg>;
+export const IconCheck = (p: P) => <Svg {...p}><path d="M20 6 9 17l-5-5" /></Svg>;
+export const IconPencil = (p: P) => (
+  <Svg {...p}><path d="M21.17 6.81a1 1 0 0 0-3.99-3.99L3.84 16.17a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.62l4.35-1.32a2 2 0 0 0 .83-.5z" /></Svg>
+);
+export const IconPointer = (p: P) => (
+  <Svg {...p}><path d="M12.586 12.586 19 19" /><path d="M3.688 3.037a.497.497 0 0 0-.651.651l6.5 15.999a.501.501 0 0 0 .947-.062l1.569-6.083a2 2 0 0 1 1.448-1.479l6.124-1.579a.5.5 0 0 0 .063-.947z" /></Svg>
+);
+export const IconListChecks = (p: P) => (
+  <Svg {...p}><path d="m3 17 2 2 4-4" /><path d="m3 7 2 2 4-4" /><path d="M13 6h8" /><path d="M13 12h8" /><path d="M13 18h8" /></Svg>
+);
+export const IconSliders = (p: P) => (
+  <Svg {...p}><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6" /></Svg>
+);

@@ -67,7 +67,8 @@ for (const c of CASES.filter((c) => !only || c.site.includes(only))) {
   const ui = await ctx.newPage();
   await ui.goto(`chrome-extension://${extId}/sidepanel.html?tabId=${tabId}`);
   await page.bringToFront();
-  await ui.selectOption("select[title='Chế độ']", c.mode);
+  await ui.click("[data-dd=mode]");
+  await ui.click(`.dd-menu [data-value=${c.mode}]`);
   await ui.fill("textarea", c.task);
   const t0 = Date.now();
   await ui.click("button.primary");

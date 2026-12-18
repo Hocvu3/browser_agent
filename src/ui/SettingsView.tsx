@@ -1,46 +1,84 @@
-import { useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { LLMGateway } from "../core/llm/gateway";
 import { getPreset, PRESETS } from "../core/llm/presets";
 import { createAdapter } from "../core/llm/registry";
 import type { ProviderConfig } from "../core/llm/types";
 import type { ModelEntry, Settings } from "../shared/settings";
-import { IconGauge, IconPlus, IconRefresh, IconTrash } from "./icons";
+import { Dropdown, Segmented } from "./Dropdown";
+import { IconChevron, IconGauge, IconPencil, IconPlus, IconRefresh, IconTrash } from "./icons";
 import { ProfilesView } from "./ProfilesView";
 
 const uid = (p: string) => `${p}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
 
+const REASONING = [
+  { value: "default", label: "Mặc định" },
+  { value: "off", label: "Tắt" },
+  { value: "low", label: "Thấp" },
+  { value: "high", label: "Cao" },
+];
+
+function shortUrl(u: string): string {
+  return u.replace(/^https?:\/\//, "").replace(/\/v1\/?$/, "");
+}
+
+/** Settings save themselves (debounced); no Save button. */
 export function SettingsView({ settings, onSave }: { settings: Settings; onSave: (s: Settings) => Promise<void> }) {
   const [s, setS] = useState<Settings>(settings);
+  const [open, setOpen] = useState<string | null>(null);
   const [models, setModels] = useState<Record<string, string[]>>({});
   const [msg, setMsg] = useState<Record<string, string>>({});
-  const [saved, setSaved] = useState("");
+  const [saved, setSaved] = useState(false);
+  const first = useRef(true);
+  const activeId = useRef(settings.activeModelId);
+  activeId.current = settings.activeModelId;
+
+  useEffect(() => {
+    if (first.current) {
+      first.current = false;
+      return;
+    }
+    const t = setTimeout(async () => {
+      const active = s.models.some((m) => m.id === activeId.current) ? activeId.current : s.models[0]?.id;
+      await onSave({ ...s, activeModelId: active });
+      setSaved(true);
+      setTimeout(() => setSaved(false), 1200);
+    }, 400);
+    return () => clearTimeout(t);
+  }, [s]);
 
   const upd = (patch: Partial<Settings>) => setS((x) => ({ ...x, ...patch }));
   const updProv = (id: string, patch: Partial<ProviderConfig>) => upd({ providers: s.providers.map((p) => (p.id === id ? { ...p, ...patch } : p)) });
   const updModel = (id: string, patch: Partial<ModelEntry>) => upd({ models: s.models.map((m) => (m.id === id ? { ...m, ...patch } : m)) });
   const note = (k: string, v: string) => setMsg((m) => ({ ...m, [k]: v }));
+  const toggle = (id: string) => setOpen(open === id ? null : id);
+  const provName = (id: string) => s.providers.find((p) => p.id === id)?.name || "?";
+
+  function addModel() {
+    const m: ModelEntry = { id: uid("m"), label: "Model mới", providerId: s.providers[0]?.id || "", model: "", reasoning: "default" };
+    upd({ models: [...s.models, m] });
+    setOpen(m.id);
+  }
 
   function addProvider(presetId: string) {
     const pr = getPreset(presetId);
-    upd({ providers: [...s.providers, { id: uid("p"), name: pr.name, preset: pr.id, protocol: pr.protocol, baseUrl: pr.baseUrl, apiKey: "", headers: pr.headers }] });
-  }
-
-  function addModel(providerId = s.providers[0]?.id || "", model = "", label = "") {
-    upd({ models: [...s.models, { id: uid("m"), label: label || model || "Model mới", providerId, model, reasoning: "default" }] });
+    const p: ProviderConfig = { id: uid("p"), name: pr.name, preset: pr.id, protocol: pr.protocol, baseUrl: pr.baseUrl, apiKey: "", headers: pr.headers };
+    upd({ providers: [...s.providers, p] });
+    setOpen(p.id);
   }
 
   function addSuggested(p: ProviderConfig) {
     const pr = getPreset(p.preset);
     const ids = [pr.suggest.fast, pr.suggest.smart].filter((x): x is string => !!x && !s.models.some((m) => m.providerId === p.id && m.model === x));
     upd({ models: [...s.models, ...ids.map((model) => ({ id: uid("m"), label: model, providerId: p.id, model, reasoning: "default" as const }))] });
+    note(p.id, ids.length ? `Đã thêm ${ids.join(", ")}` : "Đã có đủ model gợi ý");
   }
 
   async function fetchModels(p: ProviderConfig) {
-    note(p.id, "Đang tải danh sách model…");
+    note(p.id, "Đang kết nối…");
     try {
       const list = await createAdapter(p).listModels();
       setModels((m) => ({ ...m, [p.id]: list.map((x) => x.id) }));
-      note(p.id, `✓ ${list.length} model`);
+      note(p.id, `✓ Kết nối được · ${list.length} model`);
     } catch (e) {
       note(p.id, `✗ ${(e as Error).message}`);
     }
@@ -50,173 +88,179 @@ export function SettingsView({ settings, onSave }: { settings: Settings; onSave:
     note(m.id, "Đang đo…");
     try {
       const r = await new LLMGateway(s).benchmark(m.id);
-      note(m.id, `✓ TTFT ${r.ttft}ms · tổng ${r.ms}ms · ~${r.tokPerSec} tok/s`);
+      note(m.id, `TTFT ${r.ttft}ms · ${r.ms}ms · ${r.tokPerSec} tok/s`);
     } catch (e) {
       note(m.id, `✗ ${(e as Error).message}`);
     }
   }
 
-  async function save() {
-    if (!s.models.length) {
-      setSaved("Cần ít nhất 1 model");
-      return;
-    }
-    // The model picked in the header meanwhile wins, unless it was deleted here.
-    const active = s.models.some((m) => m.id === settings.activeModelId) ? settings.activeModelId : s.models[0].id;
-    await onSave({ ...s, activeModelId: active });
-    setSaved("Đã lưu ✓");
-    setTimeout(() => setSaved(""), 1500);
-  }
-
   return (
-    <div class="page">
-      <div class="card">
-        <h3>Models</h3>
-        <p class="muted">
-          Danh sách model để chọn ở ô dưới khung chat (giống chọn Opus hay Sonnet). Mọi việc đều chạy bằng đúng model đang chọn: không tự chuyển model, kể cả khi lỗi.
-        </p>
+    <div class="set">
+      <section class="sec">
+        <div class="sec-h">
+          Models
+          <button class="icon ghost" title="Thêm model" onClick={addModel}><IconPlus size={15} /></button>
+        </div>
         {s.models.map((m) => (
-          <div key={m.id} style="border-top:1px solid var(--line);padding-top:8px;margin-top:8px">
-            <div class="grid2">
-              <div>
-                <label>Tên hiển thị</label>
-                <input value={m.label} onInput={(e) => updModel(m.id, { label: (e.target as HTMLInputElement).value })} />
+          <div key={m.id}>
+            <div class={`li ${open === m.id ? "open" : ""}`} onClick={() => toggle(m.id)}>
+              <span class={`dot ${settings.activeModelId === m.id ? "on" : ""}`} title={settings.activeModelId === m.id ? "Đang dùng" : ""} />
+              <div class="main">
+                <div class="name">{m.label || "(chưa đặt tên)"}</div>
+                <div class="sub">{msg[m.id] || `${provName(m.providerId)} · ${m.model || "chưa chọn model id"}`}</div>
               </div>
-              <div>
-                <label>Provider</label>
-                <select value={m.providerId} onChange={(e) => updModel(m.id, { providerId: (e.target as HTMLSelectElement).value })}>
-                  {s.providers.map((p) => (
-                    <option key={p.id} value={p.id}>{p.name}</option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label>Model id</label>
-                <input list={`ml-${m.id}`} value={m.model} placeholder="vd. 9Router_Turbo" onInput={(e) => updModel(m.id, { model: (e.target as HTMLInputElement).value })} />
-                <datalist id={`ml-${m.id}`}>
-                  {(models[m.providerId] || []).map((x) => (
-                    <option key={x} value={x} />
-                  ))}
-                </datalist>
-              </div>
-              <div>
-                <label>Reasoning</label>
-                <select value={m.reasoning || "default"} onChange={(e) => updModel(m.id, { reasoning: (e.target as HTMLSelectElement).value as ModelEntry["reasoning"] })}>
-                  <option value="default">Mặc định của model</option>
-                  <option value="off">Tắt / tối thiểu</option>
-                  <option value="low">Thấp</option>
-                  <option value="high">Cao</option>
-                </select>
+              <div class="acts" onClick={(e) => e.stopPropagation()}>
+                <button class="icon ghost" title="Benchmark" onClick={() => bench(m)}><IconGauge size={15} /></button>
+                <button class="icon ghost" title="Sửa" onClick={() => toggle(m.id)}><IconPencil size={15} /></button>
+                <button class="icon ghost" title="Xoá" disabled={s.models.length <= 1} onClick={() => upd({ models: s.models.filter((x) => x.id !== m.id) })}><IconTrash size={15} /></button>
               </div>
             </div>
-            <div class="inline" style="margin-top:6px">
-              <button class="icon" title="Benchmark: đo TTFT và tốc độ" onClick={() => bench(m)}><IconGauge /></button>
-              <button class="icon" title="Xoá model" onClick={() => upd({ models: s.models.filter((x) => x.id !== m.id) })} disabled={s.models.length <= 1}><IconTrash /></button>
-              <span class="muted">{msg[m.id]}{settings.activeModelId === m.id ? " · đang dùng" : ""}</span>
-            </div>
+            {open === m.id && (
+              <div class="edit grid2">
+                <div class="f">
+                  <label>Tên</label>
+                  <input value={m.label} onInput={(e) => updModel(m.id, { label: (e.target as HTMLInputElement).value })} />
+                </div>
+                <div class="f">
+                  <label>Model id</label>
+                  <input
+                    list={`ml-${m.id}`}
+                    value={m.model}
+                    placeholder="9Router_Turbo"
+                    onInput={(e) => updModel(m.id, { model: (e.target as HTMLInputElement).value })}
+                    onFocus={() => {
+                      const p = s.providers.find((x) => x.id === m.providerId);
+                      if (p && !models[p.id]) void fetchModels(p);
+                    }}
+                  />
+                  <datalist id={`ml-${m.id}`}>
+                    {(models[m.providerId] || []).map((x) => <option key={x} value={x} />)}
+                  </datalist>
+                </div>
+                <div class="f">
+                  <label>Provider</label>
+                  <Dropdown variant="field" value={m.providerId} options={s.providers.map((p) => ({ value: p.id, label: p.name, hint: shortUrl(p.baseUrl) }))} onChange={(v) => updModel(m.id, { providerId: v })} />
+                </div>
+                <div class="f">
+                  <label title="Chỉ có tác dụng với provider hỗ trợ (OpenAI, OpenRouter)">Reasoning</label>
+                  <Dropdown variant="field" value={m.reasoning || "default"} options={REASONING} onChange={(v) => updModel(m.id, { reasoning: v as ModelEntry["reasoning"] })} />
+                </div>
+              </div>
+            )}
           </div>
         ))}
-        <div style="margin-top:10px">
-          <button class="withicon" onClick={() => addModel()}><IconPlus size={14} /> Thêm model</button>
-        </div>
-        <p class="muted">
-          "Reasoning" chỉ có tác dụng với provider hỗ trợ tham số này (OpenAI, OpenRouter). Với 9router, hãy chọn combo hoặc model tương ứng.
-        </p>
-      </div>
+      </section>
 
-      <div class="card">
-        <h3>Providers</h3>
+      <section class="sec">
+        <div class="sec-h">
+          Providers
+          <Dropdown
+            name="add-provider"
+            title="Thêm provider"
+            align="right"
+            value=""
+            trigger={<IconPlus size={15} />}
+            options={PRESETS.map((x) => ({ value: x.id, label: x.name, hint: x.baseUrl ? shortUrl(x.baseUrl) : undefined }))}
+            onChange={addProvider}
+          />
+        </div>
         {s.providers.map((p) => {
           const pr = getPreset(p.preset);
+          const keyOk = !pr.needsKey || !!p.apiKey;
           return (
-            <div key={p.id} style="border-top:1px solid var(--line);padding-top:8px;margin-top:8px">
-              <div class="grid2">
-                <div>
-                  <label>Tên</label>
-                  <input value={p.name} onInput={(e) => updProv(p.id, { name: (e.target as HTMLInputElement).value })} />
+            <div key={p.id}>
+              <div class={`li ${open === p.id ? "open" : ""}`} onClick={() => toggle(p.id)}>
+                <span class={`dot ${keyOk ? "ok" : "warn"}`} title={keyOk ? "" : "Chưa có API key"} />
+                <div class="main">
+                  <div class="name">{p.name}</div>
+                  <div class="sub">{msg[p.id] || `${shortUrl(p.baseUrl)}${keyOk ? "" : " · chưa có key"}`}</div>
                 </div>
-                <div>
-                  <label>Loại ({pr.protocol === "anthropic" ? "Anthropic API" : "OpenAI-compatible"})</label>
-                  <select
-                    value={p.preset}
-                    onChange={(e) => {
-                      const np = getPreset((e.target as HTMLSelectElement).value);
-                      updProv(p.id, { preset: np.id, protocol: np.protocol, baseUrl: np.baseUrl || p.baseUrl, headers: np.headers });
-                    }}
-                  >
-                    {PRESETS.map((x) => (
-                      <option key={x.id} value={x.id}>{x.name}</option>
-                    ))}
-                  </select>
+                <div class="acts" onClick={(e) => e.stopPropagation()}>
+                  <button class="icon ghost" title="Kiểm tra kết nối" onClick={() => fetchModels(p)}><IconRefresh size={15} /></button>
+                  <button class="icon ghost" title="Sửa" onClick={() => toggle(p.id)}><IconPencil size={15} /></button>
+                  <button class="icon ghost" title="Xoá" disabled={s.providers.length <= 1} onClick={() => upd({ providers: s.providers.filter((x) => x.id !== p.id) })}><IconTrash size={15} /></button>
                 </div>
               </div>
-              <label>Base URL</label>
-              <input value={p.baseUrl} onInput={(e) => updProv(p.id, { baseUrl: (e.target as HTMLInputElement).value })} />
-              <label>API key {pr.needsKey ? "" : "(không bắt buộc)"}</label>
-              <input type="password" value={p.apiKey} onInput={(e) => updProv(p.id, { apiKey: (e.target as HTMLInputElement).value })} placeholder="sk-…" />
-              {pr.help && <p class="muted">{pr.help}</p>}
-              <div class="inline" style="margin-top:6px">
-                <button class="icon" title="Lấy danh sách model (kiểm tra kết nối)" onClick={() => fetchModels(p)}><IconRefresh /></button>
-                {(pr.suggest.fast || pr.suggest.smart) && <button class="withicon" title="Thêm model gợi ý của provider này" onClick={() => addSuggested(p)}><IconPlus size={14} /> Model gợi ý</button>}
-                <button class="icon" title="Xoá provider" onClick={() => upd({ providers: s.providers.filter((x) => x.id !== p.id) })} disabled={s.providers.length <= 1}><IconTrash /></button>
-              </div>
-              <div class="muted">{msg[p.id]}</div>
+              {open === p.id && (
+                <div class="edit">
+                  <div class="grid2">
+                    <div class="f">
+                      <label>Tên</label>
+                      <input value={p.name} onInput={(e) => updProv(p.id, { name: (e.target as HTMLInputElement).value })} />
+                    </div>
+                    <div class="f">
+                      <label>Loại</label>
+                      <Dropdown
+                        variant="field"
+                        value={p.preset}
+                        options={PRESETS.map((x) => ({ value: x.id, label: x.name }))}
+                        onChange={(v) => {
+                          const np = getPreset(v);
+                          updProv(p.id, { preset: np.id, protocol: np.protocol, baseUrl: np.baseUrl || p.baseUrl, headers: np.headers });
+                        }}
+                      />
+                    </div>
+                  </div>
+                  <div class="f">
+                    <label>Base URL</label>
+                    <input value={p.baseUrl} onInput={(e) => updProv(p.id, { baseUrl: (e.target as HTMLInputElement).value })} />
+                  </div>
+                  <div class="f">
+                    <label>API key</label>
+                    <input type="password" value={p.apiKey} placeholder={pr.needsKey ? "sk-…" : "không bắt buộc"} onInput={(e) => updProv(p.id, { apiKey: (e.target as HTMLInputElement).value })} />
+                  </div>
+                  {pr.help && <div class="hint">{pr.help}</div>}
+                  {(pr.suggest.fast || pr.suggest.smart) && (
+                    <button class="link" onClick={() => addSuggested(p)}>+ Thêm model gợi ý</button>
+                  )}
+                </div>
+              )}
             </div>
           );
         })}
-        <label>Thêm provider</label>
-        <select onChange={(e) => { const v = (e.target as HTMLSelectElement).value; if (v) addProvider(v); (e.target as HTMLSelectElement).value = ""; }}>
-          <option value="">+ Chọn provider…</option>
-          {PRESETS.map((x) => (
-            <option key={x.id} value={x.id}>{x.name}</option>
-          ))}
-        </select>
-      </div>
+      </section>
 
-      <div class="card">
-        <h3>Giao diện</h3>
-        <label>Theme</label>
-        <select value={s.theme} onChange={(e) => upd({ theme: (e.target as HTMLSelectElement).value as Settings["theme"] })}>
-          <option value="auto">Auto: theo màu của site đang mở</option>
-          <option value="dark">Dark</option>
-          <option value="light">Light</option>
-        </select>
-      </div>
-
-      <div class="card">
-        <h3>Hành vi</h3>
-        <label>Trusted input (CDP / chrome.debugger)</label>
-        <select value={s.cdpMode} onChange={(e) => upd({ cdpMode: (e.target as HTMLSelectElement).value as Settings["cdpMode"] })}>
-          <option value="fallback">Dự phòng: chỉ khi trang bỏ qua sự kiện giả lập (khuyên dùng)</option>
-          <option value="always">Luôn dùng (giống người dùng thật nhất, chậm hơn một chút)</option>
-          <option value="off">Tắt</option>
-        </select>
-        {[
-          ["autoSubmit", "Tự bấm Nộp bài / Submit cuối mà không hỏi"],
-          ["confirmSensitive", "Hỏi trước khi bấm nút thanh toán / mua / xoá / gửi"],
-          ["vision", "Cho agent chụp màn hình (cần model có vision)"],
-        ].map(([k, text]) => (
-          <div class="inline" key={k} style="margin-top:6px">
-            <input type="checkbox" checked={!!(s as unknown as Record<string, unknown>)[k]} onChange={(e) => upd({ [k]: (e.target as HTMLInputElement).checked } as Partial<Settings>)} />
-            <span>{text}</span>
-          </div>
-        ))}
-        <div class="grid2">
-          <div>
-            <label>Số bước tối đa / task</label>
-            <input type="number" min={1} max={200} value={s.maxSteps} onInput={(e) => upd({ maxSteps: Number((e.target as HTMLInputElement).value) || 40 })} />
-          </div>
-          <div>
-            <label>Thời gian chờ trang ổn định (ms)</label>
-            <input type="number" min={50} max={2000} value={s.settleMs} onInput={(e) => upd({ settleMs: Number((e.target as HTMLInputElement).value) || 200 })} />
-          </div>
+      <section class="sec">
+        <div class="kv">
+          <span>Giao diện</span>
+          <Segmented value={s.theme} options={[{ value: "auto", label: "Auto" }, { value: "dark", label: "Tối" }, { value: "light", label: "Sáng" }]} onChange={(v) => upd({ theme: v })} />
         </div>
-      </div>
+      </section>
+
+      <details class="sec">
+        <summary class="sec-h">
+          Nâng cao
+          <IconChevron size={14} />
+        </summary>
+        <div class="kv">
+          <span title="CDP / chrome.debugger: input thật như người dùng, cho site chống bot">Trusted input</span>
+          <Segmented value={s.cdpMode} options={[{ value: "fallback", label: "Khi cần" }, { value: "always", label: "Luôn" }, { value: "off", label: "Tắt" }]} onChange={(v) => upd({ cdpMode: v })} />
+        </div>
+        {(
+          [
+            ["autoSubmit", "Tự nộp bài, không hỏi"],
+            ["confirmSensitive", "Hỏi trước khi thanh toán, xoá, gửi"],
+            ["vision", "Cho phép chụp màn hình"],
+          ] as const
+        ).map(([k, text]) => (
+          <label class="kv" key={k}>
+            <span>{text}</span>
+            <input type="checkbox" class="switch" checked={!!s[k]} onChange={(e) => upd({ [k]: (e.target as HTMLInputElement).checked } as Partial<Settings>)} />
+          </label>
+        ))}
+        <div class="kv">
+          <span>Số bước tối đa</span>
+          <input class="num" type="number" min={1} max={200} value={s.maxSteps} onInput={(e) => upd({ maxSteps: Number((e.target as HTMLInputElement).value) || 40 })} />
+        </div>
+        <div class="kv">
+          <span>Chờ trang ổn định (ms)</span>
+          <input class="num" type="number" min={50} max={2000} value={s.settleMs} onInput={(e) => upd({ settleMs: Number((e.target as HTMLInputElement).value) || 200 })} />
+        </div>
+      </details>
+
       <ProfilesView />
-      <div class="savebar inline">
-        <button class="primary" onClick={save}>Lưu</button>
-        <span class="ok">{saved}</span>
-      </div>
+
+      <div class={`saved ${saved ? "show" : ""}`}>Đã lưu</div>
     </div>
   );
 }

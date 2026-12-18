@@ -27,7 +27,7 @@ npm run build          # → .output/chrome-mv3
 1. Mở `chrome://extensions` và bật **Developer mode**.
 2. Bấm **Load unpacked**, chọn thư mục `.output/chrome-mv3`.
 3. Bấm icon ⚡ (hoặc **Alt+Shift+F**) để mở side panel.
-4. Bấm icon ⚙ (Cài đặt): điền URL và API key 9router, thêm hoặc sửa danh sách **Models** (có sẵn 9Router Turbo và 9Router Normal), bấm **Benchmark** để kiểm tra, rồi bấm **Lưu**.
+4. Bấm icon ⚙ (Cài đặt): điền URL và API key 9router, thêm hoặc sửa danh sách **Models** (có sẵn 9Router Turbo và 9Router Normal), bấm icon đo tốc độ để kiểm tra. Cài đặt tự lưu.
 5. Chọn model ở ô dưới khung chat. Icon **+** mở chat mới, icon 🕘 xem lại lịch sử các phiên.
 6. Mở một trang bất kỳ, gõ yêu cầu vào chat, ví dụ "làm bài quiz này", "tóm tắt trang này", "điền form với tên …".
 

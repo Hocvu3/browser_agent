@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import type { AgentEvent } from "../core/agent/context";
 import { AgentOrchestrator, type Mode } from "../core/agent/orchestrator";
 import type { Settings } from "../shared/settings";
-import { IconSend, IconStop } from "./icons";
+import { Dropdown } from "./Dropdown";
+import { IconListChecks, IconPointer, IconSend, IconSettings, IconStop, IconWand } from "./icons";
 import { sessions, type Session } from "./sessions";
 
 type Item =
@@ -38,9 +39,16 @@ interface ChatProps {
   session: Session;
   onPickModel: (id: string) => void;
   onBusy: (busy: boolean) => void;
+  onManageModels: () => void;
 }
 
-export function Chat({ settings, session, onPickModel, onBusy }: ChatProps) {
+const MODES = [
+  { value: "auto" as const, label: "Tự động", hint: "Quiz/form đi đường tắt, còn lại là agent", icon: <IconWand size={15} /> },
+  { value: "agent" as const, label: "Agent", hint: "Mọi tác vụ: click, tra cứu, nhiều tab", icon: <IconPointer size={15} /> },
+  { value: "quiz" as const, label: "Quiz / Form", hint: "Nhanh nhất: 1 lượt gọi model mỗi trang", icon: <IconListChecks size={15} /> },
+];
+
+export function Chat({ settings, session, onPickModel, onBusy, onManageModels }: ChatProps) {
   const [items, setItems] = useState<Item[]>(() => revive(session.items));
   const [status, setStatus] = useState("");
   const [input, setInput] = useState("");
@@ -210,17 +218,17 @@ export function Chat({ settings, session, onPickModel, onBusy }: ChatProps) {
             }}
           />
           <div class="row">
-            <select class="pill" value={mode} onChange={(e) => setMode((e.target as HTMLSelectElement).value as Mode)} title="Chế độ">
-              <option value="auto">Tự động</option>
-              <option value="agent">Agent</option>
-              <option value="quiz">Quiz / Form</option>
-            </select>
+            <Dropdown name="mode" title="Chế độ" value={mode} options={MODES} onChange={setMode} />
             <span class="grow" />
-            <select class="pill model" title="Model" value={settings.activeModelId} onChange={(e) => onPickModel((e.target as HTMLSelectElement).value)}>
-              {settings.models.map((m) => (
-                <option key={m.id} value={m.id}>{m.label}</option>
-              ))}
-            </select>
+            <Dropdown
+              name="model"
+              title="Model"
+              align="right"
+              value={settings.activeModelId}
+              options={settings.models.map((m) => ({ value: m.id, label: m.label, hint: m.model }))}
+              onChange={onPickModel}
+              footer={{ label: <><IconSettings size={14} /> Quản lý model</>, onClick: onManageModels }}
+            />
             {busy ? (
               <button class="danger icon round" onClick={() => orch.current!.stop()} title="Dừng"><IconStop /></button>
             ) : (
