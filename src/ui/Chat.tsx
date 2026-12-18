@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import type { AgentEvent } from "../core/agent/context";
 import { AgentOrchestrator, type Mode } from "../core/agent/orchestrator";
 import type { Settings } from "../shared/settings";
+import { IconSend, IconStop } from "./icons";
+import { sessions, type Session } from "./sessions";
 
 type Item =
   | { kind: "user"; text: string }
@@ -22,8 +24,24 @@ async function targetTabId(): Promise<number> {
   return tab.id;
 }
 
-export function Chat({ settings }: { settings: Settings }) {
-  const [items, setItems] = useState<Item[]>([]);
+function revive(items: Session["items"]): Item[] {
+  // A saved confirm can no longer be answered: show it as already handled.
+  return items.map((it) => (it.kind === "confirm" ? { ...it, answered: true, resolve: () => {} } : it));
+}
+
+function toStored(items: Item[]): Session["items"] {
+  return items.map((it) => (it.kind === "confirm" ? { kind: "confirm", text: it.text, answered: true } : it));
+}
+
+interface ChatProps {
+  settings: Settings;
+  session: Session;
+  onPickModel: (id: string) => void;
+  onBusy: (busy: boolean) => void;
+}
+
+export function Chat({ settings, session, onPickModel, onBusy }: ChatProps) {
+  const [items, setItems] = useState<Item[]>(() => revive(session.items));
   const [status, setStatus] = useState("");
   const [input, setInput] = useState("");
   const [mode, setMode] = useState<Mode>("auto");
@@ -40,7 +58,9 @@ export function Chat({ settings }: { settings: Settings }) {
       (e: AgentEvent) => onEvent(e),
       (text) => new Promise<boolean>((resolve) => push({ kind: "confirm", text, resolve })),
     );
+    if (session.history.length) orch.current.restore(session.history);
   }
+  const pageUrl = useRef(session.url);
 
   function onEvent(e: AgentEvent) {
     switch (e.type) {
@@ -89,6 +109,20 @@ export function Chat({ settings }: { settings: Settings }) {
   }
 
   useEffect(() => orch.current!.updateSettings(settings), [settings]);
+  useEffect(() => onBusy(busy), [busy]);
+  useEffect(() => {
+    if (busy || !items.length) return;
+    const first = items.find((it) => it.kind === "user")?.text || "Chat";
+    void sessions.save({
+      id: session.id,
+      title: first.slice(0, 80),
+      url: pageUrl.current,
+      createdAt: session.createdAt,
+      updatedAt: Date.now(),
+      items: toStored(items),
+      history: orch.current!.getHistory(),
+    });
+  }, [items, busy]);
   useEffect(() => {
     logRef.current?.scrollTo({ top: logRef.current.scrollHeight });
   }, [items, status]);
@@ -108,7 +142,9 @@ export function Chat({ settings }: { settings: Settings }) {
     setBusy(true);
     streaming.current = false;
     try {
-      await orch.current!.run(text, mode, await targetTabId());
+      const tabId = await targetTabId();
+      pageUrl.current = (await chrome.tabs.get(tabId).catch(() => undefined))?.url || pageUrl.current;
+      await orch.current!.run(text, mode, tabId);
     } catch (e) {
       push({ kind: "error", text: String((e as Error).message) });
     } finally {
@@ -160,25 +196,37 @@ export function Chat({ settings }: { settings: Settings }) {
       </div>
       {status && busy && <div class="status">{status}</div>}
       <div class="composer">
-        <textarea
-          placeholder="Bạn muốn làm gì trên trang này? (Enter để gửi, Shift+Enter xuống dòng)"
-          value={input}
-          onInput={(e) => setInput((e.target as HTMLTextAreaElement).value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey) {
-              e.preventDefault();
-              void send();
-            }
-          }}
-        />
-        <div class="row">
-          <select value={mode} onChange={(e) => setMode((e.target as HTMLSelectElement).value as Mode)} title="Chế độ">
-            <option value="auto">Tự động</option>
-            <option value="agent">Agent (mọi tác vụ)</option>
-            <option value="quiz">Quiz / Form (nhanh nhất)</option>
-          </select>
-          <button onClick={() => { orch.current!.newChat(); setItems([]); }} disabled={busy} title="Chat mới">Mới</button>
-          {busy ? <button class="danger" onClick={() => orch.current!.stop()}>Dừng</button> : <button class="primary" onClick={send} disabled={!input.trim()}>Gửi</button>}
+        <div class="box">
+          <textarea
+            placeholder="Bạn muốn làm gì trên trang này?"
+            title="Enter để gửi, Shift+Enter xuống dòng"
+            value={input}
+            onInput={(e) => setInput((e.target as HTMLTextAreaElement).value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+                void send();
+              }
+            }}
+          />
+          <div class="row">
+            <select class="pill" value={mode} onChange={(e) => setMode((e.target as HTMLSelectElement).value as Mode)} title="Chế độ">
+              <option value="auto">Tự động</option>
+              <option value="agent">Agent</option>
+              <option value="quiz">Quiz / Form</option>
+            </select>
+            <span class="grow" />
+            <select class="pill model" title="Model" value={settings.activeModelId} onChange={(e) => onPickModel((e.target as HTMLSelectElement).value)}>
+              {settings.models.map((m) => (
+                <option key={m.id} value={m.id}>{m.label}</option>
+              ))}
+            </select>
+            {busy ? (
+              <button class="danger icon round" onClick={() => orch.current!.stop()} title="Dừng"><IconStop /></button>
+            ) : (
+              <button class="primary icon round" onClick={send} disabled={!input.trim()} title="Gửi"><IconSend /></button>
+            )}
+          </div>
         </div>
       </div>
     </>

@@ -1,0 +1,67 @@
+// Screenshots of the side panel views (chat, history, settings) in dark and light, for UI review.
+// Usage: npm run build && node test/e2e/ui-shots.mjs [outDir]
+import { chromium } from "playwright";
+import path from "node:path";
+import fs from "node:fs";
+import os from "node:os";
+import { fileURLToPath } from "node:url";
+import { startFixtures } from "../fixtures/serve.mjs";
+import { startMockLLM } from "../fixtures/mock-llm.mjs";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const EXT = path.join(ROOT, ".output/chrome-mv3");
+const OUT = path.resolve(process.argv[2] || path.join(ROOT, "test-results-ui"));
+fs.mkdirSync(OUT, { recursive: true });
+const fixtures = startFixtures();
+const mock = startMockLLM();
+const ctx = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), "fa-ui-")), {
+  channel: "chromium",
+  headless: true,
+  args: [`--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`],
+});
+const sw = ctx.serviceWorkers()[0] || (await ctx.waitForEvent("serviceworker"));
+const id = new URL(sw.url()).host;
+const site = await ctx.newPage();
+await site.goto("http://localhost:5173/forms-aria.html");
+const ui = await ctx.newPage();
+await ui.setViewportSize({ width: 400, height: 720 });
+await ui.goto(`chrome-extension://${id}/sidepanel.html`);
+const tabId = await ui.evaluate(async () => (await chrome.tabs.query({ url: "http://localhost:5173/*" }))[0].id);
+await ui.evaluate(() =>
+  chrome.storage.local.set({
+    fa_settings: {
+      providers: [{ id: "p", name: "mock", preset: "custom", protocol: "openai", baseUrl: "http://localhost:5199/v1", apiKey: "" }],
+      models: [{ id: "m1", label: "9Router Turbo", providerId: "p", model: "mock" }, { id: "m2", label: "9Router Normal", providerId: "p", model: "mock" }],
+      activeModelId: "m1",
+      autoSubmit: true,
+    },
+  }),
+);
+for (const theme of ["dark", "light"]) {
+  await ui.evaluate(async (t) => { const s = (await chrome.storage.local.get("fa_settings")).fa_settings; await chrome.storage.local.set({ fa_settings: { ...s, theme: t } }); }, theme);
+  await ui.goto(`chrome-extension://${id}/sidepanel.html?tabId=${tabId}`);
+  await ui.waitForSelector("textarea");
+  await ui.screenshot({ path: path.join(OUT, `${theme}-1-empty.png`) });
+  if (theme === "dark") {
+    await ui.fill("textarea", "Làm bài khảo sát này giúp tôi. Tên tôi là Nguyen Van A.");
+    await ui.click("button.primary");
+    await ui.waitForSelector(".metrics", { timeout: 30000 });
+  } else {
+    await ui.click("button[title='Lịch sử']");
+    await ui.click(".hrow");
+  }
+  await ui.waitForTimeout(300);
+  await ui.screenshot({ path: path.join(OUT, `${theme}-2-chat.png`) });
+  await ui.click("button[title='Lịch sử']");
+  await ui.waitForSelector(".hrow");
+  await ui.screenshot({ path: path.join(OUT, `${theme}-3-history.png`) });
+  await ui.click("button[title='Cài đặt']");
+  await ui.waitForSelector(".savebar");
+  await ui.screenshot({ path: path.join(OUT, `${theme}-4-settings.png`) });
+  await ui.evaluate(() => document.querySelector(".page").scrollTo(0, 1e6));
+  await ui.screenshot({ path: path.join(OUT, `${theme}-5-settings-bottom.png`) });
+}
+await ctx.close();
+fixtures.close();
+mock.close();
+console.log("screenshots →", OUT);

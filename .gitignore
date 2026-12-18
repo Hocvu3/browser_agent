@@ -6,3 +6,4 @@ dist
 test-results
 .env
 test-results.json
+test-results-ui/

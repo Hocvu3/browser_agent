@@ -16,7 +16,7 @@ Có site tự chuyển câu, có site phải bấm Next/Check; agent phải xử
 | Hiểu form/quiz | Heuristic chạy local trước, LLM chỉ khi không chắc, rồi **cache cấu trúc theo site** | Từ lần thứ 2 trên cùng site, hiểu layout tốn 0 lượt gọi |
 | Trả lời | Gom mọi câu đang hiển thị vào 1 lượt gọi, output JSON theo schema, vừa nhận stream vừa điền | 1 lượt gọi mỗi trang |
 | Provider | `LLMGateway` (Facade), chuỗi middleware, Adapter cho từng provider | Thêm provider mới chỉ cần viết thêm adapter |
-| Model qua 9router | Danh sách model do user tự chọn ở header (mặc định `9Router_Turbo`, `9Router_Normal`) | Không tự động chuyển model (quyết định 2026-12-18): user chọn thủ công, như chọn Opus hay Sonnet |
+| Model qua 9router | Danh sách model do user tự chọn ở ô dưới khung chat (mặc định `9Router_Turbo`, `9Router_Normal`) | Không tự động chuyển model (quyết định 2026-12-18): user chọn thủ công, như chọn Opus hay Sonnet |
 | CdpDriver | **Bật** (quyền `debugger`) | Sự kiện thật (`isTrusted=true`) khi site bỏ qua sự kiện giả lập |
 | Watch-rule | DSL dạng JSON (v2) | Chrome Web Store cấm chạy code từ xa |
 
@@ -185,7 +185,8 @@ Xem `docs/PUBLISHING.md`.
 |---|---|
 | M0–M6 | Xong. Gateway và adapter, snapshot/diff, shadow DOM và iframe, DomDriver và CdpDriver, agent tổng quát (gom lô, `read_text`, `find`, đa tab, screenshot), FormQuiz state machine, SiteProfile học và tự sửa |
 | M7 | Phần lớn xong: safety, UI, privacy policy, icon và ảnh store, tài liệu, CI và release workflow. Còn lại: nộp bản Unlisted |
-| Model | Chọn thủ công ở header; bỏ cả 5 cơ chế tự chuyển (Learn bằng smart, hỏi lại câu chưa chắc, trả lời bằng smart, leo thang khi thất bại, fallback khi lỗi). Theme Auto/Dark/Light, Auto theo site |
+| UI | Header chỉ có icon: + chat mới, 🕘 lịch sử phiên (lưu storage, mở lại chat tiếp), ⚙ cài đặt (gộp Sites). Model và chế độ ở ô dưới khung chat |
+| Model | Chọn thủ công; bỏ cả 5 cơ chế tự chuyển (Learn bằng smart, hỏi lại câu chưa chắc, trả lời bằng smart, leo thang khi thất bại, fallback khi lỗi). Theme Auto/Dark/Light, Auto theo site |
 | Test | Unit 17/17. E2E 8/8 trên fixture (mock LLM). Eval với 9router thật cần `ROUTER_KEY` |
 | Còn lại | ActionCache (phát lại chuỗi hành động), watch-rule DSL, kéo-thả và matching, Firefox |
 

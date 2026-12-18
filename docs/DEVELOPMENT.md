@@ -109,4 +109,5 @@ Mock LLM (`test/fixtures/mock-llm.mjs`) trả lời quiz theo ngân hàng câu h
 - Content script: DevTools của trang → Console → chọn context "FastAgent".
 - Xem page model mà agent thấy: trong console của panel, chạy
   `chrome.tabs.sendMessage(TAB_ID, { __fa: true, method: "pageModel", req: {}, frameId: 0 }, { frameId: 0 })`.
-- Xoá profile đã học: tab **Sites**.
+- Xoá profile đã học: **Cài đặt → Sites đã học**.
+- Chụp toàn bộ màn hình UI (chat, lịch sử, cài đặt; dark và light) để review: `npm run build && npm run shots` → `test-results-ui/`.

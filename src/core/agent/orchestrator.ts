@@ -49,6 +49,17 @@ export class AgentOrchestrator {
     this.userMessages = [];
   }
 
+  /** Model-facing history, saved with the session. */
+  getHistory(): Msg[] {
+    return this.history;
+  }
+
+  /** Continue a saved session. */
+  restore(history: Msg[]): void {
+    this.history = history.slice(-20);
+    this.userMessages = history.filter((m) => m.role === "user").map((m) => m.content);
+  }
+
   async run(text: string, mode: Mode, tabId: number): Promise<void> {
     if (this.ctrl) throw new Error("A task is already running.");
     const ctrl = (this.ctrl = new AbortController());

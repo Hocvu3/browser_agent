@@ -4,6 +4,8 @@ import { getPreset, PRESETS } from "../core/llm/presets";
 import { createAdapter } from "../core/llm/registry";
 import type { ProviderConfig } from "../core/llm/types";
 import type { ModelEntry, Settings } from "../shared/settings";
+import { IconGauge, IconPlus, IconRefresh, IconTrash } from "./icons";
+import { ProfilesView } from "./ProfilesView";
 
 const uid = (p: string) => `${p}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
 
@@ -71,7 +73,7 @@ export function SettingsView({ settings, onSave }: { settings: Settings; onSave:
       <div class="card">
         <h3>Models</h3>
         <p class="muted">
-          Danh sách model để chọn ở ô đầu side panel (giống chọn Opus hay Sonnet). Mọi việc đều chạy bằng đúng model đang chọn: không tự chuyển model, kể cả khi lỗi.
+          Danh sách model để chọn ở ô dưới khung chat (giống chọn Opus hay Sonnet). Mọi việc đều chạy bằng đúng model đang chọn: không tự chuyển model, kể cả khi lỗi.
         </p>
         {s.models.map((m) => (
           <div key={m.id} style="border-top:1px solid var(--line);padding-top:8px;margin-top:8px">
@@ -108,14 +110,14 @@ export function SettingsView({ settings, onSave }: { settings: Settings; onSave:
               </div>
             </div>
             <div class="inline" style="margin-top:6px">
-              <button onClick={() => bench(m)}>Benchmark</button>
-              <button onClick={() => upd({ models: s.models.filter((x) => x.id !== m.id) })} disabled={s.models.length <= 1}>Xoá</button>
+              <button class="icon" title="Benchmark: đo TTFT và tốc độ" onClick={() => bench(m)}><IconGauge /></button>
+              <button class="icon" title="Xoá model" onClick={() => upd({ models: s.models.filter((x) => x.id !== m.id) })} disabled={s.models.length <= 1}><IconTrash /></button>
               <span class="muted">{msg[m.id]}{settings.activeModelId === m.id ? " · đang dùng" : ""}</span>
             </div>
           </div>
         ))}
         <div style="margin-top:10px">
-          <button onClick={() => addModel()}>+ Thêm model</button>
+          <button class="withicon" onClick={() => addModel()}><IconPlus size={14} /> Thêm model</button>
         </div>
         <p class="muted">
           "Reasoning" chỉ có tác dụng với provider hỗ trợ tham số này (OpenAI, OpenRouter). Với 9router, hãy chọn combo hoặc model tương ứng.
@@ -154,9 +156,9 @@ export function SettingsView({ settings, onSave }: { settings: Settings; onSave:
               <input type="password" value={p.apiKey} onInput={(e) => updProv(p.id, { apiKey: (e.target as HTMLInputElement).value })} placeholder="sk-…" />
               {pr.help && <p class="muted">{pr.help}</p>}
               <div class="inline" style="margin-top:6px">
-                <button onClick={() => fetchModels(p)}>Lấy danh sách model</button>
-                {(pr.suggest.fast || pr.suggest.smart) && <button onClick={() => addSuggested(p)}>+ Model gợi ý</button>}
-                <button onClick={() => upd({ providers: s.providers.filter((x) => x.id !== p.id) })} disabled={s.providers.length <= 1}>Xoá</button>
+                <button class="icon" title="Lấy danh sách model (kiểm tra kết nối)" onClick={() => fetchModels(p)}><IconRefresh /></button>
+                {(pr.suggest.fast || pr.suggest.smart) && <button class="withicon" title="Thêm model gợi ý của provider này" onClick={() => addSuggested(p)}><IconPlus size={14} /> Model gợi ý</button>}
+                <button class="icon" title="Xoá provider" onClick={() => upd({ providers: s.providers.filter((x) => x.id !== p.id) })} disabled={s.providers.length <= 1}><IconTrash /></button>
               </div>
               <div class="muted">{msg[p.id]}</div>
             </div>
@@ -210,7 +212,8 @@ export function SettingsView({ settings, onSave }: { settings: Settings; onSave:
           </div>
         </div>
       </div>
-      <div class="inline">
+      <ProfilesView />
+      <div class="savebar inline">
         <button class="primary" onClick={save}>Lưu</button>
         <span class="ok">{saved}</span>
       </div>
