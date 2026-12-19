@@ -46,11 +46,12 @@ export function App({ initialView = "chat", standalone = false }: { initialView?
           view !== "chat" && <button class="icon ghost" data-nav="back" title={tr("Quay lại chat", "Back to chat")} onClick={() => setView("chat")}><IconBack /></button>
         )}
         <span class="title">{standalone ? `FastAgent · ${tr("Cài đặt", "Settings")}` : view === "chat" ? "" : title}</span>
-        {!standalone && (
+        {/* In Settings the way out is ← only: no new chat, history or settings buttons. */}
+        {!standalone && view !== "settings" && (
           <>
             <button class="icon ghost" data-nav="new" title={tr("Chat mới", "New chat")} disabled={busy} onClick={() => { setSession(blank()); setView("chat"); }}><IconPlus /></button>
             <button class={`icon ghost ${view === "history" ? "on" : ""}`} data-nav="history" title={tr("Lịch sử", "History")} onClick={() => toggle("history")}><IconHistory /></button>
-            <button class={`icon ghost ${view === "settings" ? "on" : ""}`} data-nav="settings" title={tr("Cài đặt", "Settings")} onClick={() => toggle("settings")}><IconSettings /></button>
+            <button class="icon ghost" data-nav="settings" title={tr("Cài đặt", "Settings")} onClick={() => toggle("settings")}><IconSettings /></button>
           </>
         )}
       </div>
