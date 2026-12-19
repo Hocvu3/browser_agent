@@ -19,6 +19,9 @@ interface PressOpts {
   listedTextOnly?: boolean;
 }
 
+/** Models the fake gateway was told refuse pictures (it lives as long as the panel, across presses). */
+const refused = new Set<string>();
+
 /** One press of Solve on a fake page: `replies` are the model's answers, call after call. */
 function press(nodes: GlobalNode[], replies: string | string[], o: PressOpts = {}) {
   const done: Command[] = [];
@@ -48,7 +51,8 @@ function press(nodes: GlobalNode[], replies: string | string[], o: PressOpts = {
       },
     },
     llm: {
-      acceptsImages: async () => !o.listedTextOnly,
+      acceptsImages: async () => !o.listedTextOnly && !refused.has(o.textOnly || "m"),
+      refuseImages: () => refused.add(o.textOnly || "m"),
       complete: async (req: { messages: { content: string; images?: string[] }[]; retryServer?: boolean }, opts: { onText?: (d: string) => void }) => {
         const last = req.messages[req.messages.length - 1];
         sent.push({ images: last.images?.length || 0, text: last.content, retryServer: req.retryServer });
@@ -180,11 +184,14 @@ describe("quiz press: any other kind of question", () => {
     expect(sent.map((x) => x.retryServer)).toEqual([false, true]);
     expect(clicks(done)).toEqual([1]);
     expect(r.summary).toContain("Backstreet Boys");
+    // The user is told the picture was not seen.
+    expect(r.summary).toMatch(/không nhận ảnh|refused the screenshot/);
   });
 
   it("a model the provider lists as text only is never sent a screenshot", async () => {
-    const { sent } = await press([el(1, "radio", "Paris")], '{"pick":[1]}', { visual: true, listedTextOnly: true });
+    const { sent, r } = await press([el(1, "radio", "Paris")], '{"pick":[1]}', { visual: true, listedTextOnly: true });
     expect(sent.map((x) => x.images)).toEqual([0]);
+    expect(r.summary).toMatch(/không xem được ảnh|could not see them/);
   });
 });
 

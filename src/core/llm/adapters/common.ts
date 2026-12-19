@@ -13,6 +13,20 @@ export async function httpError(res: Response): Promise<LLMError> {
     try {
       const j = JSON.parse(text);
       detail = j?.error?.message || j?.message || j?.error || text;
+      // OpenRouter wraps the provider's own error: "Provider returned error" says nothing without it.
+      const meta = j?.error?.metadata;
+      if (meta?.raw || meta?.provider_name) {
+        const raw = typeof meta.raw === "string" ? meta.raw : meta.raw ? JSON.stringify(meta.raw) : "";
+        let inner = raw;
+        try {
+          const r = JSON.parse(raw);
+          inner = r?.error?.message || r?.detail || r?.message || r?.error || raw;
+          if (typeof inner !== "string") inner = JSON.stringify(inner);
+        } catch {
+          /* raw is plain text */
+        }
+        detail = `${detail}${meta.provider_name ? ` (${meta.provider_name})` : ""}${inner ? `: ${String(inner).slice(0, 300)}` : ""}`;
+      }
     } catch {
       detail = text;
     }

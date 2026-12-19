@@ -31,8 +31,6 @@ import { tr } from "../../../../shared/i18n";
 export const MAX_SLOTS = 5;
 /** Extra model calls a press may make when the model asks to see the screen again. */
 export const MAX_LOOKS = 2;
-/** Models that refused a screenshot (text-only): not sent one again. */
-const noImages = new Set<string>();
 
 export class FormQuizSkill implements Skill {
   readonly name = "formquiz";
@@ -202,7 +200,7 @@ async function screenMessage(run: QuizRun, screen: QuizScreen, lead: string): Pr
   let shot: string | undefined;
   let scale: number | undefined;
   let note = "";
-  if (screen.visual && ctx.settings().vision && !noImages.has(ctx.settings().activeModelId) && (await ctx.llm.acceptsImages())) {
+  if (screen.visual && ctx.settings().vision && (await ctx.llm.acceptsImages())) {
     const s = await ctx.bridge.screenshot().catch(() => null);
     if (s) {
       shot = s.image;
@@ -227,8 +225,10 @@ async function solve(run: QuizRun, first: QuizScreen): Promise<SkillResult | nul
   let fill = true;
   let n = 0;
   let screen = first;
-  /** The screenshot was taken out after a failed request. */
-  let dropped = false;
+  /** The screenshot was taken out after a failed request: why (shown to the user). */
+  let dropped = "";
+  /** The screen had pictures the model never saw (no screenshot, or it was refused). */
+  const blind = () => screen.visual && !msg.shot;
   // What stays the same from press to press goes first, so providers can cache it.
   const lead = [files.text ? `Reference material from the user (use it to answer):\n${files.text}` : "", `User's note: ${run.instruction || "Answer every question correctly."}`].filter(Boolean).join("\n\n") + "\n\n";
   let msg = await screenMessage(run, screen, lead);
@@ -283,7 +283,7 @@ async function solve(run: QuizRun, first: QuizScreen): Promise<SkillResult | nul
     try {
       // With a screenshot, a server error is not retried as is: it is retried without the picture below.
       res = await ctx.llm.complete({ messages, maxTokens: 4096, temperature: 0, signal: ctx.signal, retryServer: !msg.shot }, { onText: (d) => parser.push(d).forEach(handle) });
-      if (dropped) noImages.add(ctx.settings().activeModelId);
+      if (dropped) ctx.llm.refuseImages();
     } catch (e) {
       // The request with the screenshot failed (a text-only model answers 400, some providers 503):
       // once more without it. If that works, the model is not sent screenshots again.
@@ -293,7 +293,7 @@ async function solve(run: QuizRun, first: QuizScreen): Promise<SkillResult | nul
         const rest = (last.images || []).filter((x) => x !== msg.shot);
         messages[messages.length - 1] = { ...last, content: last.content.replace(/\nA screenshot of the screen is attached[^\n]*/, ""), images: rest.length ? rest : undefined };
         msg = { text: messages[messages.length - 1].content };
-        dropped = true;
+        dropped = (e as Error).message || "error";
         ctx.emit({ type: "status", text: tr("Model không nhận ảnh chụp màn hình, giải lại bằng chữ…", "The model did not take the screenshot, solving from the text…") });
         round--;
         continue;
@@ -325,6 +325,14 @@ async function solve(run: QuizRun, first: QuizScreen): Promise<SkillResult | nul
     const done = reports.slice(from).map((r) => `${tr("Q", "Q")}${r.n}: ${r.ok ? "done" : `failed (${r.error})`}`);
     msg = await screenMessage(run, screen, `Done${done.length ? `: ${done.join("; ")}` : ""}. The screen now:\n`);
     messages.push({ role: "assistant", content: res.text || "{}" }, { role: "user", content: msg.text, images: msg.shot ? [msg.shot] : undefined });
+  }
+  // Pictures the model did not see: its answer to a picture question is a guess. Say so.
+  if (blind() || dropped) {
+    say.push(
+      dropped
+        ? tr(`⚠ Provider không nhận ảnh chụp màn hình (${dropped.slice(0, 160)}), model chỉ đọc chữ: câu hỏi dựa vào hình có thể bị đoán sai.`, `⚠ The provider refused the screenshot (${dropped.slice(0, 160)}); the model read the text only: a question about the picture may be a guess.`)
+        : tr("⚠ Màn hình có hình nhưng model không xem được ảnh (model chỉ đọc chữ, hoặc đã tắt Cài đặt → Nâng cao → Cho phép chụp màn hình): câu hỏi dựa vào hình có thể bị đoán sai.", "⚠ The screen has pictures but the model could not see them (a text-only model, or Settings → Advanced → Allow screenshots is off): a question about the picture may be a guess."),
+    );
   }
   if (!fill) return { summary: [tr("Đáp án (chưa điền vào trang):", "Answers (not filled in):"), ...lines, ...say].join("\n") };
   return finish(run, reports, lines, say);

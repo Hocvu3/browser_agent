@@ -80,3 +80,13 @@ describe("AnthropicAdapter", () => {
     expect(body.system[0].cache_control).toEqual({ type: "ephemeral" });
   });
 });
+
+describe("provider errors", () => {
+  it("OpenRouter's \"Provider returned error\" carries the provider's own reason", async () => {
+    const { httpError } = await import("../../src/core/llm/adapters/common");
+    const body = { error: { message: "Provider returned error", code: 503, metadata: { provider_name: "Nvidia", raw: JSON.stringify({ error: { message: "Image too large: inline images must be under 180KB" } }) } } };
+    const e = await httpError(new Response(JSON.stringify(body), { status: 503 }));
+    expect(e.message).toBe("Server error (503): Provider returned error (Nvidia): Image too large: inline images must be under 180KB");
+    expect(e.kind).toBe("server");
+  });
+});

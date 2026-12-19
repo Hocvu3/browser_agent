@@ -91,6 +91,18 @@ export class LLMGateway {
   }
 
   private inputs = new Map<string, Promise<Map<string, string[]>>>();
+  /** Models whose provider failed requests with a picture that went through without it. */
+  private refused = new Set<string>();
+
+  /** The active model failed with a picture and worked without: send it none for the rest of the session. */
+  refuseImages(modelId?: string): void {
+    try {
+      const m = this.entry(modelId);
+      this.refused.add(`${m.providerId}/${m.model}`);
+    } catch {
+      /* no model */
+    }
+  }
 
   /**
    * Whether the active model takes images: false when the provider's model list says it reads
@@ -104,6 +116,7 @@ export class LLMGateway {
     } catch {
       return false;
     }
+    if (this.refused.has(`${m.providerId}/${m.model}`)) return false;
     let list = this.inputs.get(m.providerId);
     if (!list) {
       list = this.adapter(m.providerId)

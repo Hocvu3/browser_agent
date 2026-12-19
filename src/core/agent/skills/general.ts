@@ -137,8 +137,13 @@ export class GeneralAgentSkill implements Skill {
 
   async run(ctx: AgentContext, instruction: string): Promise<SkillResult> {
     const s = ctx.settings();
-    const tools = generalTools(s.vision).filter((t) => t.name !== "answer_quiz" || this.opts.quiz);
-    let snap = await ctx.bridge.snapshot();
+    // No screenshot tool for a model that can't take the picture (its provider says so, or it failed with one).
+    const [snap0, seesImages] = await Promise.all([ctx.bridge.snapshot(), s.vision ? ctx.llm.acceptsImages() : Promise.resolve(false)]);
+    let tools = generalTools(seesImages).filter((t) => t.name !== "answer_quiz" || this.opts.quiz);
+    let snap = snap0;
+    /** Index of a screenshot message not yet answered by the model (it may be refused). */
+    let shotAt = -1;
+    let shotDropped = false;
     await ctx.bridge.events();
     let pageText = serialize(snap);
     const warn = looksLikeInjection(pageText) ? `\n${INJECTION_NOTE}` : "";
@@ -178,7 +183,8 @@ export class GeneralAgentSkill implements Skill {
       let result;
       try {
         result = await ctx.llm.complete(
-          { messages: compact(messages), tools: jsonProtocol ? undefined : tools, maxTokens: 2048, temperature: s.temperature, signal: ctx.signal },
+          // A fresh screenshot is not retried as is on a server error: it is dropped below instead.
+          { messages: compact(messages), tools: jsonProtocol ? undefined : tools, maxTokens: 2048, temperature: s.temperature, signal: ctx.signal, retryServer: shotAt < 0 },
           {
             onText: (d) => {
               if (!jsonProtocol) ctx.emit({ type: "assistant_delta", text: d });
@@ -186,7 +192,22 @@ export class GeneralAgentSkill implements Skill {
             onToolCall: (c) => schedule(c),
           },
         );
+        if (shotDropped) ctx.llm.refuseImages();
+        shotDropped = false;
+        shotAt = -1;
       } catch (e) {
+        // The provider refused the screenshot (a 400, or a bare 503 from some): go on without it.
+        const kind = e instanceof LLMError ? e.kind : "other";
+        if (shotAt >= 0 && !outcomes.size && kind !== "aborted" && kind !== "auth" && kind !== "tools" && !ctx.signal.aborted) {
+          const why = String((e as Error).message || e).slice(0, 200);
+          messages[shotAt] = { role: "user", content: `The screenshot could not be sent: the provider refused it (${why}). Work from the page text; don't take another screenshot.` };
+          tools = tools.filter((t) => t.name !== "screenshot");
+          shotAt = -1;
+          shotDropped = true;
+          ctx.emit({ type: "step", text: tr(`Provider không nhận ảnh chụp màn hình (${why}) → làm tiếp bằng chữ`, `The provider refused the screenshot (${why}) → going on from the text`), icon: "warn", ok: false });
+          step--;
+          continue;
+        }
         if (e instanceof LLMError && e.kind === "tools" && !jsonProtocol) {
           jsonProtocol = true;
           system += JSON_PROTOCOL;
@@ -227,7 +248,10 @@ export class GeneralAgentSkill implements Skill {
         else messages.push({ role: "tool", toolCallId: c.id, name: c.name, content: o.content });
       }
       if (jsonProtocol) messages.push({ role: "user", content: parts.join("\n\n") });
-      if (images.length) messages.push({ role: "user", content: "Screenshot of the visible page:", images });
+      if (images.length) {
+        shotAt = messages.length;
+        messages.push({ role: "user", content: "Screenshot of the visible page:", images });
+      }
       if (ended) {
         // The finish summary is the agent's answer: show it (questions were already shown).
         if (!ended.askedUser) ctx.emit({ type: "assistant", text: ended.summary });
