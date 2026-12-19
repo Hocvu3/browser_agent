@@ -19,9 +19,11 @@ export interface ContentRpc {
   selectorOf: { req: { ref: number }; res: { selector?: string } };
   events: { req: { clear?: boolean }; res: { events: string[] } };
   /** peek / unpeek: hide the frame and cursor for a screenshot, then bring them back. */
-  overlay: { req: { state: "show" | "hide" | "peek" | "unpeek"; label?: string; stop?: string }; res: { ok: true } };
+  /** show: `at` puts the cursor back where it was (the page reloaded). */
+  overlay: { req: { state: "show" | "hide" | "peek" | "unpeek"; label?: string; stop?: string; at?: Point }; res: { ok: true } };
   /** Move the on-page cursor to a top-frame viewport point; resolves once it is there. */
-  cursor: { req: { x: number; y: number; act?: "move" | "click" | "dbl" | "right" | "down" | "up"; ms?: number }; res: { ok: true } };
+  /** center: glide to the middle of the page (a page scroll) instead of x / y. Answers where the cursor ended. */
+  cursor: { req: { x: number; y: number; act?: "move" | "click" | "dbl" | "right" | "down" | "up" | "scroll-up" | "scroll-down"; ms?: number; center?: boolean }; res: { ok: true; at?: Point } };
   highlight: { req: { ref: number }; res: { ok: true } };
   selection: { req: {}; res: { text: string } };
   /** Main readable text of the page (articles, results, tables). */

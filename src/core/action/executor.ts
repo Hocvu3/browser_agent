@@ -178,11 +178,20 @@ export class ActionExecutor {
           ? "dbl"
           : cmd.do === "right_click"
             ? "right"
-            : cmd.do === "hover" || cmd.do === "scroll" || cmd.do === "press"
-              ? "move"
-              : null;
+            : cmd.do === "scroll"
+              ? // A wheel turning up or down; bringing an element into view is just a move.
+                cmd.direction === "up" || cmd.direction === "top"
+                ? "scroll-up"
+                : cmd.direction
+                  ? "scroll-down"
+                  : "move"
+              : cmd.do === "hover" || cmd.do === "press"
+                ? "move"
+                : null;
     if (!act) return;
     if ("x" in cmd && cmd.x != null && cmd.y != null && (!("ref" in cmd) || cmd.ref == null)) return this.bridge.cursor({ x: cmd.x, y: cmd.y }, act, this.cursorMs);
+    // The whole page scrolls: the cursor goes to its middle, where a mouse wheel would be.
+    if (cmd.do === "scroll" && (!("ref" in cmd) || cmd.ref == null)) return this.bridge.cursor(null, act, this.cursorMs);
     if (!("ref" in cmd) || cmd.ref == null) return;
     const ref = cmd.ref;
     const p = await this.bridge

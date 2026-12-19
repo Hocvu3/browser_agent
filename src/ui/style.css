@@ -39,6 +39,8 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 button.primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
 button.danger { background: var(--err); border-color: var(--err); color: #fff; }
 button:disabled { opacity: .5; cursor: default; }
+/* A main button with nothing to do yet (the send arrow before you type) is grey like the other icons, not a faded orange. */
+button.primary:disabled { opacity: 1; background: var(--hover); border-color: var(--hover); color: var(--muted); }
 input, select, textarea { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; width: 100%; }
 label { display: block; color: var(--muted); font-size: 12px; margin: 10px 0 4px; }
 .app { display: flex; flex-direction: column; height: 100%; }
@@ -60,15 +62,17 @@ label { display: block; color: var(--muted); font-size: 12px; margin: 10px 0 4px
 .metrics { font-size: 11px; color: var(--muted); border-top: 1px dashed var(--line); padding-top: 4px; }
 .confirm { border: 1px solid var(--warn); border-radius: 10px; padding: 10px; background: var(--panel); }
 .confirm .row { display: flex; gap: 6px; margin-top: 8px; }
-.composer { padding: 8px; }
-.composer .box { border: 1px solid var(--line); border-radius: 14px; background: var(--panel); padding: 6px; display: flex; flex-direction: column; gap: 4px; }
+.composer { padding: 4px 8px 8px; }
+.composer .box { border: 1px solid var(--line); border-radius: 16px; background: var(--panel); padding: 8px 6px 5px 8px; display: flex; flex-direction: column; gap: 2px; box-shadow: 0 1px 2px rgba(0, 0, 0, .04); }
 .composer .box:focus-within { border-color: var(--accent); }
-.composer textarea { resize: none; min-height: 52px; max-height: 200px; border: none; background: transparent; padding: 4px 6px; outline: none; }
-.composer .row { display: flex; gap: 4px; align-items: center; }
+.composer textarea { resize: none; min-height: 22px; max-height: 160px; overflow-y: auto; border: none; background: transparent; padding: 1px 4px; line-height: 1.5; outline: none; }
+.composer .row { display: flex; gap: 2px; align-items: center; min-height: 28px; }
+.composer .row button.icon { padding: 5px; }
+.composer .row .dd-btn { padding: 4px 6px; }
 .composer .grow { flex: 1; }
 .ic { display: block; flex: none; }
 button.icon { display: inline-flex; align-items: center; justify-content: center; padding: 6px; line-height: 0; }
-button.round { border-radius: 999px; width: 30px; height: 30px; padding: 0; }
+button.round { border-radius: 999px; width: 28px; height: 28px; padding: 0; }
 button.ghost { border-color: transparent; background: transparent; color: var(--muted); }
 button.ghost:hover:not(:disabled), button.ghost.on, button.ghost[aria-expanded=true] { background: var(--hover); color: var(--text); }
 button.withicon { display: inline-flex; align-items: center; gap: 4px; }
@@ -100,8 +104,14 @@ button.withicon { display: inline-flex; align-items: center; gap: 4px; }
 .dd { position: relative; display: inline-block; min-width: 0; }
 .dd-btn { display: inline-flex; align-items: center; gap: 6px; border: none; background: transparent; color: var(--muted); font-size: 12px; padding: 5px 8px; border-radius: 8px; max-width: 180px; }
 .dd-btn:hover:not(:disabled), .dd-btn[aria-expanded=true] { background: var(--hover); color: var(--text); }
-.dd-btn .dd-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dd-btn .ic:last-child { opacity: .7; }
+.dd-btn { min-width: 0; max-width: min(180px, 100%); }
+.composer .row .dd { flex: 0 1 auto; }
+/* Only the model's name gives way; the mode (Agent / Quiz) stays whole. */
+.composer .row .dd:has(> [data-dd=mode]) { flex: none; }
+.dd-btn .dd-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The name gives way ("Mistral 5 N…"), the logo and the ▾ stay. */
+.dd-btn .dd-ic, .dd-btn > .ic { flex: none; }
+.dd-btn > .ic:last-child { color: inherit; }
 .dd.field { display: block; }
 .dd.field .dd-btn { width: 100%; max-width: none; justify-content: space-between; border: 1px solid var(--line); background: var(--panel); color: var(--text); font-size: 13px; padding: 6px 8px; }
 .dd.field .dd-btn .dd-label { flex: 1; text-align: left; }
@@ -282,8 +292,13 @@ button.on-outline { border-color: var(--accent); color: var(--accent); }
 /* Provider logos */
 .logo { display: inline-flex; flex: none; }
 .logo svg { width: 100%; height: 100%; display: block; }
-.dd-item .dd-ic .logo, .dd-btn .dd-ic .logo { color: var(--text); }
-.li .plogo { position: relative; flex: none; width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; background: var(--hover); color: var(--text); }
+/* One rule for every icon: muted at rest, full on hover / when open, accent when chosen.
+   Logos follow it too (multi-colour ones keep their colours). */
+.dd-item .dd-ic .logo, .dd-btn .dd-ic .logo { color: inherit; }
+.dd-btn:hover:not(:disabled) .dd-ic, .dd-btn[aria-expanded=true] .dd-ic { color: var(--text); }
+.li .plogo { position: relative; flex: none; width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; background: var(--hover); color: var(--muted); }
+.li:hover .plogo, .li.open .plogo { color: var(--text); }
+.li .plogo.on { color: var(--accent); }
 .li .plogo.warn::after { content: ""; position: absolute; top: -2px; right: -2px; width: 8px; height: 8px; border-radius: 50%; background: var(--warn); border: 2px solid var(--panel); }
 .li .plogo.on { box-shadow: 0 0 0 1.5px var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
 .dd.field .dd-btn { padding: 7px 10px; border-radius: 10px; gap: 8px; }
@@ -337,6 +352,6 @@ button.on-outline { border-color: var(--accent); color: var(--accent); }
 .quiz-line.is-bad { color: var(--text); background: color-mix(in srgb, var(--err) 13%, transparent); }
 .quiz-line.is-bad .qi { color: var(--err); }
 @keyframes qpulse { 50% { opacity: .35; } }
-.composer.quiz textarea { min-height: 34px; }
-button.solve { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 14px; border-radius: 999px; font-weight: 600; white-space: nowrap; }
-button.solve:disabled { opacity: .5; cursor: default; }
+.composer.quiz textarea { min-height: 22px; }
+button.solve { display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 12px; border-radius: 999px; font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+button.solve:disabled { cursor: default; }

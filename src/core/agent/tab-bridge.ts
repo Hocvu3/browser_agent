@@ -237,14 +237,22 @@ export class TabBridge {
 
   async overlay(state: "show" | "hide" | "peek" | "unpeek", label?: string, stop?: string): Promise<void> {
     if (state === "show") this.shown = { label, stop };
-    if (state === "hide") this.shown = null;
-    await this.rpc("overlay", { state, label, stop }, 0, 2000).catch(() => {});
+    if (state === "hide") {
+      this.shown = null;
+      this.cursorPos = null;
+    }
+    // A page that reloaded gets its cursor back where it was, so it stays on screen from Start to Stop.
+    await this.rpc("overlay", { state, label, stop, at: state === "show" ? (this.cursorPos ?? undefined) : undefined }, 0, 2000).catch(() => {});
   }
 
-  /** Glide the page cursor to a point (top-frame viewport pixels) before a mouse action. */
-  async cursor(p: { x: number; y: number }, act: "move" | "click" | "dbl" | "right" | "down" | "up" = "move", ms?: number): Promise<void> {
+  /** Where the page cursor last was (top-frame viewport pixels). */
+  private cursorPos: { x: number; y: number } | null = null;
+
+  /** Glide the page cursor to a point (top-frame viewport pixels) before a mouse action; null: the middle of the page. */
+  async cursor(p: { x: number; y: number } | null, act: "move" | "click" | "dbl" | "right" | "down" | "up" | "scroll-up" | "scroll-down" = "move", ms?: number): Promise<void> {
     if (!this.shown) return;
-    await this.rpc("cursor", { x: p.x, y: p.y, act, ms }, 0, 3000).catch(() => {});
+    const r = await this.rpc("cursor", { x: p?.x ?? 0, y: p?.y ?? 0, act, ms, center: !p }, 0, 3000).catch(() => null);
+    if (r?.at) this.cursorPos = r.at;
   }
 }
 

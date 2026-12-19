@@ -6,7 +6,7 @@ import { buildSnapshot, findNodes, readText } from "../core/perception/snapshot"
 import { buildScreen } from "../core/perception/screen";
 import { eventBuffer } from "../core/perception/events";
 import { elementAt, execCommand, pointOf, verify } from "../core/action/dom-driver";
-import { cursorTo, hideOverlay, highlight, overlayShown, peekOverlay, showOverlay } from "../core/perception/overlay";
+import { cursorAt, cursorTo, hideOverlay, highlight, overlayShown, peekOverlay, showOverlay } from "../core/perception/overlay";
 import { accessibleName, cssPath, refs } from "../core/perception/dom";
 import { pageTheme } from "../core/perception/theme";
 
@@ -42,14 +42,16 @@ export default defineContentScript({
       },
       events: (req) => ({ events: eventBuffer.take(req.clear !== false) }),
       overlay: async (req) => {
-        if (req.state === "show") showOverlay(req.label || "FastAgent is working…", req.stop);
+        if (req.state === "show") showOverlay(req.label || "FastAgent is working…", req.stop, req.at);
         else if (req.state === "hide") hideOverlay();
         else await peekOverlay(req.state === "peek");
         return { ok: true };
       },
       cursor: async (req) => {
-        await cursorTo(req.x, req.y, req.act, req.ms);
-        return { ok: true };
+        const x = req.center ? Math.round(innerWidth / 2) : req.x;
+        const y = req.center ? Math.round(innerHeight / 2) : req.y;
+        await cursorTo(x, y, req.act, req.ms);
+        return { ok: true, at: cursorAt() ?? undefined };
       },
       highlight: (req) => {
         highlight(req.ref);

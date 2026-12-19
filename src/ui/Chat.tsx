@@ -157,6 +157,14 @@ export function Chat({ settings, session, onPickModel, onPatchSettings, onBusy, 
   attsRef.current = atts;
   const fileRef = useRef<HTMLInputElement>(null);
   const logRef = useRef<HTMLDivElement>(null);
+  const taRef = useRef<HTMLTextAreaElement>(null);
+  // The box starts one line high and grows with the text (up to a few lines, then it scrolls).
+  useLayoutEffect(() => {
+    const el = taRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
+  }, [input, mode]);
   const streaming = useRef(false);
 
   const push = (it: Item) => setItems((xs) => [...xs, it]);
@@ -496,9 +504,11 @@ export function Chat({ settings, session, onPickModel, onPatchSettings, onBusy, 
             />
           )}
           <textarea
+            ref={taRef}
+            rows={1}
             placeholder={
               quizMode
-                ? tr("Ghi chú cho model (tuỳ chọn): tên của bạn, trả lời bằng tiếng Anh…", "Note for the model (optional): your name, answer in English…")
+                ? tr("Ghi chú cho model (tuỳ chọn)…", "Note for the model (optional)…")
                 : tr("Bạn muốn làm gì trên trang này?", "What should I do on this page?")
             }
             title={quizMode ? tr("Enter để giải câu đang hiện", "Enter to solve the questions on screen") : tr("Enter để gửi, Shift+Enter xuống dòng", "Enter to send, Shift+Enter for a new line")}

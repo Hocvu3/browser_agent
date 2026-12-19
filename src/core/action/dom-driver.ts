@@ -412,28 +412,99 @@ function press(keys: string, target: Element | null): CommandResult {
  * Scroll. With a ref and no direction: bring that element into view. With a ref (or a point) and a
  * direction: scroll the box that holds it (a list, a chat, a table) instead of the page.
  */
-function scroll(cmd: Extract<Command, { do: "scroll" }>): CommandResult {
+async function scroll(cmd: Extract<Command, { do: "scroll" }>): Promise<CommandResult> {
   const el = cmd.ref != null ? refs.get(cmd.ref) : cmd.x != null && cmd.y != null ? elementAt(cmd.x, cmd.y) : null;
   if (cmd.ref != null && !el) return { ok: false, error: `Element [${cmd.ref}] is gone.` };
   const dir = cmd.direction;
   if (el && !dir) {
-    (el as HTMLElement).scrollIntoView({ block: "center" });
+    await reveal(el, true);
     return { ok: true, detail: "scrolled into view" };
   }
   const horizontal = dir === "left" || dir === "right";
-  const box = el ? (el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1 ? el : scrollerOf(el, horizontal)) : null;
-  const target: Element = box || document.scrollingElement || document.documentElement;
-  const page = target === document.scrollingElement || target === document.documentElement;
-  const size = horizontal ? (page ? innerWidth : target.clientWidth) : page ? innerHeight : target.clientHeight;
+  const page = document.scrollingElement || document.documentElement;
+  // A box, or the page. For "the page", what a mouse wheel in its middle would scroll: many apps
+  // scroll an inner container and leave the document still.
+  const target: Element = el
+    ? (el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1 ? el : scrollerOf(el, horizontal)) || page
+    : pageScroller(horizontal, dir) || page;
+  const isPage = target === page;
+  const size = horizontal ? (isPage ? innerWidth : target.clientWidth) : isPage ? innerHeight : target.clientHeight;
   const step = Math.max(40, cmd.amount ?? size * 0.85);
   const before = { top: target.scrollTop, left: target.scrollLeft };
   if (el) el.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: horizontal ? 0 : dir === "up" ? -step : step, deltaX: horizontal ? (dir === "left" ? -step : step) : 0 }));
-  if (dir === "top") target.scrollTo({ top: 0 });
-  else if (dir === "bottom") target.scrollTo({ top: target.scrollHeight });
-  else if (horizontal) target.scrollBy({ left: dir === "left" ? -step : step });
-  else target.scrollBy({ top: dir === "up" ? -step : step });
-  const moved = target.scrollTop !== before.top || target.scrollLeft !== before.left;
-  return { ok: true, detail: `scrolled ${dir || "down"}${page ? "" : " inside the box"}${moved ? "" : " (already at the end)"}` };
+  const dy = dir === "top" ? -target.scrollTop : dir === "bottom" ? target.scrollHeight - target.clientHeight - target.scrollTop : horizontal ? 0 : dir === "up" ? -step : step;
+  const dx = horizontal ? (dir === "left" ? -step : step) : 0;
+  await glide(target, dx, dy);
+  const moved = Math.abs(target.scrollTop - before.top) > 1 || Math.abs(target.scrollLeft - before.left) > 1;
+  return { ok: true, detail: `scrolled ${dir || "down"}${isPage ? "" : " inside the box"}${moved ? "" : " (already at the end)"}` };
+}
+
+/** What a mouse wheel in the middle of the page would scroll in that direction (null: the document). */
+function pageScroller(horizontal: boolean, dir?: string): Element | null {
+  const can = (e: Element) => {
+    if (dir === "up" || dir === "top") return e.scrollTop > 0;
+    if (dir === "left") return e.scrollLeft > 0;
+    if (horizontal) return e.scrollLeft + e.clientWidth < e.scrollWidth - 1;
+    return e.scrollTop + e.clientHeight < e.scrollHeight - 1;
+  };
+  const page = document.scrollingElement || document.documentElement;
+  if (can(page)) return null;
+  for (let e = scrollerOf(elementAt(innerWidth / 2, innerHeight / 2), horizontal); e; e = scrollerOf(e.parentElement, horizontal)) if (can(e)) return e;
+  return null;
+}
+
+const reduced = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+const frame = () => new Promise<void>((r) => {
+  requestAnimationFrame(() => r());
+  setTimeout(r, 50); // hidden tabs pause animation frames
+});
+
+/** Scroll a box by dx / dy so the eye can follow (about a third of a second); at once in hidden tabs. */
+async function glide(target: Element, dx: number, dy: number, ms = 350): Promise<void> {
+  const x0 = target.scrollLeft;
+  const y0 = target.scrollTop;
+  const to = (k: number) => target.scrollTo({ left: x0 + dx * k, top: y0 + dy * k, behavior: "instant" as ScrollBehavior });
+  if ((!dx && !dy) || document.hidden || reduced()) return to(1);
+  const t0 = performance.now();
+  for (;;) {
+    const k = Math.min(1, (performance.now() - t0) / ms);
+    to(1 - Math.pow(1 - k, 3)); // ease out
+    if (k >= 1) return;
+    await frame();
+  }
+}
+
+/**
+ * Bring an element into view the way a person scrolls to it: the box that holds it glides until
+ * it is in the middle, then the page does; nothing when it is already on screen. Done when it
+ * resolves, so the point measured next is where it will be clicked.
+ */
+async function reveal(el: Element, always = false): Promise<void> {
+  const onScreen = () => {
+    const b = el.getBoundingClientRect();
+    return b.top >= 0 && b.left >= 0 && b.bottom <= innerHeight && b.right <= innerWidth;
+  };
+  if (!always && onScreen()) return;
+  if (document.hidden || reduced()) {
+    (el as HTMLElement).scrollIntoView?.({ block: "center", inline: "nearest", behavior: "instant" as ScrollBehavior });
+    return;
+  }
+  const page = document.scrollingElement || document.documentElement;
+  // The boxes that hold it, innermost first (a list in a panel in an app), then the page.
+  const boxes: Element[] = [];
+  for (let e = scrollerOf(el.parentElement, false); e && boxes.length < 4; e = scrollerOf(e.parentElement, false)) if (e !== page) boxes.push(e);
+  boxes.push(page);
+  for (const box of boxes) {
+    const r = el.getBoundingClientRect();
+    const view = box === page ? { top: 0, height: innerHeight } : box.getBoundingClientRect();
+    const dy = r.top + r.height / 2 - (view.top + view.height / 2);
+    // Only as far as the box can go.
+    const room = dy > 0 ? box.scrollHeight - box.clientHeight - box.scrollTop : -box.scrollTop;
+    const by = dy > 0 ? Math.min(dy, room) : Math.max(dy, room);
+    if (Math.abs(by) > 1) await glide(box, 0, by);
+  }
+  // Sideways, or anything the boxes above did not reach: the browser's own way, at once.
+  if (!onScreen()) (el as HTMLElement).scrollIntoView?.({ block: "center", inline: "nearest", behavior: "instant" as ScrollBehavior });
 }
 
 /** Did the element end up in the expected state? */
@@ -458,13 +529,12 @@ export function verify(ref: number, expect: "checked" | "value", value?: string)
 }
 
 /** Centre of an element in top-level viewport coordinates (for CDP input). */
-export function pointOf(ref: number, focus = false): { ok: boolean; point?: Point; error?: string } {
+export async function pointOf(ref: number, focus = false): Promise<{ ok: boolean; point?: Point; error?: string }> {
   let el = refs.get(ref);
   if (!el) return { ok: false, error: "gone" };
   if (el instanceof HTMLInputElement && /^(radio|checkbox)$/.test(el.type) && !isVisible(el)) el = labelElOf(el) || el;
-  // Scroll only when it is not fully on screen, as a person would.
-  const b = el.getBoundingClientRect();
-  if (b.top < 0 || b.left < 0 || b.bottom > innerHeight || b.right > innerWidth) (el as HTMLElement).scrollIntoView?.({ block: "center", behavior: "instant" as ScrollBehavior });
+  // Scroll only when it is not fully on screen, as a person would, and visibly.
+  await reveal(el);
   if (focus) (el as HTMLElement).focus?.({ preventScroll: true });
   const r = el.getBoundingClientRect();
   let x = r.left + r.width / 2;

@@ -199,3 +199,25 @@ Chỉ lấy ý tưởng rồi viết lại:
 - Ý tưởng compaction context và eval offline.
 
 Không lấy vòng lặp agent.
+
+## 16. Backlog (đề xuất, chưa chốt; ghi 2026-12-20)
+
+### 16.1 Ghi lại và chạy lại thao tác (ActionCache) — 0 request khi lặp lại
+
+Mục tiêu: việc lặp lại giống nhau (form báo cáo ngày, chấm công, đăng bài theo mẫu) chỉ tốn model ở lần đầu.
+
+- **Ghi:** sau một lượt Agent thành công, lưu các lệnh `act` đã chạy thành một kịch bản có tên (vd. "Báo cáo ngày"): URL bắt đầu, rồi từng bước (gõ / chọn / tick / bấm…).
+- **Selector bền, không lưu ref:** mỗi phần tử lưu nhiều cách tìm lại, theo thứ tự ưu tiên: `id`, `name`, chữ trên nhãn, role + accessible name ("nút Gửi"), đường dẫn CSS (`selectorOf` đã có) làm dự phòng.
+- **Tham số:** giá trị đổi theo lần (ngày, số giờ…) thành tham số; khi chạy lại hỏi nhanh hoặc lấy theo quy tắc (`{hôm nay}`).
+- **Chạy lại:** content script tìm phần tử theo selector và làm từng bước, kiểm tra sau mỗi bước (`verify`): 0 request, 1–2 giây.
+- **Tự sửa:** bước nào không tìm thấy phần tử → 1 lượt gọi model cho riêng bước đó (mô tả bước + trạng thái trang) → làm tiếp và cập nhật selector trong kịch bản. Trang đổi luồng hẳn → chạy agent bình thường rồi ghi đè kịch bản.
+- **An toàn:** bước gửi / nộp / thanh toán vẫn theo `consentFor`; lần chạy lại đầu tiên của kịch bản có bước gửi thì hỏi xác nhận.
+- **UI:** danh sách kịch bản (chạy ▶, sửa tên / tham số, xoá), gọi bằng `/tên` trong ô chat.
+- Khác OpenSidekick: họ ghi thao tác tay rồi khi phát lại thì gửi các bước dạng chữ cho LLM làm lại (mỗi lần phát lại tốn request như làm mới); ở đây phát lại theo selector, chỉ bước hỏng mới gọi model.
+
+### 16.2 Các đề xuất khác
+
+- Hiện chi phí mỗi task trên UI (số lượt gọi, token, ước tính $, thời gian; số liệu đã có ở `metrics`) + giới hạn request/phút tuỳ chỉnh: chạm ngưỡng thì xếp hàng thay vì ăn 429.
+- Bộ nhớ đáp án Quiz: câu giống hệt câu đã giải (cùng site, cùng nội dung) điền ngay từ bộ nhớ, 0 request.
+- Quiz thành công cụ học: lưu đáp án + giải thích, xuất flashcard (Anki / CSV) hoặc PDF ôn tập.
+- Tối ưu cho nền tảng học / thi ở Việt Nam (Azota, OLM, VioEdu, K12Online, Google Forms tiếng Việt).
