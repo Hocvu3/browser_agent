@@ -4,7 +4,7 @@
 import { useState } from "preact/hooks";
 import type { Settings } from "../shared/settings";
 import { exportSettings, importSettings, MIN_PASSPHRASE } from "../shared/transfer";
-import { IconCheck, IconChevron, IconCopy, IconDownload, IconUpload } from "./icons";
+import { IconCheck, IconCopy, IconDownload, IconUpload } from "./icons";
 import { tr } from "../shared/i18n";
 
 export function TransferView({ settings, onImport }: { settings: Settings; onImport: (s: Settings) => Promise<void> }) {
@@ -70,13 +70,8 @@ export function TransferView({ settings, onImport }: { settings: Settings; onImp
   );
 
   return (
-    <details class="sec">
-      <summary class="sec-h" data-sec="transfer">
-        {tr("Chuyển cấu hình", "Transfer settings")}
-        <IconChevron size={14} />
-      </summary>
-      <div class="hint">{tr("Xuất provider, API key, model và cài đặt thành một chuỗi mã hoá; dán sang profile hoặc máy khác để dùng ngay, không cần tài khoản.", "Export providers, API keys, models and settings as one encrypted string; paste it into another profile or machine to use right away, no account needed.")}</div>
-      <div class="inline" style="margin:8px 0 4px">
+    <div class="group pad">
+      <div class="inline">
         <button class={`withicon ${mode === "export" ? "on-outline" : ""}`} data-transfer="export" onClick={() => open("export")}><IconUpload size={14} /> {tr("Xuất", "Export")}</button>
         <button class={`withicon ${mode === "import" ? "on-outline" : ""}`} data-transfer="import" onClick={() => open("import")}><IconDownload size={14} /> {tr("Nhập", "Import")}</button>
       </div>
@@ -106,6 +101,6 @@ export function TransferView({ settings, onImport }: { settings: Settings; onImp
         </div>
       )}
       {msg && <div class={msg.ok ? "ok" : "bad"} data-transfer-msg={msg.ok ? "ok" : "error"} style="font-size:12px;margin-top:4px">{msg.text}</div>}
-    </details>
+    </div>
   );
 }

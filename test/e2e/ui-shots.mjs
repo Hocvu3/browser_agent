@@ -84,16 +84,15 @@ for (const theme of ["dark", "light"]) {
   await ui.click("[data-nav=settings]");
   await ui.waitForSelector(".set");
   await ui.screenshot({ path: path.join(OUT, `${theme}-4-settings.png`) });
-  for (const sum of await ui.$$("details:not([open]) > summary")) {
-    if (/Providers|Models/.test(await sum.textContent())) await sum.click();
-  }
-  const MODELS = "details:has(> summary:has-text('Models'))";
+  // Settings: sections in the rail on the left, the open one beside it.
+  await ui.click("[data-sec=models]");
+  const MODELS = ".spane[data-pane=models]";
   await ui.click(`${MODELS} .li >> nth=0`);
   await ui.fill(`${MODELS} .edit input >> nth=0`, theme === "dark" ? "9Router Turbo ⚡" : "9Router Turbo");
   await ui.waitForSelector(".saved.show", { timeout: 3000 });
   await ui.screenshot({ path: path.join(OUT, `${theme}-4b-autosaved.png`) });
   // While typing, the row keeps its old name; it updates when the field loses focus.
-  await ui.click(".set .kv >> nth=0");
+  await ui.click(".sp-h h2");
   await ui.waitForTimeout(150);
   await ui.screenshot({ path: path.join(OUT, `${theme}-4c-renamed.png`) });
   if (theme === "dark") {
@@ -119,20 +118,22 @@ for (const theme of ["dark", "light"]) {
   await ui.waitForTimeout(250);
   await ui.screenshot({ path: path.join(OUT, `${theme}-5d-model-id-combo.png`) });
   await ui.keyboard.press("Escape");
+  await ui.click("[data-sec=providers]");
   await ui.click("[data-dd=add-provider]");
   await ui.waitForTimeout(250);
   await ui.screenshot({ path: path.join(OUT, `${theme}-5c-add-provider.png`) });
   await ui.keyboard.press("Escape");
-  await ui.click(`${MODELS} .li >> nth=0`);
-  for (const sum of await ui.$$("details > summary")) await sum.click();
+  await ui.click("[data-sec=advanced]");
   await ui.waitForTimeout(250);
-  await ui.evaluate(() => document.querySelector(".set").scrollTo(0, 1e6));
   await ui.screenshot({ path: path.join(OUT, `${theme}-6-settings-advanced.png`) });
+  await ui.click("[data-sec=quiz]");
+  await ui.waitForTimeout(150);
+  await ui.screenshot({ path: path.join(OUT, `${theme}-6b-settings-quiz.png`) });
+  await ui.click("[data-sec=transfer]");
   await ui.click("[data-transfer=export]");
   await ui.fill(".set input[type=password]", "mat-khau-123");
   await ui.click("[data-transfer=create]");
   await ui.waitForSelector("textarea.code", { timeout: 15000 });
-  await ui.evaluate(() => document.querySelector(".set").scrollTo(0, 1e6));
   await ui.screenshot({ path: path.join(OUT, `${theme}-9-transfer-export.png`) });
 }
 // The agent's options card (ask_user with options), open and answered, in both themes.
@@ -249,13 +250,12 @@ await ui.screenshot({ path: path.join(OUT, "en-3-history.png") });
 await ui.click("[data-nav=settings]");
 await ui.waitForSelector(".set");
 await ui.screenshot({ path: path.join(OUT, "en-4-settings.png") });
-for (const sum of await ui.$$("details > summary")) await sum.click();
-await ui.click("details:has(> summary:has-text('Models')) .li >> nth=0");
+await ui.click("[data-sec=models]");
+await ui.click(".spane[data-pane=models] .li >> nth=0");
 await ui.waitForTimeout(250);
-await ui.evaluate(() => document.querySelector(".set").scrollTo(0, 1e6));
 await ui.screenshot({ path: path.join(OUT, "en-5-settings-open.png") });
 // Switching the language in Settings takes effect at once.
-await ui.evaluate(() => document.querySelector(".set").scrollTo(0, 0));
+await ui.click("[data-sec=general]");
 await ui.click("[data-setting=language] button:has-text('Tiếng Việt')");
 await ui.waitForTimeout(700);
 await ui.screenshot({ path: path.join(OUT, "en-6-switched-to-vi.png") });

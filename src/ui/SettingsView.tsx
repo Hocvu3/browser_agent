@@ -5,7 +5,8 @@ import { createAdapter } from "../core/llm/registry";
 import type { ProviderConfig } from "../core/llm/types";
 import type { ModelEntry, Settings } from "../shared/settings";
 import { ComboInput, Dropdown, Segmented } from "./Dropdown";
-import { IconEye, IconEyeOff, IconCheck, IconChevron, IconGauge, IconPencil, IconPlus, IconRefresh, IconSignalHigh, IconSignalLow, IconSliders, IconTrash, IconX, IconZap } from "./icons";
+import type { ComponentChildren } from "preact";
+import { IconArrows, IconCpu, IconEye, IconEyeOff, IconCheck, IconGauge, IconGlobe, IconListChecks, IconPalette, IconPencil, IconPlus, IconRefresh, IconServer, IconSignalHigh, IconSignalLow, IconSliders, IconTrash, IconWrench, IconX, IconZap } from "./icons";
 import { LLMError } from "../core/llm/types";
 import { ProviderLogo } from "./logos";
 import { ProfilesView } from "./ProfilesView";
@@ -75,6 +76,40 @@ function shortUrl(u: string): string {
   return u.replace(/^https?:\/\//, "").replace(/\/v1\/?$/, "");
 }
 
+type Pane = "general" | "providers" | "models" | "quiz" | "advanced" | "sites" | "transfer";
+const PANES: Pane[] = ["general", "providers", "models", "quiz", "advanced", "sites", "transfer"];
+const PANE_KEY = "fa_settings_pane";
+
+function lastPane(): Pane {
+  try {
+    const v = localStorage.getItem(PANE_KEY) as Pane | null;
+    return v && PANES.includes(v) ? v : "general";
+  } catch {
+    return "general";
+  }
+}
+
+/**
+ * One setting: its name and what it does on the left, the control on the right. `toggle`: the whole
+ * row flips the switch. `stack`: the control goes under the text (wide controls in a narrow panel).
+ */
+function Row({ label, hint, children, toggle, stack, setting }: { label: string; hint?: string; children: ComponentChildren; toggle?: boolean; stack?: boolean; setting?: string }) {
+  const body = (
+    <>
+      <span class="r-t">
+        <span class="r-l">{label}</span>
+        {hint && <span class="r-h">{hint}</span>}
+      </span>
+      <span class="r-c">{children}</span>
+    </>
+  );
+  return toggle ? (
+    <label class={`row ${stack ? "stack" : ""}`} data-setting={setting}>{body}</label>
+  ) : (
+    <div class={`row ${stack ? "stack" : ""}`} data-setting={setting}>{body}</div>
+  );
+}
+
 // Compare settings ignoring the active model (picked from the chat, not here).
 const key = (x: Settings) => JSON.stringify({ ...x, activeModelId: "" });
 
@@ -82,8 +117,19 @@ const key = (x: Settings) => JSON.stringify({ ...x, activeModelId: "" });
 export function SettingsView({ settings, onSave }: { settings: Settings; onSave: (s: Settings) => Promise<void> }) {
   const [s, setS] = useState<Settings>(settings);
   const [open, setOpen] = useState<string | null>(null);
-  // Providers / Models sections: collapsed like the others, open when still empty.
-  const [sec, setSec] = useState({ providers: !settings.providers.length, models: !settings.models.length });
+  // The section shown: what is still missing first (a provider, then a model), else the last one seen.
+  const [pane, setPaneState] = useState<Pane>(() => (!settings.providers.length ? "providers" : !settings.models.length ? "models" : lastPane()));
+  const paneRef = useRef<HTMLDivElement>(null);
+  const setPane = (x: Pane) => {
+    setPaneState(x);
+    setOpen(null);
+    try {
+      localStorage.setItem(PANE_KEY, x);
+    } catch {
+      /* private mode */
+    }
+    paneRef.current?.scrollTo({ top: 0 });
+  };
   const [models, setModels] = useState<Record<string, string[]>>({});
   const [msg, setMsg] = useState<Record<string, Status>>({});
   const [showKey, setShowKey] = useState<string | null>(null);
@@ -156,7 +202,7 @@ export function SettingsView({ settings, onSave }: { settings: Settings; onSave:
   function addModel() {
     const m: ModelEntry = { id: uid("m"), label: tr("Model mới", "New model"), providerId: s.providers[0]?.id || "", model: "", reasoning: "default" };
     upd({ models: [...s.models, m] });
-    setSec((x) => ({ ...x, models: true }));
+    setPaneState("models");
     setOpen(m.id);
   }
 
@@ -164,7 +210,7 @@ export function SettingsView({ settings, onSave }: { settings: Settings; onSave:
     const pr = getPreset(presetId);
     const p: ProviderConfig = { id: uid("p"), name: pr.name, preset: pr.id, protocol: pr.protocol, baseUrl: pr.baseUrl, apiKey: "", headers: pr.headers };
     upd({ providers: [...s.providers, p] });
-    setSec((x) => ({ ...x, providers: true }));
+    setPaneState("providers");
     setOpen(p.id);
   }
 
@@ -197,249 +243,261 @@ export function SettingsView({ settings, onSave }: { settings: Settings; onSave:
     }
   }
 
+  const panes: { id: Pane; icon: ComponentChildren; short: string; title: string; sub: string; count?: number; warn?: boolean }[] = [
+    { id: "general", icon: <IconPalette size={18} />, short: tr("Chung", "General"), title: tr("Chung", "General"), sub: tr("Giao diện và ngôn ngữ của FastAgent.", "FastAgent's look and language.") },
+    { id: "providers", icon: <IconServer size={18} />, short: "Providers", title: "Providers", sub: tr("Nơi gọi model: API của OpenAI, OpenRouter, Anthropic…, hoặc server trên máy (Ollama, 9router).", "Where models are called: OpenAI, OpenRouter, Anthropic… APIs, or a server on this machine (Ollama, 9router)."), count: s.providers.length, warn: !s.providers.length },
+    { id: "models", icon: <IconCpu size={18} />, short: "Models", title: "Models", sub: tr("Model chọn được dưới khung chat. Bấm ⏱ để thử và đo tốc độ.", "The models you pick under the chat box. Press ⏱ to test one and time it."), count: s.models.length, warn: !!s.providers.length && !s.models.length },
+    { id: "quiz", icon: <IconListChecks size={18} />, short: "Quiz", title: tr("Chế độ Quiz", "Quiz mode"), sub: tr("Cách Quiz đọc màn hình và nhớ các câu đã giải.", "How Quiz reads the screen and remembers the questions it solved.") },
+    { id: "advanced", icon: <IconWrench size={18} />, short: tr("Nâng cao", "Advanced"), title: tr("Nâng cao", "Advanced"), sub: tr("Cách agent thao tác trên trang.", "How the agent works on the page.") },
+    { id: "sites", icon: <IconGlobe size={18} />, short: tr("Site", "Sites"), title: tr("Site đã ghi nhớ", "Remembered sites"), sub: tr("Site chỉ nhận thao tác thật (CDP): lần sau dùng thao tác thật ngay.", "Sites that only take real input (CDP): real input from the start next time.") },
+    { id: "transfer", icon: <IconArrows size={18} />, short: tr("Chuyển", "Transfer"), title: tr("Chuyển cấu hình", "Transfer settings"), sub: tr("Mang provider, key và model sang profile hay máy khác, bằng một chuỗi mã hoá.", "Take providers, keys and models to another profile or machine, as one encrypted string.") },
+  ];
+  const cur = panes.find((x) => x.id === pane) || panes[0];
+
+  const action =
+    pane === "providers" ? (
+      <Dropdown name="add-provider" title={tr("Thêm provider", "Add provider")} align="right" value="" trigger={<span class="add-btn"><IconPlus size={14} /> {tr("Thêm", "Add")}</span>} options={providerTypes()} onChange={addProvider} />
+    ) : pane === "models" ? (
+      <button class="add-btn" title={s.providers.length ? tr("Thêm model", "Add model") : tr("Thêm provider trước", "Add a provider first")} disabled={!s.providers.length} onClick={addModel}>
+        <IconPlus size={14} /> {tr("Thêm", "Add")}
+      </button>
+    ) : null;
+
   return (
     <div class="set">
-      <section class="sec">
-        <div class="kv">
-          <span>{tr("Giao diện", "Theme")}</span>
-          <Segmented value={s.theme} options={[{ value: "auto", label: "Auto" }, { value: "dark", label: tr("Tối", "Dark") }, { value: "light", label: tr("Sáng", "Light") }]} onChange={(v) => upd({ theme: v })} />
-        </div>
-        <div class="kv" data-setting="language">
-          <span>{tr("Ngôn ngữ", "Language")}</span>
-          <Segmented
-            value={s.language}
-            options={[{ value: "vi", label: "Tiếng Việt" }, { value: "en", label: "English" }]}
-            onChange={(v) => {
-              setLang(v); // switch now; the save follows with the other settings
-              upd({ language: v });
-            }}
-          />
-        </div>
-      </section>
-
-      <details class="sec" open={sec.providers} onToggle={(e) => setSec((x) => ({ ...x, providers: (e.target as HTMLDetailsElement).open }))}>
-        <summary class="sec-h">
-          <span class="grow">Providers{s.providers.length ? ` (${s.providers.length})` : ""}</span>
-          <span onClick={(e) => e.preventDefault()}>
-          <Dropdown
-            name="add-provider"
-            title={tr("Thêm provider", "Add provider")}
-            align="right"
-            value=""
-            trigger={<IconPlus size={15} />}
-            options={providerTypes()}
-            onChange={addProvider}
-          />
-          </span>
-          <IconChevron size={14} />
-        </summary>
-        {!s.providers.length && <div class="hint">{tr('Chưa có provider. Bấm + và chọn loại; 9router chọn "OpenAI-compatible", Base URL http://localhost:20128/v1.', 'No provider yet. Press + and pick a type; for 9router pick "OpenAI-compatible", Base URL http://localhost:20128/v1.')}</div>}
-        {s.providers.map((p) => {
-          const pr = getPreset(p.preset);
-          const keyOk = !pr.needsKey || !!p.apiKey;
-          const v = (shown[p.id] as ProviderConfig | undefined) || p;
-          return (
-            <div key={p.id}>
-              <div class={`li ${open === p.id ? "open" : ""}`} onClick={() => toggle(p.id)}>
-                <span class={`plogo ${keyOk ? "" : "warn"}`} title={keyOk ? pr.name : tr("Chưa có API key", "No API key yet")}><ProviderLogo preset={p.preset} size={16} /></span>
-                <div class="main">
-                  <div class="name">
-                    <span class="nm">{v.name || tr("(chưa đặt tên)", "(unnamed)")}</span>
-                    {msg[p.id] && <Badge st={msg[p.id]} />}
-                  </div>
-                  <div class="sub">{`${host(v.baseUrl) || tr("chưa có Base URL", "no Base URL")}${keyOk ? "" : tr(" · chưa có key", " · no key")}`}</div>
-                </div>
-                <div class="acts" onClick={(e) => e.stopPropagation()}>
-                  <button class="icon ghost" data-act="test" title={tr("Kiểm tra kết nối", "Test connection")} onClick={() => fetchModels(p)}><IconRefresh size={15} /></button>
-                  <button class="icon ghost" title={tr("Sửa", "Edit")} onClick={() => toggle(p.id)}><IconPencil size={15} /></button>
-                  <button class="icon ghost" title={tr("Xoá", "Delete")} onClick={() => upd({ providers: s.providers.filter((x) => x.id !== p.id) })}><IconTrash size={15} /></button>
-                </div>
-              </div>
-              {open === p.id && (
-                <div class="edit" {...freeze(p)}>
-                  <div class="grid2">
-                    <div class="f">
-                      <label>{tr("Tên", "Name")}</label>
-                      <input value={p.name} onInput={(e) => updProv(p.id, { name: (e.target as HTMLInputElement).value })} />
-                    </div>
-                    <div class="f">
-                      <label>{tr("Loại", "Type")}</label>
-                      <Dropdown
-                        variant="field"
-                        align="right"
-                        value={p.preset}
-                        options={providerTypes()}
-                        onChange={(v) => {
-                          const np = getPreset(v);
-                          updProv(p.id, { preset: np.id, protocol: np.protocol, baseUrl: np.baseUrl || p.baseUrl, headers: np.headers });
-                        }}
-                      />
-                    </div>
-                  </div>
-                  <div class="f">
-                    <label>Base URL</label>
-                    <input value={p.baseUrl} placeholder={tr("vd. http://localhost:20128/v1", "e.g. http://localhost:20128/v1")} onInput={(e) => updProv(p.id, { baseUrl: (e.target as HTMLInputElement).value })} />
-                  </div>
-                  <div class="f">
-                    <label>API key</label>
-                    <div class="with-btn">
-                      <input
-                        type={(showKey === p.id ? "text" : "password") as "text"}
-                        value={p.apiKey}
-                        placeholder={pr.needsKey ? "sk-…" : tr("không bắt buộc", "optional")}
-                        autocomplete="off"
-                        spellcheck={false}
-                        onInput={(e) => updProv(p.id, { apiKey: (e.target as HTMLInputElement).value })}
-                      />
-                      <button type="button" class="icon ghost" title={showKey === p.id ? tr("Ẩn key", "Hide key") : tr("Hiện key", "Show key")} onClick={() => setShowKey(showKey === p.id ? null : p.id)}>
-                        {showKey === p.id ? <IconEyeOff size={15} /> : <IconEye size={15} />}
-                      </button>
-                    </div>
-                  </div>
-                  {pr.help && <div class="hint">{pr.help}</div>}
-                  {(pr.suggest.fast || pr.suggest.smart) && (
-                    <button class="link" onClick={() => addSuggested(p)}>+ {tr("Thêm model gợi ý", "Add suggested models")}</button>
-                  )}
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </details>
-
-      <details class="sec" open={sec.models} onToggle={(e) => setSec((x) => ({ ...x, models: (e.target as HTMLDetailsElement).open }))}>
-        <summary class="sec-h">
-          <span class="grow">Models{s.models.length ? ` (${s.models.length})` : ""}</span>
-          <button
-            class="icon ghost"
-            title={s.providers.length ? tr("Thêm model", "Add model") : tr("Thêm provider trước", "Add a provider first")}
-            disabled={!s.providers.length}
-            onClick={(e) => {
-              e.preventDefault();
-              addModel();
-            }}
-          >
-            <IconPlus size={15} />
+      <nav class="snav" aria-label={tr("Mục cài đặt", "Settings sections")}>
+        {panes.map((x) => (
+          <button key={x.id} class={`snav-i ${pane === x.id ? "on" : ""}`} data-sec={x.id} title={x.title} aria-current={pane === x.id ? "page" : undefined} onClick={() => setPane(x.id)}>
+            <span class="snav-ic">
+              {x.icon}
+              {x.warn && <span class="snav-dot" />}
+            </span>
+            <span class="snav-l">{x.short}</span>
+            {!!x.count && <span class="snav-n">{x.count}</span>}
           </button>
-          <IconChevron size={14} />
-        </summary>
-        {!s.models.length && <div class="hint">{s.providers.length ? tr("Chưa có model. Bấm + để thêm.", "No model yet. Press + to add one.") : tr("Thêm provider ở trên trước, rồi thêm model.", "Add a provider above first, then a model.")}</div>}
-        {s.models.map((m) => {
-          const v = (shown[m.id] as ModelEntry | undefined) || m;
-          return (
-          <div key={m.id}>
-            <div class={`li ${open === m.id ? "open" : ""}`} onClick={() => toggle(m.id)}>
-              <span class={`plogo ${settings.activeModelId === m.id ? "on" : ""}`} title={settings.activeModelId === m.id ? tr("Đang dùng", "In use") : ""}>
-                <ProviderLogo preset={s.providers.find((p) => p.id === m.providerId)?.preset || "custom"} size={16} />
-              </span>
-              <div class="main">
-                <div class="name">
-                  <span class="nm">{v.label || tr("(chưa đặt tên)", "(unnamed)")}</span>
-                  {msg[m.id] && <Badge st={msg[m.id]} />}
-                </div>
-                <div class="sub">{`${provName(v.providerId)} · ${v.model || tr("chưa có model id", "no model id")}`}</div>
-              </div>
-              <div class="acts" onClick={(e) => e.stopPropagation()}>
-                <button class="icon ghost" data-act="test" title={tr("Thử và đo tốc độ", "Test and measure speed")} disabled={!m.model || !m.providerId} onClick={() => bench(m)}><IconGauge size={15} /></button>
-                <button class="icon ghost" title={tr("Sửa", "Edit")} onClick={() => toggle(m.id)}><IconPencil size={15} /></button>
-                <button class="icon ghost" title={tr("Xoá", "Delete")} onClick={() => upd({ models: s.models.filter((x) => x.id !== m.id) })}><IconTrash size={15} /></button>
-              </div>
-            </div>
-            {open === m.id && (
-              <div class="edit grid2" {...freeze(m)}>
-                <div class="f">
-                  <label>{tr("Tên", "Name")}</label>
-                  <input value={m.label} onInput={(e) => updModel(m.id, { label: (e.target as HTMLInputElement).value })} />
-                </div>
-                <div class="f">
-                  <label>Model id</label>
-                  <ComboInput
-                    name="model-id"
-                    value={m.model}
-                    options={models[m.providerId] || []}
-                    placeholder={tr("vd. tên combo", "e.g. combo name")}
-                    onChange={(v) => updModel(m.id, { model: v })}
-                    onFocus={() => {
-                      const p = s.providers.find((x) => x.id === m.providerId);
-                      if (p && !models[p.id]) void fetchModels(p, true);
-                    }}
-                  />
-                </div>
-                <div class="f">
-                  <label>Provider</label>
-                  <Dropdown variant="field" value={m.providerId} options={s.providers.map((p) => ({ value: p.id, label: p.name, hint: host(p.baseUrl), icon: <ProviderLogo preset={p.preset} /> }))} onChange={(v) => updModel(m.id, { providerId: v })} />
-                </div>
-                <div class="f">
-                  <label title={tr("Chỉ có tác dụng với provider hỗ trợ (OpenAI, OpenRouter)", "Only for providers that support it (OpenAI, OpenRouter)")}>Reasoning</label>
-                  <Dropdown variant="field" align="right" value={m.reasoning || "default"} options={reasoning()} onChange={(v) => updModel(m.id, { reasoning: v as ModelEntry["reasoning"] })} />
-                </div>
+        ))}
+      </nav>
+
+      <div class="spane" ref={paneRef} data-pane={pane}>
+        <header class="sp-h">
+          <div class="sp-t">
+            <h2>{cur.title}</h2>
+            <p>{cur.sub}</p>
+          </div>
+          {action}
+        </header>
+
+        {pane === "general" && (
+          <div class="group">
+            <Row label={tr("Giao diện", "Theme")} hint={tr("Auto: theo màu của trang đang mở.", "Auto: follows the colours of the open page.")}>
+              <Segmented value={s.theme} options={[{ value: "auto", label: "Auto" }, { value: "dark", label: tr("Tối", "Dark") }, { value: "light", label: tr("Sáng", "Light") }]} onChange={(v) => upd({ theme: v })} />
+            </Row>
+            <Row label={tr("Ngôn ngữ", "Language")} setting="language">
+              <Segmented
+                value={s.language}
+                options={[{ value: "vi", label: "Tiếng Việt" }, { value: "en", label: "English" }]}
+                onChange={(v) => {
+                  setLang(v); // switch now; the save follows with the other settings
+                  upd({ language: v });
+                }}
+              />
+            </Row>
+          </div>
+        )}
+
+        {pane === "providers" && (
+          <>
+            {!s.providers.length && <div class="empty-card">{tr('Chưa có provider. Bấm "Thêm" và chọn loại; 9router chọn "OpenAI-compatible", Base URL http://localhost:20128/v1.', 'No provider yet. Press "Add" and pick a type; for 9router pick "OpenAI-compatible", Base URL http://localhost:20128/v1.')}</div>}
+            {!!s.providers.length && (
+              <div class="group list">
+                {s.providers.map((p) => {
+                  const pr = getPreset(p.preset);
+                  const keyOk = !pr.needsKey || !!p.apiKey;
+                  const v = (shown[p.id] as ProviderConfig | undefined) || p;
+                  return (
+                    <div key={p.id} class="gi">
+                      <div class={`li ${open === p.id ? "open" : ""}`} onClick={() => toggle(p.id)}>
+                        <span class={`plogo ${keyOk ? "" : "warn"}`} title={keyOk ? pr.name : tr("Chưa có API key", "No API key yet")}><ProviderLogo preset={p.preset} size={16} /></span>
+                        <div class="main">
+                          <div class="name">
+                            <span class="nm">{v.name || tr("(chưa đặt tên)", "(unnamed)")}</span>
+                            {msg[p.id] && <Badge st={msg[p.id]} />}
+                          </div>
+                          <div class="sub">{`${host(v.baseUrl) || tr("chưa có Base URL", "no Base URL")}${keyOk ? "" : tr(" · chưa có key", " · no key")}`}</div>
+                        </div>
+                        <div class="acts" onClick={(e) => e.stopPropagation()}>
+                          <button class="icon ghost" data-act="test" title={tr("Kiểm tra kết nối", "Test connection")} onClick={() => fetchModels(p)}><IconRefresh size={15} /></button>
+                          <button class="icon ghost" title={tr("Sửa", "Edit")} onClick={() => toggle(p.id)}><IconPencil size={15} /></button>
+                          <button class="icon ghost" title={tr("Xoá", "Delete")} onClick={() => upd({ providers: s.providers.filter((x) => x.id !== p.id) })}><IconTrash size={15} /></button>
+                        </div>
+                      </div>
+                      {open === p.id && (
+                        <div class="edit" {...freeze(p)}>
+                          <div class="grid2">
+                            <div class="f">
+                              <label>{tr("Tên", "Name")}</label>
+                              <input value={p.name} onInput={(e) => updProv(p.id, { name: (e.target as HTMLInputElement).value })} />
+                            </div>
+                            <div class="f">
+                              <label>{tr("Loại", "Type")}</label>
+                              <Dropdown
+                                variant="field"
+                                align="right"
+                                value={p.preset}
+                                options={providerTypes()}
+                                onChange={(v) => {
+                                  const np = getPreset(v);
+                                  updProv(p.id, { preset: np.id, protocol: np.protocol, baseUrl: np.baseUrl || p.baseUrl, headers: np.headers });
+                                }}
+                              />
+                            </div>
+                          </div>
+                          <div class="f">
+                            <label>Base URL</label>
+                            <input value={p.baseUrl} placeholder={tr("vd. http://localhost:20128/v1", "e.g. http://localhost:20128/v1")} onInput={(e) => updProv(p.id, { baseUrl: (e.target as HTMLInputElement).value })} />
+                          </div>
+                          <div class="f">
+                            <label>API key</label>
+                            <div class="with-btn">
+                              <input
+                                type={(showKey === p.id ? "text" : "password") as "text"}
+                                value={p.apiKey}
+                                placeholder={pr.needsKey ? "sk-…" : tr("không bắt buộc", "optional")}
+                                autocomplete="off"
+                                spellcheck={false}
+                                onInput={(e) => updProv(p.id, { apiKey: (e.target as HTMLInputElement).value })}
+                              />
+                              <button type="button" class="icon ghost" title={showKey === p.id ? tr("Ẩn key", "Hide key") : tr("Hiện key", "Show key")} onClick={() => setShowKey(showKey === p.id ? null : p.id)}>
+                                {showKey === p.id ? <IconEyeOff size={15} /> : <IconEye size={15} />}
+                              </button>
+                            </div>
+                          </div>
+                          {pr.help && <div class="hint">{pr.help}</div>}
+                          {(pr.suggest.fast || pr.suggest.smart) && (
+                            <button class="link" onClick={() => addSuggested(p)}>+ {tr("Thêm model gợi ý", "Add suggested models")}</button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             )}
+          </>
+        )}
+
+        {pane === "models" && (
+          <>
+            {!s.models.length && <div class="empty-card">{s.providers.length ? tr('Chưa có model. Bấm "Thêm", hoặc mở một provider và bấm "Thêm model gợi ý".', 'No model yet. Press "Add", or open a provider and press "Add suggested models".') : tr("Thêm provider trước, rồi thêm model.", "Add a provider first, then a model.")}</div>}
+            {!!s.models.length && (
+              <div class="group list">
+                {s.models.map((m) => {
+                  const v = (shown[m.id] as ModelEntry | undefined) || m;
+                  return (
+                    <div key={m.id} class="gi">
+                      <div class={`li ${open === m.id ? "open" : ""}`} onClick={() => toggle(m.id)}>
+                        <span class={`plogo ${settings.activeModelId === m.id ? "on" : ""}`} title={settings.activeModelId === m.id ? tr("Đang dùng", "In use") : ""}>
+                          <ProviderLogo preset={s.providers.find((p) => p.id === m.providerId)?.preset || "custom"} size={16} />
+                        </span>
+                        <div class="main">
+                          <div class="name">
+                            <span class="nm">{v.label || tr("(chưa đặt tên)", "(unnamed)")}</span>
+                            {settings.activeModelId === m.id && <span class="tag">{tr("đang dùng", "in use")}</span>}
+                            {msg[m.id] && <Badge st={msg[m.id]} />}
+                          </div>
+                          <div class="sub">{`${provName(v.providerId)} · ${v.model || tr("chưa có model id", "no model id")}`}</div>
+                        </div>
+                        <div class="acts" onClick={(e) => e.stopPropagation()}>
+                          <button class="icon ghost" data-act="test" title={tr("Thử và đo tốc độ", "Test and measure speed")} disabled={!m.model || !m.providerId} onClick={() => bench(m)}><IconGauge size={15} /></button>
+                          <button class="icon ghost" title={tr("Sửa", "Edit")} onClick={() => toggle(m.id)}><IconPencil size={15} /></button>
+                          <button class="icon ghost" title={tr("Xoá", "Delete")} onClick={() => upd({ models: s.models.filter((x) => x.id !== m.id) })}><IconTrash size={15} /></button>
+                        </div>
+                      </div>
+                      {open === m.id && (
+                        <div class="edit grid2" {...freeze(m)}>
+                          <div class="f">
+                            <label>{tr("Tên", "Name")}</label>
+                            <input value={m.label} onInput={(e) => updModel(m.id, { label: (e.target as HTMLInputElement).value })} />
+                          </div>
+                          <div class="f">
+                            <label>Model id</label>
+                            <ComboInput
+                              name="model-id"
+                              value={m.model}
+                              options={models[m.providerId] || []}
+                              placeholder={tr("vd. tên combo", "e.g. combo name")}
+                              onChange={(v) => updModel(m.id, { model: v })}
+                              onFocus={() => {
+                                const p = s.providers.find((x) => x.id === m.providerId);
+                                if (p && !models[p.id]) void fetchModels(p, true);
+                              }}
+                            />
+                          </div>
+                          <div class="f">
+                            <label>Provider</label>
+                            <Dropdown variant="field" value={m.providerId} options={s.providers.map((p) => ({ value: p.id, label: p.name, hint: host(p.baseUrl), icon: <ProviderLogo preset={p.preset} /> }))} onChange={(v) => updModel(m.id, { providerId: v })} />
+                          </div>
+                          <div class="f">
+                            <label title={tr("Chỉ có tác dụng với provider hỗ trợ (OpenAI, OpenRouter)", "Only for providers that support it (OpenAI, OpenRouter)")}>Reasoning</label>
+                            <Dropdown variant="field" align="right" value={m.reasoning || "default"} options={reasoning()} onChange={(v) => updModel(m.id, { reasoning: v as ModelEntry["reasoning"] })} />
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </>
+        )}
+
+        {pane === "quiz" && (
+          <div class="group">
+            <Row label={tr("Nhớ các câu trước", "Remember earlier questions")} hint={tr("Gửi kèm ghi chú ngắn của tối đa 10 câu đã giải, để câu sau hỏi lại câu trước vẫn trả lời được. Tắt nếu quiz không cần, để tiết kiệm token.", "Sends short notes of up to 10 solved questions, so a question that refers back can be answered. Turn off when a quiz never does, to save tokens.")} toggle>
+              <input type="checkbox" class="switch" data-set="quizMemory" checked={s.quizMemory !== false} onChange={(e) => upd({ quizMemory: (e.target as HTMLInputElement).checked })} />
+            </Row>
+            <Row label={tr("Chờ trước khi đọc lại", "Wait before reading again")} hint={tr('Bấm "Giải câu này" mà câu hỏi chưa hiện: chờ chừng này rồi đọc lại, tối đa 3 lần.', "Solve pressed before the question shows: wait this long, then read again, at most 3 times.")}>
+              <span class="unit">
+                <input
+                  class="num"
+                  type="number"
+                  min={0}
+                  max={5000}
+                  step={50}
+                  data-set="quizRetryMs"
+                  value={s.quizRetryMs}
+                  onInput={(e) => {
+                    const v = Number((e.target as HTMLInputElement).value);
+                    upd({ quizRetryMs: Number.isFinite(v) ? Math.max(0, Math.min(5000, v)) : 200 });
+                  }}
+                />
+                ms
+              </span>
+            </Row>
           </div>
-          );
-        })}
-      </details>
+        )}
 
+        {pane === "advanced" && (
+          <div class="group">
+            <Row label={tr("Thao tác thật (CDP)", "Trusted input (CDP)")} hint={tr("Click và gõ như người thật, cho site chặn thao tác giả lập. Khi cần: chỉ khi trang bỏ qua thao tác giả lập.", "Clicks and typing like a real user, for sites that block simulated input. When needed: only when a page ignores simulated input.")} stack>
+              <Segmented value={s.cdpMode} options={[{ value: "fallback", label: tr("Khi cần", "When needed") }, { value: "always", label: tr("Luôn", "Always") }, { value: "off", label: tr("Tắt", "Off") }]} onChange={(v) => upd({ cdpMode: v })} />
+            </Row>
+            <Row label={tr("Cho phép chụp màn hình", "Allow screenshots")} hint={tr("Cho model xem hình trên trang (câu hỏi có ảnh, canvas). Tốn thêm token; model chỉ đọc chữ thì tự bỏ qua.", "Lets the model see pictures on the page (picture questions, canvas). Costs more tokens; skipped for text-only models.")} toggle>
+              <input type="checkbox" class="switch" checked={!!s.vision} onChange={(e) => upd({ vision: (e.target as HTMLInputElement).checked })} />
+            </Row>
+            <Row label={tr("Chờ trang ổn định", "Wait for the page to settle")} hint={tr("Sau mỗi thao tác, chờ trang yên lặng chừng này trước khi đọc lại.", "After each action, wait for the page to be quiet this long before reading it again.")}>
+              <span class="unit">
+                <input class="num" type="number" min={50} max={2000} value={s.settleMs} onInput={(e) => upd({ settleMs: Number((e.target as HTMLInputElement).value) || 200 })} />
+                ms
+              </span>
+            </Row>
+          </div>
+        )}
 
-      <details class="sec">
-        <summary class="sec-h" data-sec="quiz">
-          Quiz
-          <IconChevron size={14} />
-        </summary>
-        <div class="kv">
-          <span title={tr(`Bấm "Giải câu này" mà chưa thấy câu hỏi: chờ chừng này rồi đọc lại trang, tối đa 3 lần`, `Solve pressed but no question yet: wait this long, then read the page again, at most 3 times`)}>
-            {tr("Chờ trước khi đọc lại (ms)", "Wait before reading again (ms)")}
-          </span>
-          <input
-            class="num"
-            type="number"
-            min={0}
-            max={5000}
-            step={50}
-            data-set="quizRetryMs"
-            value={s.quizRetryMs}
-            onInput={(e) => {
-              const v = Number((e.target as HTMLInputElement).value);
-              upd({ quizRetryMs: Number.isFinite(v) ? Math.max(0, Math.min(5000, v)) : 200 });
-            }}
-          />
-        </div>
-        <label class="kv">
-          <span title={tr("Gửi kèm ghi chú ngắn của các câu đã giải (tối đa 10), để câu sau hỏi lại câu trước vẫn trả lời được. Tắt nếu quiz không cần, để tiết kiệm token.", "Send short notes of the questions already solved (up to 10), so a question that refers back can be answered. Turn off when a quiz never does, to save tokens.")}>
-            {tr("Nhớ các câu trước", "Remember earlier questions")}
-          </span>
-          <input type="checkbox" class="switch" data-set="quizMemory" checked={s.quizMemory !== false} onChange={(e) => upd({ quizMemory: (e.target as HTMLInputElement).checked })} />
-        </label>
-      </details>
+        {pane === "sites" && <ProfilesView />}
 
-      <details class="sec">
-        <summary class="sec-h" data-sec="advanced">
-          {tr("Nâng cao", "Advanced")}
-          <IconChevron size={14} />
-        </summary>
-        <div class="kv">
-          <span title={tr("CDP / chrome.debugger: click và gõ như người thật, cho site chặn thao tác giả lập", "CDP / chrome.debugger: real user-like input, for sites that block bots")}>{tr("Thao tác thật (CDP)", "Trusted input (CDP)")}</span>
-          <Segmented value={s.cdpMode} options={[{ value: "fallback", label: tr("Khi cần", "When needed") }, { value: "always", label: tr("Luôn", "Always") }, { value: "off", label: tr("Tắt", "Off") }]} onChange={(v) => upd({ cdpMode: v })} />
-        </div>
-        {(
-          [
-            ["vision", tr("Cho phép chụp màn hình", "Allow screenshots")],
-          ] as const
-        ).map(([k, text]) => (
-          <label class="kv" key={k}>
-            <span>{text}</span>
-            <input type="checkbox" class="switch" checked={!!s[k]} onChange={(e) => upd({ [k]: (e.target as HTMLInputElement).checked } as Partial<Settings>)} />
-          </label>
-        ))}
-        <div class="kv">
-          <span>{tr("Chờ trang ổn định (ms)", "Wait for the page to settle (ms)")}</span>
-          <input class="num" type="number" min={50} max={2000} value={s.settleMs} onInput={(e) => upd({ settleMs: Number((e.target as HTMLInputElement).value) || 200 })} />
-        </div>
-      </details>
-
-      <ProfilesView />
-
-      <TransferView settings={{ ...s, activeModelId: settings.activeModelId }} onImport={applyImport} />
+        {pane === "transfer" && <TransferView settings={{ ...s, activeModelId: settings.activeModelId }} onImport={applyImport} />}
+      </div>
 
       <div class={`saved ${saved ? "show" : ""}`} role="status"><IconCheck size={14} /> {tr("Đã lưu", "Saved")}</div>
     </div>
