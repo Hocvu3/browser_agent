@@ -404,10 +404,6 @@ export function SettingsView({ settings, onSave }: { settings: Settings; onSave:
             }}
           />
         </div>
-        <label class="kv">
-          <span>{tr("Hiện hướng dẫn ở chế độ Quiz", "Show the how-to in Quiz mode")}</span>
-          <input type="checkbox" class="switch" checked={!s.quizGuideSeen} onChange={(e) => upd({ quizGuideSeen: !(e.target as HTMLInputElement).checked })} />
-        </label>
       </details>
 
       <details class="sec">

@@ -1,45 +1,60 @@
-// Quiz mode: answer the questions on the screen the user has brought up, then stop.
-// The user moves through the quiz (Next, Check, Submit…) and presses "Solve" on each screen,
-// so nothing here has to recognise navigation buttons, in any language.
+// Quiz mode: answer the question(s) on the screen the user has brought up, then stop. The user
+// moves through the quiz (Next, Check, Submit…) and presses "Solve" on each screen.
 //
-// One press:
-//   1. read the screen (questions found from the page structure: no model call);
-//   2. questions found → one model call, each answer filled as it streams in, then verified;
-//   The user's note is followed by the same call: "don't fill, just tell me" → the answers are
-//   shown, not filled; "explain" → a line of explanation comes with them.
-//   3. none found (an unusual layout) → one model call on the page state that both checks for
-//      questions and answers them; "no question yet" → wait (Settings) and read again, at most
-//      QUIZ_TRIES reads in all.
+// One press, usually one model call:
+//   1. read the screen as a person sees it (text in reading order, answer elements inline as
+//      [ref …]; buttons that move on, quiz helpers and links have no ref); a screenshot goes with
+//      it when the screen has pictures or drawings (and the model takes images);
+//   2. the model streams one line per question, each a small plan of actions, run the moment its
+//      line arrives: click in order ({"pick":[…]}), match by clicking ({"pairs":[[a,b]…]}), drag
+//      ({"drag":[[a,b]…]}), type ({"ref":r,"t":"…"}), or any other steps ({"do":[…]});
+//   3. a line with "then":"look" (options that appear only after a click) → its steps run, the
+//      screen is read again and the model goes on: at most MAX_LOOKS more calls;
+//   4. check what was filled; redo with real input where the page ignored synthetic events.
+// "No question yet" → wait (Settings) and read again; the model is asked again only when the
+// screen changed. More than a few questions on screen → the user is sent to Agent mode.
+// Never pressed: Next / Check / Submit, quiz helpers, links, Enter.
 
 import { checkAbort, type AgentContext, type Skill, type SkillResult } from "../../context";
-import { serialize } from "../../observe";
 import { SCREEN_SYSTEM } from "../../prompts";
 import { JsonObjectStream } from "../../../llm/stream";
-import { isNavLabel } from "../../../perception/extractors/controls";
-import { answerQuestions, answerText, fillAnswer, verifyAndRepair, type FillReport } from "./answerer";
+import { LLMError, type Msg } from "../../../llm/types";
+import { isHelperLabel, isNavLabel } from "../../../perception/controls";
 import { newRun, QUIZ_TRIES, saveProfile, type QuizRun } from "./quiz-context";
 import { attachmentContext } from "../../../../shared/attachments";
 import type { Command } from "../../../../shared/types";
-import type { GlobalNode } from "../../tab-bridge";
+import type { GlobalNode, QuizScreen } from "../../tab-bridge";
 import { sleep } from "../../../../shared/util";
 import { tr } from "../../../../shared/i18n";
+
+/** More answer slots than this on one screen is a long form: Agent mode does it better. */
+export const MAX_SLOTS = 5;
+/** Extra model calls a press may make when the model asks to see the screen again. */
+export const MAX_LOOKS = 2;
+/** Models that refused a screenshot (text-only): not sent one again. */
+const noImages = new Set<string>();
 
 export class FormQuizSkill implements Skill {
   readonly name = "formquiz";
 
-  async run(ctx: AgentContext, instruction: string): Promise<SkillResult> {
+  /** `tries`: reads of the screen when no question shows yet (the agent reads the page itself: 1). */
+  async run(ctx: AgentContext, instruction: string, tries = QUIZ_TRIES): Promise<SkillResult> {
     const run = await newRun(ctx, instruction);
-    for (let i = 0; i < QUIZ_TRIES; i++) {
+    let asked = "";
+    for (let i = 0; i < tries; i++) {
       checkAbort(ctx);
       if (i) {
-        ctx.emit({ type: "status", text: tr(`Chưa thấy câu hỏi, đọc lại (${i + 1}/${QUIZ_TRIES})…`, `No question yet, reading again (${i + 1}/${QUIZ_TRIES})…`) });
+        ctx.emit({ type: "status", text: tr(`Chưa thấy câu hỏi, đọc lại (${i + 1}/${tries})…`, `No question yet, reading again (${i + 1}/${tries})…`) });
         await sleep(ctx.settings().quizRetryMs);
         checkAbort(ctx);
       } else ctx.emit({ type: "status", text: tr("Đang đọc câu hỏi…", "Reading the questions…") });
       await ctx.bridge.settle(60, 500);
-      const pm = await ctx.bridge.pageModel();
-      run.pm = pm;
-      const res = pm.questions.length ? await solveFound(run) : await solveFromPage(run);
+      const screen = await ctx.bridge.screen();
+      // The same screen the model already said has no question: don't ask again.
+      if (screen.text === asked) continue;
+      if (screen.slots > MAX_SLOTS) return tooMany(screen.slots);
+      asked = screen.text;
+      const res = await solve(run, screen);
       if (res) {
         if (run.host) await ctx.profiles.recordSuccess(run.host);
         return res;
@@ -49,139 +64,495 @@ export class FormQuizSkill implements Skill {
   }
 }
 
-/** The questions were recognised: one call, fill while streaming, verify. */
-async function solveFound(run: QuizRun): Promise<SkillResult> {
-  const { ctx } = run;
-  const qs = run.pm!.questions;
-  ctx.emit({ type: "status", text: tr(`Đang giải ${qs.length} câu…`, `Solving ${qs.length} question(s)…`) });
-  const reports: FillReport[] = [];
-  const reply = await answerQuestions(run, qs, async (q, a) => {
-    reports.push(await fillAnswer(run, q, a));
-  });
-  if (!reply.fill) {
-    const lines = reply.answers.map((a) => answerText(qs.find((q) => q.qid === a.q)!, a));
-    return { summary: shown(lines, reply.say) };
-  }
-  return finishFills(run, reports, qs.length - reply.answers.length, reply.say);
+function tooMany(n: number): SkillResult {
+  return {
+    summary: tr(
+      `Màn hình này có khoảng ${n} câu. Chế độ Quiz dành cho 1–3 câu mỗi màn hình; với bài dài, chuyển sang chế độ Agent và nhắn "làm hết bài này".`,
+      `This screen has about ${n} questions. Quiz mode is for 1–3 questions a screen; for a long form, switch to Agent mode and say "do the whole quiz".`,
+    ),
+    empty: true,
+  };
 }
 
-/** The answers as text, not filled in (the user asked so). */
-function shown(lines: string[], say: string[]): string {
-  return [tr("Đáp án (chưa điền vào trang):", "Answers (not filled in):"), ...lines, ...say].join("\n");
+export interface FillReport {
+  n: number;
+  ok: boolean;
+  /** Elements to check afterwards (and redo with real input if the page ignored them). */
+  refs: number[];
+  expect: "checked" | "value";
+  value?: string;
+  error?: string;
+}
+
+export type Pair = [number, number];
+
+/** One step of a free plan ({"do":[…]}): what a person would do with mouse and keyboard. */
+export type Step =
+  | { kind: "click" | "dblclick" | "right_click" | "hover"; ref: number }
+  | { kind: "type"; ref: number; text: string }
+  | { kind: "select"; ref: number; value: string }
+  | { kind: "drag"; ref: number; to: number }
+  | { kind: "key"; ref: number; keys: string }
+  | { kind: "scroll"; ref: number; dir: "up" | "down" | "left" | "right" }
+  | { kind: "wait"; ms: number }
+  | { kind: "click_at"; x: number; y: number };
+
+export type Answer = { pick?: number[]; pairs?: Pair[]; drag?: Pair[]; ref?: number; t?: string; steps?: Step[]; look?: boolean };
+
+const num = (v: unknown) => (v == null || v === "" || !Number.isFinite(Number(v)) ? undefined : Number(v));
+
+/** The steps of {"do":[…]}, read leniently ({"click":4}, {"type":[5,"abc"]}, {"type":{"ref":5,"text":"abc"}}…). */
+export function parseSteps(v: unknown): Step[] {
+  const out: Step[] = [];
+  for (const item of Array.isArray(v) ? v : []) {
+    if (!item || typeof item !== "object") continue;
+    const o = item as Record<string, unknown>;
+    const pair = (x: unknown): [unknown, unknown] => (Array.isArray(x) ? [x[0], x[1]] : x && typeof x === "object" ? [(x as Record<string, unknown>).ref ?? (x as Record<string, unknown>).from ?? (x as Record<string, unknown>).x, (x as Record<string, unknown>).text ?? (x as Record<string, unknown>).value ?? (x as Record<string, unknown>).to ?? (x as Record<string, unknown>).key ?? (x as Record<string, unknown>).dir ?? (x as Record<string, unknown>).y] : [x, undefined]);
+    for (const kind of ["click", "dblclick", "right_click", "hover"] as const) {
+      const r = num(Array.isArray(o[kind]) ? (o[kind] as unknown[])[0] : o[kind]);
+      if (o[kind] != null && r != null) out.push({ kind, ref: r });
+    }
+    if (o.type != null) {
+      const [r, t] = pair(o.type);
+      if (num(r) != null && t != null) out.push({ kind: "type", ref: num(r)!, text: String(t) });
+    }
+    if (o.select != null) {
+      const [r, t] = pair(o.select);
+      if (num(r) != null && t != null) out.push({ kind: "select", ref: num(r)!, value: String(t) });
+    }
+    if (o.drag != null) {
+      const [a, b] = pair(o.drag);
+      if (num(a) != null && num(b) != null) out.push({ kind: "drag", ref: num(a)!, to: num(b)! });
+    }
+    if (o.key != null || o.press != null) {
+      const [a, b] = pair(o.key ?? o.press);
+      // [ref, "ArrowRight"] or ["ArrowRight", ref]
+      const ref = num(a) ?? num(b);
+      const keys = typeof a === "string" && num(a) == null ? a : typeof b === "string" ? b : undefined;
+      if (ref != null && keys) out.push({ kind: "key", ref, keys });
+    }
+    if (o.scroll != null) {
+      const [r, d] = pair(o.scroll);
+      const dir = String(d || "down");
+      if (num(r) != null && /^(up|down|left|right)$/.test(dir)) out.push({ kind: "scroll", ref: num(r)!, dir: dir as "down" });
+    }
+    if (o.wait != null && num(o.wait) != null) out.push({ kind: "wait", ms: Math.min(2000, Math.max(0, num(o.wait)!)) });
+    if (o.click_at != null) {
+      const [x, y] = pair(o.click_at);
+      if (num(x) != null && num(y) != null) out.push({ kind: "click_at", x: num(x)!, y: num(y)! });
+    }
+  }
+  return out;
+}
+
+/** An answer line of the model, read leniently: pick as a number or a list, a ref alone = a pick. */
+export function parseAnswer(obj: unknown): Answer | "none" | null {
+  if (!obj || typeof obj !== "object") return null;
+  const o = obj as Record<string, unknown>;
+  if (o.none) return "none";
+  const look = o.then === "look" || o.look === true;
+  const a = parseKind(o);
+  if (a) return look ? { ...a, look } : a;
+  // {"then":"look"} alone: look again without doing anything first.
+  return look ? { steps: [], look } : null;
+}
+
+function parseKind(o: Record<string, unknown>): Answer | null {
+  const nums = (v: unknown) => (Array.isArray(v) ? v : [v]).map(Number).filter((x) => Number.isFinite(x));
+  const pairs = (v: unknown): Pair[] =>
+    (Array.isArray(v) ? v : [])
+      .map((p) => (Array.isArray(p) ? nums(p) : p && typeof p === "object" ? nums([(p as Record<string, unknown>).from ?? (p as Record<string, unknown>).a, (p as Record<string, unknown>).to ?? (p as Record<string, unknown>).b]) : []))
+      .filter((p) => p.length === 2) as Pair[];
+  if (Array.isArray(o.do) || Array.isArray(o.steps)) {
+    const steps = parseSteps(o.do ?? o.steps);
+    if (steps.length) return { steps };
+  }
+  if (o.pairs != null || o.match != null) {
+    const p = pairs(o.pairs ?? o.match);
+    if (p.length) return { pairs: p };
+  }
+  if (o.drag != null) {
+    const p = pairs(o.drag);
+    if (p.length) return { drag: p };
+  }
+  const t = o.t ?? o.text ?? o.value ?? o.answer;
+  const pick = o.pick ?? o.refs ?? o.choose ?? o.order;
+  if (pick != null && nums(pick).length) return { pick: nums(pick) };
+  if (o.ref != null && Number.isFinite(Number(o.ref))) return t != null && typeof t !== "object" ? { ref: Number(o.ref), t: String(t) } : { pick: [Number(o.ref)] };
+  return null;
+}
+
+/** No JSON at all ("Đáp án: Đức xâm lược Ba Lan"): the choice whose text the reply names, or the only field. */
+export function answerFromProse(text: string, nodes: GlobalNode[]): Answer | null {
+  const t = text.trim();
+  if (!t) return null;
+  const norm = (x: string) => x.toLowerCase().replace(/\s+/g, " ").trim();
+  const body = norm(t);
+  const fields = nodes.filter((n) => /textbox|combobox|spinbutton/.test(n.role || ""));
+  const choices = nodes.filter((n) => !fields.includes(n) && (n.name || "").trim().length > 1);
+  const hit = choices.filter((n) => body.includes(norm(n.name!))).sort((a, b) => b.name!.length - a.name!.length)[0];
+  if (hit) return { pick: [hit.g] };
+  if (!choices.length && fields.length === 1 && t.length <= 80 && !t.includes("\n")) return { ref: fields[0].g, t };
+  return null;
+}
+
+/** The screen as the model reads it, with a screenshot when it has pictures (and the model takes images). */
+async function screenMessage(run: QuizRun, screen: QuizScreen, lead: string): Promise<{ text: string; shot?: string; scale?: number }> {
+  const { ctx } = run;
+  let shot: string | undefined;
+  let scale: number | undefined;
+  let note = "";
+  if (screen.visual && ctx.settings().vision && !noImages.has(ctx.settings().activeModelId) && (await ctx.llm.acceptsImages())) {
+    const s = await ctx.bridge.screenshot().catch(() => null);
+    if (s) {
+      shot = s.image;
+      scale = s.scale;
+      note = `\nA screenshot of the screen is attached${s.w ? ` (${s.w}×${s.h} pixels; click_at uses the pixels of this image)` : ""}.`;
+    }
+  }
+  return { text: `${lead}<screen>\nTitle: ${screen.title}\n${screen.text}\n</screen>${note}`, shot, scale };
 }
 
 /**
- * The layout wasn't recognised: send the page state; the model answers with refs, or says there
- * is no question yet (null, so the caller reads again).
+ * Answer the screen: one model call, its answers run as they stream in; more calls only when the
+ * model asks to look again ("then":"look"). Null: no question on the screen yet.
  */
-async function solveFromPage(run: QuizRun): Promise<SkillResult | null> {
+async function solve(run: QuizRun, first: QuizScreen): Promise<SkillResult | null> {
   const { ctx } = run;
-  ctx.emit({ type: "status", text: tr("Bố cục lạ: nhờ model tìm và giải câu hỏi…", "Unusual layout: asking the model to find and solve the questions…") });
-  const snap = await ctx.bridge.snapshot();
-  const byRef = new Map(snap.nodes.map((n) => [n.g, n]));
+  ctx.emit({ type: "status", text: tr("Đang giải…", "Solving…") });
   const files = attachmentContext(ctx.chatFiles);
-  const media = run.pm?.media?.length ? `\n\nMedia on the page:\n${run.pm.media.join("\n")}` : "";
-  const parser = new JsonObjectStream();
   const reports: FillReport[] = [];
-  const shownLines: string[] = [];
+  const lines: string[] = [];
   const say: string[] = [];
-  let doFill = true;
-  let none = false;
-  let chain: Promise<void> = Promise.resolve();
+  let fill = true;
   let n = 0;
-  const handle = (obj: unknown) => {
-    const o = (obj || {}) as { none?: unknown; pick?: unknown; ref?: unknown; t?: unknown; fill?: unknown; say?: unknown };
-    if (o.none) {
-      none = true;
-      return;
+  let screen = first;
+  /** The screenshot was taken out after a failed request. */
+  let dropped = false;
+  // What stays the same from press to press goes first, so providers can cache it.
+  const lead = [files.text ? `Reference material from the user (use it to answer):\n${files.text}` : "", `User's note: ${run.instruction || "Answer every question correctly."}`].filter(Boolean).join("\n\n") + "\n\n";
+  let msg = await screenMessage(run, screen, lead);
+  const messages: Msg[] = [
+    { role: "system", content: SCREEN_SYSTEM },
+    { role: "user", content: msg.text, images: [...files.images, ...(msg.shot ? [msg.shot] : [])].length ? [...files.images, ...(msg.shot ? [msg.shot] : [])] : undefined },
+  ];
+
+  for (let round = 0; ; round++) {
+    const { byRef } = screen;
+    const name = (g: number) => (byRef.get(g)?.name || `[${g}]`).slice(0, 60);
+    const parser = new JsonObjectStream();
+    const from = reports.length;
+    let none = false;
+    let look = false;
+    let answered = 0;
+    let chain: Promise<void> = Promise.resolve();
+    const answer = (a: Answer) => {
+      if (a.look) look = true;
+      const empty = a.steps && !a.steps.length;
+      if (empty) return;
+      answered++;
+      const k = ++n;
+      const pairs = a.pairs || a.drag;
+      const what = pairs ? pairs.map(([x, y]) => `${name(x)} → ${name(y)}`).join("; ") : a.pick ? a.pick.map(name).join(", ") : a.steps ? a.steps.map((st) => describe(st, name)).join(", ") : (a.t ?? "");
+      if (what.trim() && !(a.look && a.steps)) lines.push(`${tr("Câu", "Q")} ${k}: ${what}`);
+      if (!fill) return;
+      chain = chain.then(async () => {
+        checkAbort(ctx);
+        if (a.steps) reports.push(await runSteps(run, k, a.steps, byRef, msg.shot ? (msg.scale ?? 1) : undefined));
+        else if (a.pick) reports.push(await pick(run, k, a.pick, byRef));
+        else if (a.pairs) reports.push(await match(run, k, a.pairs, byRef));
+        else if (a.drag) reports.push(await drag(run, k, a.drag, byRef));
+        else if (a.ref != null) reports.push(await type(run, k, a.ref, a.t ?? "", byRef));
+      });
+    };
+    const handle = (obj: unknown) => {
+      const o = (obj || {}) as { fill?: unknown; say?: unknown };
+      if (o.fill === false) {
+        fill = false;
+        return;
+      }
+      if (typeof o.say === "string" && o.say.trim()) {
+        say.push(o.say.trim());
+        return;
+      }
+      const a = parseAnswer(obj);
+      if (a === "none") none = true;
+      else if (a) answer(a);
+    };
+    let res;
+    try {
+      // With a screenshot, a server error is not retried as is: it is retried without the picture below.
+      res = await ctx.llm.complete({ messages, maxTokens: 4096, temperature: 0, signal: ctx.signal, retryServer: !msg.shot }, { onText: (d) => parser.push(d).forEach(handle) });
+      if (dropped) noImages.add(ctx.settings().activeModelId);
+    } catch (e) {
+      // The request with the screenshot failed (a text-only model answers 400, some providers 503):
+      // once more without it. If that works, the model is not sent screenshots again.
+      const kind = e instanceof LLMError ? e.kind : "other";
+      if (msg.shot && !answered && kind !== "aborted" && kind !== "auth" && !ctx.signal.aborted) {
+        const last = messages[messages.length - 1];
+        const rest = (last.images || []).filter((x) => x !== msg.shot);
+        messages[messages.length - 1] = { ...last, content: last.content.replace(/\nA screenshot of the screen is attached[^\n]*/, ""), images: rest.length ? rest : undefined };
+        msg = { text: messages[messages.length - 1].content };
+        dropped = true;
+        ctx.emit({ type: "status", text: tr("Model không nhận ảnh chụp màn hình, giải lại bằng chữ…", "The model did not take the screenshot, solving from the text…") });
+        round--;
+        continue;
+      }
+      throw e;
     }
-    if (o.fill === false) {
-      doFill = false;
-      return;
+    if (!answered && !none && !look) {
+      const a = answerFromProse(res.text, [...byRef.values()]);
+      if (a) answer(a);
     }
-    if (typeof o.say === "string" && o.say.trim()) {
-      say.push(o.say.trim());
-      return;
+    await chain;
+    checkAbort(ctx);
+    if (!n) {
+      if (res.stopReason === "length") {
+        throw new Error(
+          tr(
+            "Model hết lượt token trước khi trả lời (suy nghĩ quá dài). Đặt Reasoning của model này là Tắt / Thấp trong Cài đặt → Models.",
+            "The model ran out of tokens before answering (it thought too long). Set this model's reasoning to Off / Low in Settings → Models.",
+          ),
+        );
+      }
+      if (!look) return null;
     }
-    const qid = `q${++n}`;
-    if (!doFill) {
-      // Only tell: name what would be picked or typed.
-      const what = Array.isArray(o.pick) ? o.pick.map((g) => byRef.get(Number(g))?.name || `[${g}]`).join(", ") : o.t != null ? String(o.t) : "";
-      if (what) shownLines.push(`${tr("Câu", "Q")} ${n}: ${what}`);
-      return;
-    }
-    chain = chain.then(async () => {
-      if (Array.isArray(o.pick)) reports.push(await pick(run, qid, o.pick.map(Number), byRef));
-      else if (o.ref != null && o.t != null) reports.push(await fill(run, qid, Number(o.ref), String(o.t), byRef));
-    });
-  };
-  await ctx.llm.complete(
-    {
-      messages: [
-        { role: "system", content: SCREEN_SYSTEM },
-        {
-          role: "user",
-          content: `User instructions: ${run.instruction || "Answer every question correctly."}\n\n<page>\n${serialize(snap)}\n</page>${media}` + (files.text ? `\n\nReference material from the user (use it to answer):\n${files.text}` : ""),
-          images: files.images.length ? files.images : undefined,
-        },
-      ],
-      maxTokens: 1200,
-      temperature: 0,
-      signal: ctx.signal,
-    },
-    { onText: (d) => parser.push(d).forEach(handle) },
-  );
-  await chain;
-  checkAbort(ctx);
-  if (!doFill && shownLines.length) return { summary: shown(shownLines, say) };
-  if (!reports.length && (none || !n)) return null;
-  return finishFills(run, reports, 0, say);
+    // Look again: the steps ran, read the new screen and let the model go on.
+    if (!look || !fill || round >= MAX_LOOKS) break;
+    ctx.emit({ type: "status", text: tr("Xem lại màn hình…", "Looking at the screen again…") });
+    await ctx.bridge.settle(80, 1200);
+    screen = await ctx.bridge.screen();
+    const done = reports.slice(from).map((r) => `${tr("Q", "Q")}${r.n}: ${r.ok ? "done" : `failed (${r.error})`}`);
+    msg = await screenMessage(run, screen, `Done${done.length ? `: ${done.join("; ")}` : ""}. The screen now:\n`);
+    messages.push({ role: "assistant", content: res.text || "{}" }, { role: "user", content: msg.text, images: msg.shot ? [msg.shot] : undefined });
+  }
+  if (!fill) return { summary: [tr("Đáp án (chưa điền vào trang):", "Answers (not filled in):"), ...lines, ...say].join("\n") };
+  return finish(run, reports, lines, say);
 }
 
-type Node = GlobalNode;
+function describe(st: Step, name: (g: number) => string): string {
+  switch (st.kind) {
+    case "type":
+      return `${tr("gõ", "type")} "${st.text.slice(0, 40)}"`;
+    case "select":
+      return `${tr("chọn", "select")} "${st.value.slice(0, 40)}"`;
+    case "drag":
+      return `${name(st.ref)} → ${name(st.to)}`;
+    case "key":
+      return `${st.keys} @ ${name(st.ref)}`;
+    case "scroll":
+      return `${tr("cuộn", "scroll")} ${st.dir}`;
+    case "wait":
+      return `${tr("chờ", "wait")} ${st.ms}ms`;
+    case "click_at":
+      return `${tr("bấm điểm", "click at")} (${Math.round(st.x)}, ${Math.round(st.y)})`;
+    default:
+      return st.kind === "click" ? name(st.ref) : `${st.kind} ${name(st.ref)}`;
+  }
+}
 
-/** Click the chosen answer(s); never links or navigation buttons (the user presses those). */
-async function pick(run: QuizRun, qid: string, refs: number[], byRef: Map<number, Node>): Promise<FillReport> {
+/** An element the quiz may act on: on this screen, not a link away, not a button that moves on or a helper. */
+function actable(node: GlobalNode | undefined): node is GlobalNode {
+  return !!node && node.kind === "el" && !(node.href && !/^(#|javascript:|js$)/i.test(node.href)) && !isNavLabel(node.name || "") && !isHelperLabel(node.name || "");
+}
+
+const TOGGLE = /^(radio|checkbox|option|switch|menuitemradio|menuitemcheckbox)$/;
+const FIELD = /textbox|combobox|spinbutton/;
+
+/**
+ * Click the chosen element(s) in order: a choice, several choices, the words of a word bank, items
+ * in the right order. A choice already selected is left as it is (clicking it again would undo it).
+ */
+async function pick(run: QuizRun, k: number, refs: number[], byRef: Map<number, GlobalNode>): Promise<FillReport> {
   const done: number[] = [];
-  const names: string[] = [];
+  const check: number[] = [];
   for (const g of refs) {
     const node = byRef.get(g);
-    // Not a link to another page, not a navigation button: the user presses those.
-    if (!node || node.kind !== "el" || (node.href && !/^(#|javascript:)/i.test(node.href) && !node.href.includes("#")) || isNavLabel(node.name || "")) continue;
-    if (node.checked || node.selected) {
+    if (!actable(node) || FIELD.test(node.role || "")) continue;
+    if (node.checked && TOGGLE.test(node.role || "")) {
       done.push(g);
       continue;
     }
+    if (done.length) await run.ctx.bridge.settle(50, 600);
     const r = await run.ctx.exec.run({ do: "click", ref: g }, { trusted: !!run.profile?.preferCdp });
-    if (!r.ok) return { qid, ok: false, refs: done, expect: "checked", error: r.error };
+    if (!r.ok) return { n: k, ok: false, refs: check, expect: "checked", error: r.error };
     done.push(g);
-    names.push(node.name || "");
+    // A sequence (word bank, order) changes the screen as it goes: only toggles and a lone choice are checked after.
+    if (TOGGLE.test(node.role || "") || refs.length === 1) check.push(g);
   }
-  if (!done.length) return { qid, ok: false, refs: [], expect: "checked", error: "no answer element" };
-  run.ctx.emit({ type: "step", text: `${qid}: ${tr("chọn", "picked")} ${names.map((x) => `"${x.slice(0, 40)}"`).join(", ")}`, ok: true, icon: "quiz" });
-  return { qid, ok: true, refs: done, expect: "checked" };
+  if (!done.length) return { n: k, ok: false, refs: [], expect: "checked", error: tr("model chọn phần tử không phải đáp án", "the model picked something that is not an answer") };
+  run.ctx.emit({ type: "step", text: `${tr("Câu", "Q")} ${k}: ${tr("chọn", "picked")} ${done.map((g) => `"${(byRef.get(g)?.name || "").slice(0, 40)}"`).join(", ")}`, ok: true, icon: "quiz" });
+  return { n: k, ok: true, refs: check, expect: "checked" };
 }
 
-async function fill(run: QuizRun, qid: string, g: number, text: string, byRef: Map<number, Node>): Promise<FillReport> {
+/** Match by clicking: the left item, then its match, pair after pair. */
+async function match(run: QuizRun, k: number, pairs: Pair[], byRef: Map<number, GlobalNode>): Promise<FillReport> {
+  const { ctx } = run;
+  let made = 0;
+  // An item left selected (a press half done) would pair with the first item clicked: clear it.
+  for (const node of byRef.values()) {
+    if (actable(node) && node.checked && !TOGGLE.test(node.role || "") && !FIELD.test(node.role || "")) {
+      await ctx.exec.run({ do: "click", ref: node.g }, { trusted: !!run.profile?.preferCdp });
+      await ctx.bridge.settle(50, 600);
+    }
+  }
+  for (const [a, b] of pairs) {
+    const x = byRef.get(a);
+    const y = byRef.get(b);
+    if (!actable(x) || !actable(y)) continue;
+    for (const g of [a, b]) {
+      const r = await ctx.exec.run({ do: "click", ref: g }, { trusted: !!run.profile?.preferCdp });
+      if (!r.ok) return { n: k, ok: false, refs: [], expect: "checked", error: `${made}/${pairs.length} ${tr("cặp", "pairs")}: ${r.error}` };
+      await ctx.bridge.settle(50, 600);
+    }
+    made++;
+    ctx.emit({ type: "step", text: `${tr("Câu", "Q")} ${k}: "${(x.name || "").slice(0, 30)}" → "${(y.name || "").slice(0, 30)}"`, ok: true, icon: "quiz" });
+  }
+  if (!made) return { n: k, ok: false, refs: [], expect: "checked", error: tr("model ghép phần tử không có trên màn hình", "the model matched elements that are not on the screen") };
+  return { n: k, ok: true, refs: [], expect: "checked" };
+}
+
+/** Drag each item onto its target (matching, sorting, filling gaps by drag and drop). */
+async function drag(run: QuizRun, k: number, pairs: Pair[], byRef: Map<number, GlobalNode>): Promise<FillReport> {
+  const { ctx } = run;
+  let made = 0;
+  for (const [a, b] of pairs) {
+    const x = byRef.get(a);
+    const y = byRef.get(b);
+    if (!actable(x) || !y || y.kind !== "el") continue;
+    const r = await ctx.exec.run({ do: "drag", ref: a, to_ref: b });
+    if (!r.ok) return { n: k, ok: false, refs: [], expect: "checked", error: `${made}/${pairs.length}: ${r.error}` };
+    await ctx.bridge.settle(60, 800);
+    made++;
+    ctx.emit({ type: "step", text: `${tr("Câu", "Q")} ${k}: ${tr("kéo", "dragged")} "${(x.name || "").slice(0, 30)}" → "${(y.name || "").slice(0, 30)}"`, ok: true, icon: "quiz" });
+  }
+  if (!made) return { n: k, ok: false, refs: [], expect: "checked", error: tr("model kéo phần tử không có trên màn hình", "the model dragged elements that are not on the screen") };
+  return { n: k, ok: true, refs: [], expect: "checked" };
+}
+
+/** Keys that check or submit the answer: the user's press, never the quiz's. */
+const SUBMIT_KEY = /enter|return/i;
+
+/**
+ * Any other kind of question: the steps the model wrote, in order. Every step acts on an element of
+ * this screen's answers (never Next / Check, helpers, links), keys never submit, a point is
+ * clicked only on a screenshot the model saw and only if what is there is not such a button.
+ */
+async function runSteps(run: QuizRun, k: number, steps: Step[], byRef: Map<number, GlobalNode>, shotScale?: number): Promise<FillReport> {
+  const { ctx } = run;
+  const trusted = !!run.profile?.preferCdp;
+  let done = 0;
+  const skipped: string[] = [];
+  for (const st of steps) {
+    checkAbort(ctx);
+    let cmd: Command | null = null;
+    if (st.kind === "wait") {
+      await sleep(st.ms);
+      continue;
+    }
+    if (st.kind === "click_at") {
+      if (shotScale == null) {
+        skipped.push("click_at without a screenshot");
+        continue;
+      }
+      // The point is on the screenshot, which is smaller than the page.
+      const x = st.x * shotScale;
+      const y = st.y * shotScale;
+      const there = await ctx.bridge.rpc("nameAt", { x, y }).then((r) => r.name, () => "");
+      if (isNavLabel(there) || isHelperLabel(there)) {
+        skipped.push(`"${there}" is not an answer`);
+        continue;
+      }
+      cmd = { do: "click", x, y };
+    } else {
+      const node = byRef.get(st.ref);
+      if (!actable(node)) {
+        skipped.push(`[${st.ref}] is not an answer element`);
+        continue;
+      }
+      if (st.kind === "key" && SUBMIT_KEY.test(st.keys)) {
+        skipped.push(`${st.keys} would check / submit`);
+        continue;
+      }
+      if (st.kind === "drag" && !byRef.get(st.to)) {
+        skipped.push(`[${st.to}] is not on the screen`);
+        continue;
+      }
+      cmd =
+        st.kind === "type"
+          ? { do: "type", ref: st.ref, text: st.text }
+          : st.kind === "select"
+            ? { do: "select", ref: st.ref, value: st.value }
+            : st.kind === "drag"
+              ? { do: "drag", ref: st.ref, to_ref: st.to }
+              : st.kind === "key"
+                ? { do: "press", ref: st.ref, keys: st.keys }
+                : st.kind === "scroll"
+                  ? { do: "scroll", ref: st.ref, direction: st.dir }
+                  : { do: st.kind, ref: st.ref };
+    }
+    if (done) await ctx.bridge.settle(50, 600);
+    const r = await ctx.exec.run(cmd, { trusted: trusted && (cmd.do === "click" || cmd.do === "type") });
+    if (!r.ok) return { n: k, ok: false, refs: [], expect: "checked", error: `${tr("bước", "step")} ${done + 1}: ${r.error}` };
+    done++;
+  }
+  if (!done && steps.some((st) => st.kind !== "wait")) return { n: k, ok: false, refs: [], expect: "checked", error: skipped.join("; ") || tr("không có bước nào làm được", "no step could run") };
+  ctx.emit({ type: "step", text: `${tr("Câu", "Q")} ${k}: ${done} ${tr("bước", "step(s)")}${skipped.length ? ` — ${tr("bỏ qua", "skipped")}: ${skipped.join("; ")}` : ""}`, ok: true, icon: "quiz" });
+  return { n: k, ok: true, refs: [], expect: "checked" };
+}
+
+async function type(run: QuizRun, k: number, g: number, text: string, byRef: Map<number, GlobalNode>): Promise<FillReport> {
   const node = byRef.get(g);
-  if (!node || node.kind !== "el") return { qid, ok: false, refs: [], expect: "value", error: "unknown field" };
+  if (!node || node.kind !== "el") return { n: k, ok: false, refs: [], expect: "value", error: tr("ô không có trên màn hình", "no such field on the screen") };
+  if (!text.trim()) return { n: k, ok: false, refs: [], expect: "value", error: tr("model không đưa ra đáp án", "the model gave no answer") };
   const cmd: Command = node.tag === "select" || node.options?.length ? { do: "select", ref: g, value: text } : { do: "type", ref: g, text };
+  // Never with Enter: checking the answer is the user's press.
   const r = await run.ctx.exec.run(cmd, { trusted: cmd.do === "type" && !!run.profile?.preferCdp });
-  run.ctx.emit({ type: "step", text: `${qid}: ${tr("điền", "typed")} "${text.slice(0, 50)}"${r.ok ? "" : ` — ${r.error}`}`, ok: r.ok, icon: "quiz" });
-  return { qid, ok: r.ok, refs: [g], expect: "value", value: text, error: r.error };
+  run.ctx.emit({ type: "step", text: `${tr("Câu", "Q")} ${k}: ${tr("điền", "typed")} "${text.slice(0, 50)}"${r.ok ? "" : ` — ${r.error}`}`, ok: r.ok, icon: "quiz" });
+  return { n: k, ok: r.ok, refs: [g], expect: "value", value: text, error: r.error };
 }
 
 /** Check what was filled (redo with real input where the page ignored it) and sum up. */
-async function finishFills(run: QuizRun, reports: FillReport[], skipped: number, say: string[] = []): Promise<SkillResult> {
+async function finish(run: QuizRun, reports: FillReport[], lines: string[], say: string[]): Promise<SkillResult> {
   const { ctx } = run;
-  await ctx.bridge.settle(80, 1000);
+  await ctx.bridge.settle(60, 800);
   const fixed = await verifyAndRepair(run, reports);
   if (fixed > 0 && !run.profile?.preferCdp) await saveProfile(run, { preferCdp: true });
   const ok = reports.filter((r) => r.ok).length;
   const failed = reports.filter((r) => !r.ok);
-  let summary = tr(`Đã điền ${ok} câu.`, `Filled ${ok} question(s).`);
-  if (failed.length) summary += " " + tr("Không điền được: ", "Could not fill: ") + failed.map((f) => `${f.qid} (${f.error || tr("không xác nhận được", "not confirmed")})`).join(", ") + ".";
-  if (skipped > 0) summary += " " + tr(`Model bỏ qua ${skipped} câu.`, `The model skipped ${skipped}.`);
-  if (say.length) summary += "\n" + say.join("\n");
-  return { summary };
+  const out = [tr(`Đã điền ${ok} câu:`, `Filled ${ok}:`), ...lines];
+  if (failed.length) out.push(tr("Không điền được: ", "Could not fill: ") + failed.map((f) => `${tr("câu", "Q")} ${f.n} (${f.error || tr("trang không nhận", "the page did not take it")})`).join(", ") + ".");
+  out.push(...say);
+  return { summary: out.join("\n") };
+}
+
+/** Verify fills after the page settled; retry failures with trusted input. Returns how many were fixed. */
+async function verifyAndRepair(run: QuizRun, reports: FillReport[]): Promise<number> {
+  const { ctx } = run;
+  let fixed = 0;
+  for (const rep of reports) {
+    if (!rep.ok) continue;
+    for (const ref of rep.refs) {
+      let v: { ok: boolean; actual?: string };
+      try {
+        v = (await ctx.bridge.onRef("verify", ref, (r) => ({ ref: r, expect: rep.expect, value: rep.value }))).res;
+      } catch {
+        continue; // element gone: the page moved on by itself
+      }
+      if (v.ok || v.actual === "gone") continue;
+      if (ctx.settings().cdpMode === "off") {
+        rep.ok = false;
+        continue;
+      }
+      const cmd = rep.expect === "checked" ? ({ do: "click", ref } as const) : ({ do: "type", ref, text: rep.value || "" } as const);
+      const r = await ctx.exec.trusted(cmd);
+      await ctx.bridge.settle(120, 1500);
+      const again = await ctx.bridge.onRef("verify", ref, (x) => ({ ref: x, expect: rep.expect, value: rep.value })).catch(() => null);
+      if (r.ok && (again?.res.ok ?? true)) {
+        fixed++;
+        ctx.emit({ type: "step", text: tr("Trang bỏ qua sự kiện giả lập → đã điền lại bằng CDP", "The page ignored synthetic events → refilled with CDP"), ok: true, icon: "warn" });
+      } else rep.ok = false;
+    }
+  }
+  return fixed;
 }

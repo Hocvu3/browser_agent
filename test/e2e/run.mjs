@@ -19,7 +19,7 @@ const REAL = process.env.LLM === "9router";
 // Quiz mode: the harness plays the user. It brings up each question (Next, Check, Continue… on the
 // site), presses "Giải câu này", and the extension only answers what is on screen.
 //   flow: "solve" | { wait: ms } | { reload: true } | { expect: quiz line kind } | { click: selector, shadow?: selector inside its shadow root } | { text: button label }
-//   calls: model calls in all (one per screen; an empty screen costs up to 3 reads)
+//   calls: model calls in all (one per screen; an empty screen is asked again only if it changed)
 const solveEach = (n, ...between) => Array.from({ length: n }, () => ["solve", ...between]).flat();
 const CASES = [
   { site: "forms-aria.html", task: "Tên tôi là Nguyen Van A.", mode: "quiz", flow: ["solve"], calls: 1, min: 6 },
@@ -34,14 +34,15 @@ const CASES = [
     min: 6,
   },
   { site: "tiles-timer.html", task: "", mode: "quiz", flow: solveEach(4, { wait: 1000 }), calls: 4, min: 6 },
-  // Solve pressed in the lobby: no question → three reads (the model says "none"), then the game starts.
+  // Solve pressed in the lobby: no question → three reads, but the model is asked once (it says
+  // "none"; the lobby doesn't change, so it isn't asked again), then the game starts.
   {
     site: "live-paced.html?lobby=2500&wait=1500",
     name: "live-paced (lobby)",
     task: "",
     mode: "quiz",
     flow: [{ reload: true }, "solve", { expect: "empty" }, { wait: 2400 }, ...solveEach(3, { wait: 1800 })],
-    calls: 6,
+    calls: 4,
     min: 6,
   },
   // The note is a request: "don't fill, just show me (and explain)" → answers shown, nothing filled.
@@ -54,8 +55,8 @@ const CASES = [
     calls: 1,
     check: (r, lines) => r?.score === 0 && /Hà Nội/.test(lines.join()) && /Giải thích/.test(lines.join()),
   },
-  // A layout no extractor recognises: one model call on the page state finds and picks the answer
-  // (and never the site's "Tiếp tục" button).
+  // An unusual layout: one model call on the screen finds and picks the answer (and never the
+  // site's "Tiếp tục" button).
   { site: "odd-layout.html", task: "", mode: "quiz", flow: ["solve", { expect: "ok" }], calls: 1, check: (r) => r?.picked === "5" && !r.next },
   // Options accept only real clicks: filled with CDP after the first check.
   { site: "check-continue.html", task: "", mode: "quiz", flow: solveEach(4, { click: "#check" }, { text: "Continue" }, { wait: 200 }), calls: 4, min: 6 },

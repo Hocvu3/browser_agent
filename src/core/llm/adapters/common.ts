@@ -23,9 +23,53 @@ export async function httpError(res: Response): Promise<LLMError> {
   const s = res.status;
   if (TOOLS_UNSUPPORTED.test(detail)) return new LLMError(`Model can't call tools: ${detail}`, s, false, "tools");
   if (s === 401 || s === 403) return new LLMError(`Auth failed (${s}): ${detail}`, s, false, "auth");
-  if (s === 429) return new LLMError(`Rate limited: ${detail}`, s, true, "rate");
-  if (s >= 500) return new LLMError(`Server error (${s}): ${detail}`, s, true, "server");
+  const wait = retryAfterMs(res.headers);
+  if (s === 429) return new LLMError(`Rate limited: ${detail}`, s, true, "rate", wait);
+  if (s >= 500) return new LLMError(`Server error (${s}): ${detail}`, s, true, "server", wait);
   return new LLMError(`Request failed (${s}): ${detail}`, s, false, "bad_request");
+}
+
+/**
+ * The wait the server asks for: Retry-After (seconds or an HTTP date), or the reset headers of
+ * OpenAI-style (x-ratelimit-reset-requests: "1.5s", "2m3s", "120ms") and Anthropic-style providers.
+ */
+export function retryAfterMs(h: Headers, now = Date.now()): number | undefined {
+  const ms = h.get("retry-after-ms");
+  if (ms && Number.isFinite(Number(ms))) return Math.max(0, Number(ms));
+  const ra = h.get("retry-after");
+  if (ra) {
+    const sec = Number(ra);
+    if (Number.isFinite(sec)) return Math.max(0, sec * 1000);
+    const at = Date.parse(ra);
+    if (Number.isFinite(at)) return Math.max(0, at - now);
+  }
+  // Reset headers come on every reply: only the one of the limit that ran out says when to retry.
+  const spent = (name: string) => h.get(name) != null && Number(h.get(name)) <= 0;
+  for (const kind of ["requests", "tokens"]) {
+    if (!spent(`x-ratelimit-remaining-${kind}`)) continue;
+    const d = parseDuration(h.get(`x-ratelimit-reset-${kind}`));
+    if (d != null) return d;
+  }
+  for (const kind of ["requests", "tokens", "input-tokens", "output-tokens"]) {
+    if (!spent(`anthropic-ratelimit-${kind}-remaining`)) continue;
+    const at = Date.parse(h.get(`anthropic-ratelimit-${kind}-reset`) || "");
+    if (Number.isFinite(at)) return Math.max(0, at - now);
+  }
+  return undefined;
+}
+
+/** "1.5s", "2m3s", "120ms", "6m0s" → ms. */
+function parseDuration(v: string | null): number | undefined {
+  if (!v) return undefined;
+  let total = 0;
+  let any = false;
+  for (const m of v.matchAll(/([\d.]+)\s*(ms|h|m|s)/g)) {
+    const n = Number(m[1]);
+    if (!Number.isFinite(n)) continue;
+    any = true;
+    total += n * ({ ms: 1, s: 1000, m: 60_000, h: 3_600_000 } as Record<string, number>)[m[2]];
+  }
+  return any ? total : undefined;
 }
 
 /** Removes inline <think>…</think> blocks that some reasoning models stream. */

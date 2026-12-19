@@ -1,4 +1,4 @@
-// DOM helpers used by the snapshotter, the extractors and the drivers.
+// DOM helpers used by the snapshotter, the quiz screen and the drivers.
 // Runs in the content script. Pierces open shadow roots; iframes are handled
 // by the content script instance inside each frame.
 

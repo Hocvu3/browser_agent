@@ -27,17 +27,6 @@ export function hostOf(url: string): string {
   }
 }
 
-export function letter(i: number): string {
-  return i < 26 ? String.fromCharCode(65 + i) : `O${i + 1}`;
-}
-
-export function letterIndex(l: string): number {
-  const t = l.trim().toUpperCase();
-  if (/^[A-Z]$/.test(t)) return t.charCodeAt(0) - 65;
-  const m = /^O(\d+)$/.exec(t);
-  return m ? Number(m[1]) - 1 : -1;
-}
-
 export function now(): number {
   return typeof performance !== "undefined" ? performance.now() : Date.now();
 }

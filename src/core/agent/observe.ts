@@ -23,6 +23,20 @@ export function nodeLine(n: GlobalNode): string {
   return s;
 }
 
+/** An answer element inside a line of text: [12 radio "Hà Nội" ✓], [5 textbox "Your answer" ="…"]. */
+export function inlineToken(n: GlobalNode): string {
+  let s = `[${n.g} ${n.role || n.tag}`;
+  if (n.name) s += ` "${n.name.slice(0, 100)}"`;
+  if (n.value) s += ` =${JSON.stringify(n.value)}`;
+  if (n.placeholder) s += ` ph=${JSON.stringify(n.placeholder)}`;
+  if (n.options?.length) s += ` opts:[${n.options.slice(0, 15).join("|")}${n.options.length > 15 ? "|…" : ""}]`;
+  if (n.maxLength) s += ` max=${n.maxLength}`;
+  if (n.draggable) s += " drag";
+  if (n.checked) s += " ✓";
+  if (n.disabled) s += " disabled";
+  return s + "]";
+}
+
 export function serialize(s: MergedSnapshot, maxChars = 14_000): string {
   const head = [`URL: ${s.url}`, `Title: ${s.title}`];
   if (s.alerts.length) head.push(`Alerts: ${s.alerts.map((a) => JSON.stringify(a)).join(" ; ")}`);

@@ -89,6 +89,7 @@ export function describeEl(el: Element): SnapNode {
       n.value = clean(el.value, 120);
     }
     if (el.placeholder && el.placeholder !== name) n.placeholder = clean(el.placeholder, 80);
+    if (el.maxLength > 0 && el.maxLength <= 3) n.maxLength = el.maxLength;
   } else if (el instanceof HTMLSelectElement) {
     n.options = Array.from(el.options).slice(0, 40).map((o) => clean(o.textContent, 60));
     n.value = clean(el.selectedOptions[0]?.textContent, 60);
@@ -102,6 +103,7 @@ export function describeEl(el: Element): SnapNode {
   if ((el as HTMLButtonElement).disabled || el.getAttribute("aria-disabled") === "true") n.disabled = true;
   const exp = el.getAttribute("aria-expanded");
   if (exp != null) n.expanded = exp === "true";
+  if (el.getAttribute("draggable") === "true" || /drag|sortable/i.test(el.getAttribute("aria-roledescription") || "") || el.hasAttribute("data-rbd-drag-handle-draggable-id") || el.hasAttribute("data-dnd-kit-draggable")) n.draggable = true;
   if (el instanceof HTMLAnchorElement && el.href) n.href = shortHref(el.href);
   if (inViewport(el)) n.inView = true;
   return n;

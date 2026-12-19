@@ -312,6 +312,15 @@ export function Chat({ settings, session, onPickModel, onPatchSettings, onBusy, 
   const reading = atts.some((p) => !p.att && !p.error);
   const canSend = !busy && !reading && (quizMode || !!input.trim() || ready.length > 0);
 
+  /** A press of Solve is likely: connect to the model and ready the page before it comes. */
+  function prepare() {
+    if (busy) return;
+    targetTabId().then((id) => orch.current?.prepare(id), () => {});
+  }
+  useEffect(() => {
+    if (quizMode) prepare();
+  }, [quizMode, settings.activeModelId]);
+
   /** Quiz: answer the questions on screen now. The note and the files stay for the next press. */
   async function solve() {
     if (!canSend) return;
@@ -469,6 +478,7 @@ export function Chat({ settings, session, onPickModel, onPatchSettings, onBusy, 
             }
             title={quizMode ? tr("Enter để giải câu đang hiện", "Enter to solve the questions on screen") : tr("Enter để gửi, Shift+Enter xuống dòng", "Enter to send, Shift+Enter for a new line")}
             value={input}
+            onFocus={() => quizMode && prepare()}
             onInput={(e) => setInput((e.target as HTMLTextAreaElement).value)}
             onPaste={(e) => {
               // Pasted files / screenshots become attachments; pasted text stays text.
@@ -522,7 +532,7 @@ export function Chat({ settings, session, onPickModel, onPatchSettings, onBusy, 
               busy ? (
                 <button class="danger solve" data-solve="stop" onClick={() => orch.current!.stop()}><IconStop size={16} /> {tr("Dừng", "Stop")}</button>
               ) : (
-                <button class="primary solve" data-solve="go" onClick={solve} disabled={!canSend} title={reading ? tr("Đang đọc file…", "Reading files…") : tr("Giải các câu hỏi đang hiện trên trang", "Solve the questions on screen")}>
+                <button class="primary solve" data-solve="go" onClick={solve} onPointerEnter={prepare} disabled={!canSend} title={reading ? tr("Đang đọc file…", "Reading files…") : tr("Giải các câu hỏi đang hiện trên trang", "Solve the questions on screen")}>
                   <IconZap size={16} /> {tr("Giải câu này", "Solve")}
                 </button>
               )

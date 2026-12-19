@@ -54,8 +54,37 @@ export function timeout(firstMs: number, idleMs: number): Middleware {
     };
 }
 
-/** Retry retryable errors — only if nothing was streamed yet (no duplicates). */
-export function retry(times: number, baseDelayMs = 400): Middleware {
+export interface RetryPolicy {
+  times: number;
+  /** First wait for network / server errors; doubles each attempt. */
+  baseMs?: number;
+  /** First wait after a 429; doubles each attempt. A rate limit lasts seconds, not milliseconds. */
+  rateBaseMs?: number;
+  /** Longest wait. A server asking for longer fails at once rather than spend a request too early. */
+  maxMs?: number;
+  /** Told before each wait, e.g. to show "rate limited, retrying in 4 s". */
+  onWait?: (ms: number, err: LLMError, target: CallTarget) => void;
+}
+
+/** The wait before attempt `attempt + 1`, or null to give up. Jitter keeps parallel clients apart. */
+export function retryDelay(err: LLMError, attempt: number, p: Required<Omit<RetryPolicy, "onWait">>, random = Math.random): number | null {
+  const base = err.kind === "rate" ? p.rateBaseMs : p.baseMs;
+  const backoff = Math.min(p.maxMs, base * 2 ** attempt * (0.8 + 0.4 * random()));
+  if (err.retryAfterMs != null) {
+    if (err.retryAfterMs > p.maxMs) return null;
+    // The server's wait, plus a little so the window has really reset.
+    return Math.max(err.retryAfterMs + 100, err.kind === "rate" ? 0 : backoff);
+  }
+  return backoff;
+}
+
+/**
+ * Retry retryable errors — only if nothing was streamed yet (no duplicates). A 429 waits what the
+ * server asks (Retry-After) or backs off from 1 s up to 30 s: retrying a rate limit within a second
+ * only spends more of the same limit.
+ */
+export function retry(policy: RetryPolicy): Middleware {
+  const p = { baseMs: 400, rateBaseMs: 1000, maxMs: 30_000, ...policy };
   return (next) =>
     async function* (req, target) {
       for (let attempt = 0; ; attempt++) {
@@ -68,11 +97,31 @@ export function retry(times: number, baseDelayMs = 400): Middleware {
           return;
         } catch (e) {
           const err = e as LLMError;
-          if (started || attempt >= times || !err.retryable || req.signal?.aborted) throw e;
-          await sleep(baseDelayMs * 2 ** attempt);
+          if (started || attempt >= p.times || !err.retryable || req.signal?.aborted) throw e;
+          if (req.retryServer === false && err.kind === "server") throw e;
+          const wait = retryDelay(err, attempt, p);
+          if (wait == null) throw e;
+          p.onWait?.(wait, err, target);
+          await abortableSleep(wait, req.signal);
         }
       }
     };
+}
+
+function abortableSleep(ms: number, signal?: AbortSignal): Promise<void> {
+  if (!signal) return sleep(ms);
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) return reject(new LLMError("Aborted", 0, false, "aborted"));
+    const t = setTimeout(() => {
+      signal.removeEventListener("abort", stop);
+      resolve();
+    }, ms);
+    const stop = () => {
+      clearTimeout(t);
+      reject(new LLMError("Aborted", 0, false, "aborted"));
+    };
+    signal.addEventListener("abort", stop, { once: true });
+  });
 }
 
 export interface CallStats {

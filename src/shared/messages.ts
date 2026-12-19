@@ -2,12 +2,14 @@
 // The side panel talks to each frame directly with chrome.tabs.sendMessage;
 // the service worker stays out of the hot path.
 
-import type { Command, CommandResult, FrameSnapshot, PageModel, Point, SnapNode } from "./types";
+import type { Command, CommandResult, FrameSnapshot, Point, SnapNode } from "./types";
+import type { FrameScreen } from "../core/perception/screen";
 
 export interface ContentRpc {
   ping: { req: {}; res: { ok: true; url: string; top: boolean; overlay: boolean } };
   snapshot: { req: { maxNodes?: number }; res: FrameSnapshot };
-  pageModel: { req: {}; res: PageModel };
+  /** Quiz mode: the screen as a person reads it, answer elements inline. */
+  screen: { req: { maxChars?: number }; res: FrameScreen };
   exec: { req: { cmd: Command }; res: CommandResult };
   /** Verify that an option / field shows the expected state. */
   verify: { req: { ref: number; expect: "checked" | "value"; value?: string }; res: { ok: boolean; actual?: string } };

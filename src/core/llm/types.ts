@@ -36,6 +36,8 @@ export interface ChatRequest {
   temperature?: number;
   /** Ask reasoning models to think less (fast) or more (smart). */
   reasoning?: "off" | "low" | "high";
+  /** false: a server error (5xx) is not retried (the caller retries its own way). */
+  retryServer?: boolean;
   signal?: AbortSignal;
 }
 
@@ -69,6 +71,8 @@ export interface ProviderConfig {
 export interface ModelInfo {
   id: string;
   owner?: string;
+  /** What the model takes in ("text", "image"…), when the provider says (OpenRouter does). */
+  inputs?: string[];
 }
 
 export interface ProviderAdapter {
@@ -98,6 +102,8 @@ export class LLMError extends Error {
     readonly status = 0,
     readonly retryable = false,
     readonly kind: "auth" | "rate" | "tools" | "network" | "server" | "bad_request" | "timeout" | "aborted" | "other" = "other",
+    /** How long the server asked us to wait before trying again (Retry-After), in ms. */
+    readonly retryAfterMs?: number,
   ) {
     super(message);
   }

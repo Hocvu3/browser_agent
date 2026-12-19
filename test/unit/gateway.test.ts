@@ -34,6 +34,21 @@ describe("LLMGateway", () => {
     expect(f.mock.calls.every((c) => String(c[0]).startsWith("http://b"))).toBe(true);
   });
 
+  it("knows from the provider's model list whether the model takes images (asked once)", async () => {
+    const list = { data: [{ id: "model-b", architecture: { input_modalities: ["text"] } }, { id: "model-a", architecture: { input_modalities: ["text", "image"] } }] };
+    const f = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(JSON.stringify(list), { status: 200 }));
+    const g = new LLMGateway(settings);
+    expect(await g.acceptsImages()).toBe(false);
+    expect(await g.acceptsImages()).toBe(false);
+    expect(f).toHaveBeenCalledTimes(1);
+    expect(await g.acceptsImages("ma")).toBe(true);
+  });
+
+  it("a model the list says nothing about counts as taking images", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("nope", { status: 500 }));
+    expect(await new LLMGateway(settings).acceptsImages()).toBe(true);
+  });
+
   it("migrates v0.1 fast/smart roles into a model list", () => {
     const s = normalizeSettings({ roles: { fast: { providerId: "a", model: "x" }, smart: { providerId: "a", model: "y" } }, answerWithSmart: true });
     expect(s.models.map((m) => m.model)).toEqual(["x", "y"]);

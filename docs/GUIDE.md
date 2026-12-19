@@ -41,7 +41,7 @@ Mở side panel, bấm icon ⚙ (Cài đặt) ở góc phải trên. Trên cùng
 3. **Giao diện**: **Auto** (mặc định) lấy theo màu của site đang mở: site nền tối thì panel tối, site nền sáng thì panel sáng; tự đổi khi bạn chuyển tab. Trang extension không đọc được (vd. `chrome://`) thì lấy theo cài đặt sáng/tối của hệ điều hành. Hoặc chọn cố định **Tối** / **Sáng**.
    - **Ngôn ngữ**: Tiếng Việt hoặc English, đổi là áp dụng ngay cho toàn bộ giao diện và thông báo của agent. Cài mới thì lấy theo ngôn ngữ của Chrome (Chrome tiếng Việt → Tiếng Việt, còn lại → English). Câu trả lời của model vẫn theo ngôn ngữ bạn gõ.
 4. **Nâng cao** (gập sẵn): trusted input (Khi cần / Luôn / Tắt), cho chụp màn hình, thời gian chờ trang ổn định. Không có giới hạn số bước: agent chạy đến khi xong việc, hỏi lại bạn, hoặc bạn bấm ■.
-5. **Quiz** (gập sẵn): thời gian chờ trước khi đọc lại trang khi chưa thấy câu hỏi (mặc định 200ms, tối đa 3 lần đọc), và bật lại thẻ hướng dẫn.
+5. **Quiz** (gập sẵn): thời gian chờ trước khi đọc lại trang khi chưa thấy câu hỏi (mặc định 200ms, tối đa 3 lần đọc).
 6. **Site đã ghi nhớ** (gập sẵn): site chỉ nhận thao tác thật (CDP), để lần sau quiz dùng thao tác thật ngay.
 
 **Đổi model khi đang dùng:** bấm tên model dưới khung chat (góc phải, cạnh nút gửi) và chọn trong menu; dòng **Quản lý model** ở cuối menu mở thẳng Cài đặt. Task tiếp theo sẽ chạy bằng model đó. Gợi ý: dùng model nhanh cho quiz và việc thường; khi gặp trang khó hoặc câu cần suy luận thì tự chuyển sang model reasoning rồi chạy lại.
@@ -86,27 +86,28 @@ Chế độ được nhớ cho lần mở panel sau.
 
 ### Chế độ Quiz
 
-Lần đầu chọn Quiz, panel hiện một thẻ hướng dẫn ngắn (theo ngôn ngữ bạn chọn). Bấm **Đã hiểu** để ẩn; bật lại trong **Cài đặt → Quiz**.
+Lần đầu chọn Quiz, panel hiện một thẻ hướng dẫn ngắn (theo ngôn ngữ bạn chọn). Bấm **Đã hiểu** để ẩn.
 
 1. Bạn tự mở bài và chuyển câu: Bắt đầu, Next, Kiểm tra, Continue, Nộp bài… đều do bạn bấm.
 2. Khi câu hỏi hiện ra, bấm **Giải câu này** (hoặc Enter trong ô ghi chú). Agent:
-   - đọc câu hỏi và đáp án ngay trên trang, không tốn lượt gọi model;
-   - gửi **1 lượt gọi** cho tất cả câu đang hiện, kèm đoạn văn đề bài và mô tả ảnh / âm thanh / video có trong câu hỏi (tên file, chú thích);
-   - chọn hoặc điền đáp án ngay khi model trả về, kiểm tra lại, và **dừng**. Agent **không bao giờ bấm Next hay Nộp bài**.
-3. Trong lúc chờ model, nút thành **■ Dừng**. Xong thì nút bật lại, một dòng cho biết kết quả (vd. "Đã điền 3 câu.").
+   - đọc phần màn hình đang hiện như người đọc: chữ theo đúng thứ tự, đáp án và ô trống nằm ngay trong câu (không tốn lượt gọi model);
+   - gửi **1 lượt gọi**: model tự hiểu câu hỏi và chỉ ra đáp án cần chọn hoặc chữ cần điền;
+   - chọn hoặc điền đáp án ngay khi model trả về, kiểm tra lại, và **dừng**. Agent **không bao giờ bấm Next, Kiểm tra, Nộp bài, Enter**, link hay nút trợ giúp (Gợi ý, Show options, I'm guessing…).
+3. Trong lúc chờ model, nút thành **■ Dừng**. Xong thì nút bật lại, kết quả ghi rõ đã chọn / điền gì (vd. "Đã điền 1 câu: Câu 1: Đức xâm lược Ba Lan").
 4. Chuyển sang câu tiếp rồi bấm lại.
 
-- **Bố cục lạ** (agent không tự nhận ra câu hỏi): trạng thái trang được gửi cho model trong cùng 1 lượt gọi để model vừa tìm vừa giải câu hỏi. Model chỉ được chọn đáp án; nút chuyển câu hoặc nộp bài mà model chọn sẽ bị bỏ qua.
-- **Bấm khi câu hỏi chưa hiện** (màn chờ, màn kết quả): agent chờ một chút rồi đọc lại, tối đa 3 lần. Thời gian chờ mặc định 200ms, chỉnh trong **Cài đặt → Quiz**. Vẫn không có thì báo "Chưa thấy câu hỏi trên trang".
+- **Quiz dành cho 1–3 câu mỗi màn hình.** Màn hình có hơn 5 chỗ trả lời (form dài) thì agent báo bạn chuyển sang chế độ Agent, không tốn lượt gọi.
+- **Bấm khi câu hỏi chưa hiện** (màn chờ, màn kết quả): agent chờ một chút rồi đọc lại, tối đa 3 lần; chỉ hỏi lại model khi màn hình đã đổi. Thời gian chờ mặc định 200ms, chỉnh trong **Cài đặt → Quiz**. Vẫn không có thì báo "Chưa thấy câu hỏi trên trang".
 - **Ô ghi chú là yêu cầu của bạn**, model đọc nó trong cùng lượt gọi (không tốn thêm lượt, không dò từ khoá):
   - để trống hoặc không nói gì về việc điền: agent **tự điền** đáp án vào trang;
   - "đừng điền, chỉ cho tôi xem đáp án": đáp án hiện thành chữ trong panel (vd. "Câu 1: B. Hà Nội — Thủ đô của…"), **trang không bị đụng vào**;
   - "giải thích ngắn", "dịch câu hỏi"…: thêm phần giải thích dưới kết quả;
   - thông tin của bạn (tên, lớp…) dùng cho các câu hỏi cần đến.
 - **📎** (tuỳ chọn): tài liệu tham khảo. Ghi chú và file được giữ lại, gửi kèm mỗi lần giải.
-- Nhận diện được: form HTML chuẩn (Moodle, Canvas, Jotform), widget ARIA (Google Forms, MS Forms), quiz làm bằng div / ô màu / nút A-B-C-D (Kahoot, Quizizz, Azota, OLM), shadow DOM, iframe kể cả khác domain (H5P / SCORM trong LMS).
+- Không phụ thuộc kiểu trang: chọn một / nhiều đáp án (radio, checkbox, nút hoặc ô màu A-B-C-D), điền ô trống giữa câu (kể cả mỗi chữ cái một ô), dropdown, ngân hàng từ, sắp xếp thứ tự, ghép cặp bằng click, kéo thả; shadow DOM, iframe kể cả khác domain (H5P / SCORM trong LMS).
+- Dạng khác (thanh trượt, chấm sao, nháy đúp, rê chuột…): model tự soạn các bước như người làm. Lựa chọn chỉ hiện sau khi bấm (dropdown tự vẽ, nút "hiện đáp án"): model bấm, **xem lại màn hình** rồi chọn tiếp; tốn thêm lượt gọi chỉ khi cần, tối đa 2 lượt.
 - Site chỉ nhận click thật: agent điền lại bằng CDP và ghi nhớ site đó (**Cài đặt → Site đã ghi nhớ**).
-- Ảnh, âm thanh, video: model nhận được mô tả và tên file, không xem hay nghe được nội dung. Câu hỏi chỉ có trong ảnh thì model có thể trả lời sai.
+- Ảnh, hình vẽ: màn hình có ảnh lớn hoặc canvas thì agent gửi kèm **ảnh chụp màn hình** (khi **Cài đặt → Nâng cao → Cho phép chụp màn hình** bật), model xem được và bấm được vào một điểm trên ảnh. Model chỉ đọc chữ (không xem ảnh) thì agent tự bỏ ảnh và hỏi lại, các lần sau không gửi ảnh cho model đó nữa.
 
 Ở chế độ Agent, agent cũng dùng bộ giải này (tool `answer_quiz`) cho từng màn hình câu hỏi và làm theo đúng phạm vi bạn yêu cầu:
 - "Làm hết bài này" → giải từng màn, **tự bấm Next / Continue** cho đến hết. Chỉ nộp bài khi bạn yêu cầu.

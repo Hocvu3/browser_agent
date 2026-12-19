@@ -24,8 +24,8 @@ const ACTION_SCHEMA = {
       enum: ["click", "dblclick", "right_click", "hover", "type", "select", "check", "press", "scroll", "drag", "upload", "wait", "navigate", "back", "forward", "reload"],
     },
     ref: { type: "integer", description: "Element ref from the page state" },
-    x: { type: "number", description: "Instead of ref, for canvas/maps/images: x in CSS pixels of the latest screenshot" },
-    y: { type: "number", description: "Instead of ref: y in CSS pixels of the latest screenshot" },
+    x: { type: "number", description: "Instead of ref, for canvas/maps/images: x in pixels of the latest screenshot" },
+    y: { type: "number", description: "Instead of ref: y in pixels of the latest screenshot" },
     modifiers: { type: "array", items: { type: "string", enum: ["ctrl", "shift", "alt", "meta"] }, description: "click: keys held (multi-select, open in new tab)" },
     text: { type: "string", description: "type: text to enter (empty clears the field)" },
     submit: { type: "boolean", description: "type: press Enter after typing" },
@@ -130,6 +130,8 @@ export class GeneralAgentSkill implements Skill {
   readonly name = "general";
   /** Messages of this run (minus page states), for the chat history. */
   transcript: Msg[] = [];
+  /** Page pixels per pixel of the latest screenshot (it is sent smaller than the page). */
+  private shotScale = 1;
 
   constructor(private opts: GeneralOptions = {}) {}
 
@@ -145,10 +147,11 @@ export class GeneralAgentSkill implements Skill {
     const files = attachmentContext(ctx.attachments);
     const said = files.text ? `${instruction}\n\n${files.text}` : instruction;
     const images = files.images.length ? files.images : undefined;
+    const tabs = await openTabs(ctx.bridge.tabId);
     const messages: Msg[] = [
       { role: "system", content: system },
       ...(this.opts.history || []),
-      { role: "user", content: `${said}\n\n<page>\n${pageText}\n</page>${warn}`, images },
+      { role: "user", content: `${said}\n\n<page>\n${pageText}\n</page>${tabs}${warn}`, images },
     ];
     this.transcript.push({ role: "user", content: said, images });
     let jsonProtocol = false;
@@ -279,15 +282,11 @@ export class GeneralAgentSkill implements Skill {
         return { content: `<page>\n${serialize(snap)}\n</page>` };
       }
       case "screenshot": {
-        const tab = await chrome.tabs.get(ctx.bridge.tabId);
-        // Without our frame and cursor on it.
-        await ctx.bridge.overlay("peek");
-        const shot = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "jpeg", quality: 60 }).finally(() => ctx.bridge.overlay("unpeek"));
-        // Scale to the page's CSS pixels, so x / y read off the image work in act.
-        const vp = await ctx.bridge.rpc("viewport", {}).catch(() => null);
-        const image = vp ? await scaleImage(shot, vp.w, vp.h) : shot;
+        const { image, w, h, scale } = await ctx.bridge.screenshot();
+        // x / y the model reads off the image are turned into page pixels in act.
+        this.shotScale = scale;
         ctx.emit({ type: "step", text: tr("Chụp màn hình", "Took a screenshot"), icon: "read", ok: true, image });
-        return { content: vp ? `Screenshot attached below: ${vp.w}×${vp.h} CSS pixels (x / y in act use these pixels).` : "Screenshot attached below.", image };
+        return { content: w ? `Screenshot attached below: ${w}×${h} pixels (x / y in act use the pixels of this image).` : "Screenshot attached below.", image };
       }
       case "answer_quiz": {
         if (!this.opts.quiz) return { content: "answer_quiz is not available here." };
@@ -323,6 +322,15 @@ export class GeneralAgentSkill implements Skill {
     }
   }
 
+  /** x / y of an action, read off the latest screenshot, in page pixels. */
+  private toPage(a: Record<string, unknown>): Record<string, unknown> {
+    if (this.shotScale === 1) return a;
+    const k = this.shotScale;
+    const out = { ...a };
+    for (const f of ["x", "y", "to_x", "to_y"]) if (out[f] != null && Number.isFinite(Number(out[f]))) out[f] = Number(out[f]) * k;
+    return out;
+  }
+
   private async act(ctx: AgentContext, args: Record<string, unknown>, getSnap: () => MergedSnapshot, setSnap: (s: MergedSnapshot) => void): Promise<Outcome> {
     const s = ctx.settings();
     const raw = Array.isArray(args.actions) ? args.actions : args.do ? [args] : [];
@@ -332,7 +340,7 @@ export class GeneralAgentSkill implements Skill {
     const byRef = new Map(prev.nodes.map((n) => [n.g, n]));
     for (let i = 0; i < raw.length; i++) {
       checkAbort(ctx);
-      const cmd = toCommand(raw[i] as Record<string, unknown>);
+      const cmd = toCommand(this.toPage(raw[i] as Record<string, unknown>));
       if (!cmd) {
         lines.push(`${i + 1}. invalid action ${JSON.stringify(raw[i]).slice(0, 80)}`);
         break;
@@ -375,7 +383,15 @@ export class GeneralAgentSkill implements Skill {
         if (i < raw.length - 1) lines.push(`(remaining ${raw.length - i - 1} action(s) not run)`);
         break;
       }
-      if ((cmd.do === "click" || cmd.do === "press" || cmd.do === "right_click" || cmd.do === "hover" || cmd.do === "drag") && i < raw.length - 1) await ctx.bridge.settle(80, 1500);
+      if ((cmd.do === "click" || cmd.do === "press" || cmd.do === "right_click" || cmd.do === "hover" || cmd.do === "drag") && i < raw.length - 1) {
+        const moved = (await ctx.bridge.settle(80, 1500)) < 0;
+        // A new page: the refs the rest of the batch names belong to the old one.
+        const rest = raw.slice(i + 1) as Record<string, unknown>[];
+        if (moved && rest.some((a) => a.ref != null || a.to_ref != null)) {
+          lines.push(`(the page changed to a new document: remaining ${rest.length} action(s) not run; act again on the new page state below)`);
+          break;
+        }
+      }
     }
     await ctx.bridge.settle(s.settleMs, 5000);
     const snap = await ctx.bridge.snapshot();
@@ -475,6 +491,18 @@ function describe(c: Command): string {
   }
 }
 
+/**
+ * The window's other tabs, sent with the task so switching to one needs no list_tabs turn.
+ * Empty when this is the only tab.
+ */
+async function openTabs(current: number): Promise<string> {
+  const tabs = await chrome.tabs.query({ currentWindow: true }).catch(() => [] as chrome.tabs.Tab[]);
+  const others = tabs.filter((t) => t.id != null && t.id !== current && /^https?:/i.test(t.url || ""));
+  if (!others.length) return "";
+  const lines = others.slice(0, 12).map((t) => `${t.id}: ${(t.title || "").slice(0, 60)} — ${(t.url || "").slice(0, 80)}`);
+  return `\n\n<other_tabs>\n${lines.join("\n")}${others.length > 12 ? `\n… ${others.length - 12} more (list_tabs)` : ""}\n</other_tabs>`;
+}
+
 /** Keep only the newest full page state; older ones are replaced by a stub. */
 function compact(messages: Msg[]): Msg[] {
   let last = -1;
@@ -491,18 +519,4 @@ function blobToDataUrl(b: Blob): Promise<string> {
     r.onerror = () => reject(r.error);
     r.readAsDataURL(b);
   });
-}
-
-/** Resize a screenshot to w×h (the viewport in CSS pixels); unchanged when it already is. */
-async function scaleImage(dataUrl: string, w: number, h: number): Promise<string> {
-  try {
-    const bmp = await createImageBitmap(await (await fetch(dataUrl)).blob());
-    if (Math.abs(bmp.width - w) <= 1) return dataUrl;
-    const c = new OffscreenCanvas(w, h);
-    c.getContext("2d")!.drawImage(bmp, 0, 0, w, h);
-    const out = await c.convertToBlob({ type: "image/jpeg", quality: 0.7 });
-    return await blobToDataUrl(out);
-  } catch {
-    return dataUrl;
-  }
 }

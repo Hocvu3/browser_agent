@@ -12,40 +12,22 @@ const CORRECT = [
 ];
 
 // The user's note, as a real model would read it: only tell / explain.
-const onlyTell = (user) => /User instructions:[^\n]*(đừng điền|không điền|chỉ (cho|hiện|trả)|don'?t fill|only (tell|show))/i.test(user);
-const explain = (user) => /User instructions:[^\n]*(giải thích|explain)/i.test(user);
+const onlyTell = (user) => /User's note:[^\n]*(đừng điền|không điền|chỉ (cho|hiện|trả)|don'?t fill|only (tell|show))/i.test(user);
+const explain = (user) => /User's note:[^\n]*(giải thích|explain)/i.test(user);
 
-function answerQuiz(user) {
-  const out = [];
-  if (onlyTell(user)) out.push({ fill: false });
-  const blocks = user.split(/\n(?=q\d+|f\d+q\d+ )/i);
-  for (const b of blocks) {
-    const m = /^(f?\d*q\d+) \[(\w+)[^\]]*\] (.*)$/im.exec(b);
-    if (!m) continue;
-    const [, qid, kind, text] = m;
-    if (kind === "text" || kind === "textarea") {
-      out.push({ q: qid, t: "Nguyen Van A", c: 0.9 });
-      continue;
-    }
-    const opts = [...b.matchAll(/^\s+([A-Z])\) (.*)$/gm)].map((x) => ({ l: x[1], label: x[2].trim() }));
-    const want = (CORRECT.find(([re]) => re.test(text)) || [null, []])[1];
-    const letters = opts.filter((o) => want.some((w) => o.label === w || o.label.endsWith(". " + w) || o.label.endsWith(" " + w))).map((o) => o.l);
-    out.push({ q: qid, a: letters.length ? letters : [opts[0]?.l || "A"], c: letters.length ? 0.95 : 0.2 });
-  }
-  if (explain(user)) out.push({ say: "Giải thích: Hà Nội là thủ đô, 2 + 3 = 5." });
-  return out.map((o) => JSON.stringify(o)).join("\n");
-}
-
-// Quiz on an unrecognised layout: the page state comes as "[ref] role "name"" lines. Pick the
-// refs of the right answers, or say there is no question yet.
+// Quiz: the screen comes as text with answer elements inline as [ref role "name"]. Pick the refs
+// of the right answers, type a name into text fields, or say there is no question yet.
 function solveScreen(user) {
   const out = onlyTell(user) ? [{ fill: false }] : [];
+  const screen = (/<screen>([\s\S]*)<\/screen>/.exec(user) || [, user])[1];
   for (const [re, want] of CORRECT) {
-    if (!re.test(user)) continue;
-    const refs = [...user.matchAll(/\[(\d+)\] [\w-]+ "([^"]*)"/g)].filter((m) => want.includes(m[2].trim())).map((m) => Number(m[1]));
+    if (!re.test(screen)) continue;
+    const refs = [...screen.matchAll(/\[(\d+) [\w-]+ "([^"]*)"/g)].filter((m) => want.includes(m[2].trim())).map((m) => Number(m[1]));
     if (refs.length) out.push({ pick: refs });
   }
-  return out.some((o) => o.pick) ? out.map((o) => JSON.stringify(o)).join("\n") : '{"none":true}';
+  for (const m of screen.matchAll(/\[(\d+) textbox "([^"]*)"/g)) out.push({ ref: Number(m[1]), t: "Nguyen Van A" });
+  if (explain(user)) out.push({ say: "Giải thích: Hà Nội là thủ đô, 2 + 3 = 5." });
+  return out.some((o) => o.pick || o.ref) ? out.map((o) => JSON.stringify(o)).join("\n") : '{"none":true}';
 }
 
 const textOf = (m) => (typeof m.content === "string" ? m.content : (m.content || []).map((p) => p.text || "").join("\n"));
@@ -150,6 +132,8 @@ export function startMockLLM(port = 5199) {
     res.setHeader("Access-Control-Allow-Origin", "*");
     res.setHeader("Access-Control-Allow-Headers", "*");
     if (req.method === "OPTIONS") return res.end();
+    // The panel opens the connection ahead of a request (LLMGateway.warm): not a model call.
+    if (req.method === "HEAD") return res.end();
     // A server that refuses the key, for the settings test badges.
     if (req.url.includes("/denied/")) {
       res.writeHead(401, { "Content-Type": "application/json" });
@@ -174,11 +158,7 @@ export function startMockLLM(port = 5199) {
       res.writeHead(200, { "Content-Type": "text/event-stream" });
       const send = (delta, finish = null) => res.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`);
       await new Promise((r) => setTimeout(r, 40)); // simulated TTFT
-      if (/You answer quiz/.test(sys)) {
-        const text = answerQuiz(typeof user === "string" ? user : "");
-        for (const line of text.split("\n")) send({ content: line + "\n" });
-        send({}, "stop");
-      } else if (/has brought the screen to the current question/.test(sys)) {
+      if (/question\(s\) on the user's screen/.test(sys)) {
         const text = solveScreen(typeof user === "string" ? user : "");
         for (const line of text.split("\n")) send({ content: line + "\n" });
         send({}, "stop");

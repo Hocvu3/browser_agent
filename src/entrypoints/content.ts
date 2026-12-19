@@ -1,9 +1,9 @@
 // Content script: runs in every frame. Answers the side panel's RPC calls
-// (snapshot, page model, commands, settle, verify) at DOM speed.
+// (snapshot, quiz screen, commands, settle, verify) at DOM speed.
 
 import type { ContentMethod, ContentRpc, RpcEnvelope } from "../shared/messages";
 import { buildSnapshot, findNodes, readText } from "../core/perception/snapshot";
-import { extractPageModel } from "../core/perception/extractors";
+import { buildScreen } from "../core/perception/screen";
 import { eventBuffer } from "../core/perception/events";
 import { elementAt, execCommand, pointOf, verify } from "../core/action/dom-driver";
 import { cursorTo, hideOverlay, highlight, overlayShown, peekOverlay, showOverlay } from "../core/perception/overlay";
@@ -28,7 +28,7 @@ export default defineContentScript({
     const handlers: Handlers = {
       ping: () => ({ ok: true, url: location.href, top: window === window.top, overlay: overlayShown() }),
       snapshot: (req) => buildSnapshot(frameId, req.maxNodes),
-      pageModel: () => extractPageModel(frameId),
+      screen: (req) => buildScreen(frameId, req.maxChars),
       exec: (req) => {
         eventBuffer.markAction();
         return execCommand(req.cmd);

@@ -1,0 +1,199 @@
+// The whole Quiz press with a fake page and a fake model: what gets clicked, typed and dragged, in order.
+import { FormQuizSkill, parseAnswer } from "../../src/core/agent/skills/formquiz";
+import type { AgentContext } from "../../src/core/agent/context";
+import type { GlobalNode, QuizScreen } from "../../src/core/agent/tab-bridge";
+import type { Command } from "../../src/shared/types";
+import { DEFAULT_SETTINGS } from "../../src/shared/settings";
+import { LLMError } from "../../src/core/llm/types";
+
+const el = (g: number, role: string, name: string, extra: Partial<GlobalNode> = {}) => ({ g, ref: g, frameId: 0, kind: "el", tag: "button", role, name, ...extra }) as GlobalNode;
+
+interface PressOpts {
+  note?: string;
+  /** Screens read one after the other (the last one repeats). */
+  screens?: GlobalNode[][];
+  visual?: boolean;
+  /** The model fails while an image is attached: 400 about images, or a bare 503 from the provider. */
+  textOnly?: "400" | "503";
+  /** The provider's model list says the model reads text only. */
+  listedTextOnly?: boolean;
+}
+
+/** One press of Solve on a fake page: `replies` are the model's answers, call after call. */
+function press(nodes: GlobalNode[], replies: string | string[], o: PressOpts = {}) {
+  const done: Command[] = [];
+  const sent: { images: number; text: string; retryServer?: boolean }[] = [];
+  const list = Array.isArray(replies) ? replies : [replies];
+  const screens = (o.screens || [nodes]).map((ns, i): QuizScreen => ({ url: "https://quiz.test/", title: "Quiz", text: `screen ${i}`, byRef: new Map(ns.map((n) => [n.g, n])), slots: 1, visual: !!o.visual, truncated: false }));
+  let reads = 0;
+  let calls = 0;
+  const ctx = {
+    bridge: {
+      url: async () => "https://quiz.test/",
+      settle: async () => 0,
+      screen: async () => screens[Math.min(reads++, screens.length - 1)],
+      // Sent at half the page's size: a point on it is twice as far on the page.
+      screenshot: async () => ({ image: "data:image/jpeg;base64,AAAA", w: 800, h: 600, scale: 2 }),
+      onRef: async () => ({ frameId: 0, res: { ok: true } }),
+      rpc: async (m: string) => (m === "nameAt" ? { name: "" } : {}),
+    },
+    exec: {
+      run: async (c: Command) => {
+        done.push(c);
+        return { ok: true };
+      },
+      trusted: async (c: Command) => {
+        done.push(c);
+        return { ok: true };
+      },
+    },
+    llm: {
+      acceptsImages: async () => !o.listedTextOnly,
+      complete: async (req: { messages: { content: string; images?: string[] }[]; retryServer?: boolean }, opts: { onText?: (d: string) => void }) => {
+        const last = req.messages[req.messages.length - 1];
+        sent.push({ images: last.images?.length || 0, text: last.content, retryServer: req.retryServer });
+        if (o.textOnly === "400" && last.images?.length) throw new LLMError("Request failed (400): image input is not supported by this model", 400, false, "bad_request");
+        if (o.textOnly === "503" && last.images?.length) throw new LLMError("Server error (503): Provider returned error", 503, true, "server");
+        const reply = list[Math.min(calls++, list.length - 1)];
+        for (const line of reply.split("\n")) opts.onText?.(line + "\n");
+        return { text: reply, stopReason: "stop" };
+      },
+    },
+    profiles: { get: async () => null, recordSuccess: async () => {}, update: async () => null },
+    settings: () => ({ ...DEFAULT_SETTINGS, activeModelId: o.textOnly ? `text-only-${o.textOnly}` : "m" }),
+    emit: () => {},
+    signal: new AbortController().signal,
+    chatFiles: [],
+    attachments: [],
+    userMessages: [o.note || ""],
+  } as unknown as AgentContext;
+  return new FormQuizSkill().run(ctx, o.note || "").then((r) => ({ r, done, sent }));
+}
+
+const clicks = (done: Command[]) =>
+  done.map((c) =>
+    c.do === "click" ? (c.ref ?? `(${c.x},${c.y})`) : c.do === "drag" ? `${c.ref}>${c.to_ref}` : c.do === "type" ? `${c.ref}="${c.text}"` : c.do === "press" ? `${c.ref}:${c.keys}` : c.do === "select" ? `${c.ref}=${c.value}` : `${c.do} ${"ref" in c ? c.ref : ""}`,
+  );
+
+describe("quiz press", () => {
+  it("match the pairs: left item, then its match, pair after pair", async () => {
+    const nodes = [
+      el(1, "button", "1 Joseph Goebbels"),
+      el(2, "button", "2 Hermann Göring"),
+      el(3, "button", "3 Heinrich Himmler"),
+      el(4, "button", "4 Albert Speer"),
+      el(5, "button", "A Verantwortete die Rüstungsproduktion"),
+      el(6, "button", "B Leitete die Propaganda"),
+      el(7, "button", "C Oberbefehlshaber der Luftwaffe"),
+      el(8, "button", "D Leitete SS und Polizei"),
+    ];
+    const { r, done } = await press(nodes, '{"pairs":[[1,6],[2,7],[3,8],[4,5]]}');
+    expect(clicks(done)).toEqual([1, 6, 2, 7, 3, 8, 4, 5]);
+    expect(r.summary).toContain("Joseph Goebbels → B Leitete die Propaganda");
+  });
+
+  it("an item left selected is cleared before matching", async () => {
+    const nodes = [el(1, "button", "Goebbels"), el(5, "button", "A Rüstung", { checked: true }), el(6, "button", "B Propaganda")];
+    const { done } = await press(nodes, '{"pairs":[[1,6]]}');
+    expect(clicks(done)).toEqual([5, 1, 6]);
+  });
+
+  it("drag and drop: each item onto its target", async () => {
+    const nodes = [el(1, "clickable", "Paris", { draggable: true }), el(2, "clickable", "Berlin", { draggable: true }), el(3, "clickable", "France"), el(4, "clickable", "Germany")];
+    const { done } = await press(nodes, '{"drag":[[1,3],[2,4]]}');
+    expect(clicks(done)).toEqual(["1>3", "2>4"]);
+  });
+
+  it("a word bank: the words in order; a gap: typed, never with Enter", async () => {
+    const nodes = [el(1, "button", "bin"), el(2, "button", "Student"), el(9, "textbox", "gap", { tag: "input" })];
+    const { done } = await press(nodes, '{"pick":[1,2]}\n{"ref":9,"t":"Reichskanzler"}');
+    expect(clicks(done)).toEqual([1, 2, '9="Reichskanzler"']);
+    expect(done.some((c) => c.do === "type" && c.submit)).toBe(false);
+  });
+
+  it("never presses Next / Check / helpers, even when the model asks", async () => {
+    const nodes = [el(1, "radio", "Paris"), el(2, "button", "Next"), el(3, "button", "Show options"), el(4, "link", "Help", { href: "example.com/help" })];
+    const { done } = await press(nodes, '{"pick":[2,3,4,1]}');
+    expect(clicks(done)).toEqual([1]);
+  });
+
+  it("only tell: nothing is touched, the answers are shown", async () => {
+    const { r, done } = await press([el(1, "radio", "Paris")], '{"fill":false}\n{"pick":[1]}', { note: "chỉ cho xem đáp án" });
+    expect(done).toEqual([]);
+    expect(r.summary).toContain("Paris");
+  });
+});
+
+describe("quiz press: any other kind of question", () => {
+  it("free steps run in order: a slider by keys, a star rating, a double click", async () => {
+    const nodes = [el(1, "slider", "Temperature"), el(2, "clickable", "4 stars"), el(3, "clickable", "Word")];
+    const { done, r } = await press(nodes, '{"do":[{"key":[1,"ArrowRight"]},{"key":[1,"ArrowRight"]},{"click":2},{"dblclick":3}]}');
+    expect(clicks(done)).toEqual(["1:ArrowRight", "1:ArrowRight", 2, "dblclick 3"]);
+    expect(r.summary).toMatch(/Đã điền 1|Filled 1/);
+  });
+
+  it("free steps keep the guards: no Enter, no Next, no element off the screen", async () => {
+    const nodes = [el(1, "textbox", "Answer", { tag: "input" }), el(2, "button", "Next")];
+    const { done } = await press(nodes, '{"do":[{"type":[1,"42"]},{"key":[1,"Enter"]},{"click":2},{"click":99}]}');
+    expect(clicks(done)).toEqual(['1="42"']);
+  });
+
+  it("look again: open a dropdown, then pick the option that appeared (two calls)", async () => {
+    const closed = [el(1, "combobox", "Country")];
+    const open = [el(1, "combobox", "Country", { expanded: true }), el(5, "option", "Vietnam"), el(6, "option", "Germany")];
+    const { done, sent, r } = await press(closed, ['{"do":[{"click":1}],"then":"look"}', '{"pick":[5]}'], { screens: [closed, open] });
+    expect(clicks(done)).toEqual([1, 5]);
+    expect(sent).toHaveLength(2);
+    expect(sent[1].text).toContain("The screen now");
+    expect(r.summary).toContain("Vietnam");
+  });
+
+  it("looks again at most twice", async () => {
+    const { sent } = await press([el(1, "button", "Reveal")], ['{"do":[{"click":1}],"then":"look"}']);
+    expect(sent).toHaveLength(3);
+  });
+
+  it("a screen with pictures goes with a screenshot; click_at clicks a point of it", async () => {
+    const { done, sent } = await press([el(1, "clickable", "map")], '{"do":[{"click_at":[120,80]}]}', { visual: true });
+    expect(sent[0].images).toBe(1);
+    expect(sent[0].text).toContain("800×600 pixels");
+    expect(clicks(done)).toEqual(["(240,160)"]);
+  });
+
+  it("click_at without a screenshot is not run", async () => {
+    const { done } = await press([el(1, "clickable", "map")], '{"do":[{"click_at":[120,80]}]}');
+    expect(done).toEqual([]);
+  });
+
+  it("a text-only model that refuses the screenshot (400): asked again without it, and not sent one again", async () => {
+    const { sent, done } = await press([el(1, "radio", "Paris")], '{"pick":[1]}', { visual: true, textOnly: "400" });
+    expect(sent.map((x) => x.images)).toEqual([1, 0]);
+    expect(clicks(done)).toEqual([1]);
+    const again = await press([el(1, "radio", "Paris")], '{"pick":[1]}', { visual: true, textOnly: "400" });
+    expect(again.sent.map((x) => x.images)).toEqual([0]);
+  });
+
+  it("a provider that answers a bare 503 to the screenshot: solved from the text", async () => {
+    const { sent, done, r } = await press([el(1, "button", "Backstreet Boys")], '{"pick":[1]}', { visual: true, textOnly: "503" });
+    expect(sent.map((x) => x.images)).toEqual([1, 0]);
+    // The request with the picture is not retried as is (that would only spend more of the rate limit).
+    expect(sent.map((x) => x.retryServer)).toEqual([false, true]);
+    expect(clicks(done)).toEqual([1]);
+    expect(r.summary).toContain("Backstreet Boys");
+  });
+
+  it("a model the provider lists as text only is never sent a screenshot", async () => {
+    const { sent } = await press([el(1, "radio", "Paris")], '{"pick":[1]}', { visual: true, listedTextOnly: true });
+    expect(sent.map((x) => x.images)).toEqual([0]);
+  });
+});
+
+describe("answer lines", () => {
+  it("pairs and drag, as lists or objects", () => {
+    expect(parseAnswer({ pairs: [[1, 6], [2, 7]] })).toEqual({ pairs: [[1, 6], [2, 7]] });
+    expect(parseAnswer({ match: [{ a: 1, b: 6 }] })).toEqual({ pairs: [[1, 6]] });
+    expect(parseAnswer({ drag: [{ from: 1, to: 3 }] })).toEqual({ drag: [[1, 3]] });
+    expect(parseAnswer({ order: [3, 1, 2] })).toEqual({ pick: [3, 1, 2] });
+    expect(parseAnswer({ do: [{ type: { ref: 5, text: "x" } }, { key: ["ArrowDown", 7] }], then: "look" })).toEqual({ steps: [{ kind: "type", ref: 5, text: "x" }, { kind: "key", ref: 7, keys: "ArrowDown" }], look: true });
+  });
+});

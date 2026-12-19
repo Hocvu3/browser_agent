@@ -1,10 +1,11 @@
 // TabBridge: the side panel's handle on one tab. Talks to the content script
-// in every frame, merges their snapshots and page models, and maps each
+// in every frame, merges their snapshots and quiz screens, and maps each
 // frame-local ref to one global ref the model sees.
 
 import type { ContentMethod, ContentRpc } from "../../shared/messages";
 import { envelope } from "../../shared/messages";
-import type { FrameSnapshot, PageModel, SnapNode } from "../../shared/types";
+import type { FrameSnapshot, SnapNode } from "../../shared/types";
+import { inlineToken } from "./observe";
 import { sleep } from "../../shared/util";
 
 export interface GlobalNode extends SnapNode {
@@ -18,6 +19,18 @@ export interface MergedSnapshot {
   nodes: GlobalNode[];
   frames: { frameId: number; url: string }[];
   alerts: string[];
+  truncated: boolean;
+}
+
+export interface QuizScreen {
+  url: string;
+  title: string;
+  text: string;
+  byRef: Map<number, GlobalNode>;
+  /** Answer slots seen (radio groups, fields): roughly how many questions are on screen. */
+  slots: number;
+  /** Pictures or drawings on screen: a screenshot helps. */
+  visual: boolean;
   truncated: boolean;
 }
 
@@ -153,32 +166,45 @@ export class TabBridge {
     return out;
   }
 
-  /** Page models of all frames, merged; refs translated to global refs. */
-  async pageModel(): Promise<PageModel> {
+  /**
+   * Quiz mode's view of the screen, all frames: text in reading order with the answer elements
+   * inline as [ref …] (global refs), and those elements by ref.
+   */
+  async screen(maxChars = 6000): Promise<QuizScreen> {
     await this.refreshFrames();
-    const models = (
-      await Promise.all(this.frames.map((f) => this.rpc("pageModel", {}, f, 8000).catch(() => null)))
-    ).map((m, i) => (m ? { ...m, frameId: this.frames[i] } : null));
-    const withQ = models.filter((m): m is PageModel => !!m && m.questions.length > 0);
-    const primary = withQ[0] || models[0];
-    if (!primary) throw new Error("Could not read the page.");
-    const multi = withQ.length > 1;
-    const questions = (withQ.length ? withQ : [primary]).flatMap((m) =>
-      m.questions.map((q) => ({
-        ...q,
-        qid: multi ? `f${m.frameId}${q.qid}` : q.qid,
-        options: q.options?.map((o) => ({ ...o, ref: this.global(m.frameId, o.ref) })),
-        inputRef: q.inputRef != null ? this.global(m.frameId, q.inputRef) : undefined,
-      })),
-    );
-    const media = [...new Set(models.flatMap((m) => m?.media || []))].slice(0, 8);
-    return {
-      ...primary,
-      questions,
-      media: media.length ? media : undefined,
-      fingerprint: withQ.map((m) => m.fingerprint).join("") || primary.fingerprint,
-      confidence: withQ.length ? Math.min(...withQ.map((m) => m.confidence)) : 0,
-    };
+    const parts = await Promise.all(this.frames.map((f) => this.rpc("screen", { maxChars }, f, 6000).catch((e) => (f === 0 ? Promise.reject(e) : null))));
+    const top = parts[0]!;
+    const byRef = new Map<number, GlobalNode>();
+    const texts: string[] = [];
+    let slots = 0;
+    let visual = false;
+    let truncated = false;
+    parts.forEach((p, i) => {
+      if (!p || !p.text.trim()) return;
+      const frameId = this.frames[i];
+      const nodes = p.nodes.map((n) => ({ ...n, g: this.global(frameId, n.ref), frameId }));
+      for (const n of nodes) byRef.set(n.g, n);
+      const text = p.text.replace(/⟦(\d+)⟧/g, (_, k) => (nodes[Number(k)] ? inlineToken(nodes[Number(k)]) : ""));
+      texts.push(i === 0 ? text : `--- frame: ${p.url.slice(0, 80)} ---\n${text}`);
+      slots += p.slots;
+      visual ||= p.visual;
+      truncated ||= p.truncated;
+    });
+    return { url: top.url, title: top.title, text: texts.join("\n"), byRef, slots, visual, truncated };
+  }
+
+  /**
+   * The visible part of the page as a JPEG data URL, without our frame and cursor. Kept small
+   * (SHOT_MAX_W wide, under SHOT_MAX_CHARS of base64): some providers refuse bigger inline images
+   * (NVIDIA's take ~180 KB), and a small one uploads and reads faster. `scale` turns a point on the
+   * image into CSS pixels of the page (x_css = x_image × scale); w / h are the image's size.
+   */
+  async screenshot(): Promise<{ image: string; w: number; h: number; scale: number }> {
+    const tab = await chrome.tabs.get(this.tabId);
+    await this.overlay("peek");
+    const shot = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "jpeg", quality: 60 }).finally(() => this.overlay("unpeek"));
+    const vp = await this.rpc("viewport", {}).catch(() => null);
+    return fitImage(shot, vp?.w);
   }
 
   /** Call a per-element RPC on the frame that owns global ref `g`. */
@@ -220,4 +246,43 @@ export class TabBridge {
     if (!this.shown) return;
     await this.rpc("cursor", { x: p.x, y: p.y, act, ms }, 0, 3000).catch(() => {});
   }
+}
+
+/** Widest screenshot sent to a model, in pixels. */
+export const SHOT_MAX_W = 1024;
+/** Longest screenshot data URL sent to a model (base64 characters). */
+export const SHOT_MAX_CHARS = 150_000;
+
+/**
+ * Shrink a screenshot to at most SHOT_MAX_W wide and SHOT_MAX_CHARS long: lower JPEG quality
+ * first, then a smaller size. `cssW`: the page's width in CSS pixels, for the scale back.
+ */
+export async function fitImage(dataUrl: string, cssW?: number): Promise<{ image: string; w: number; h: number; scale: number }> {
+  try {
+    const bmp = await createImageBitmap(await (await fetch(dataUrl)).blob());
+    const css = cssW || bmp.width;
+    let w = Math.min(SHOT_MAX_W, css);
+    for (let i = 0; i < 6; i++) {
+      const h = Math.round((bmp.height * w) / bmp.width);
+      for (const q of [0.7, 0.55, 0.4]) {
+        const c = new OffscreenCanvas(w, h);
+        c.getContext("2d")!.drawImage(bmp, 0, 0, w, h);
+        const out = await blobToDataUrl(await c.convertToBlob({ type: "image/jpeg", quality: q }));
+        if (out.length <= SHOT_MAX_CHARS) return { image: out, w, h, scale: css / w };
+      }
+      w = Math.round(w * 0.75);
+    }
+  } catch {
+    /* fall through */
+  }
+  return { image: dataUrl, w: cssW || 0, h: 0, scale: 1 };
+}
+
+function blobToDataUrl(b: Blob): Promise<string> {
+  return new Promise<string>((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(r.result as string);
+    r.onerror = () => reject(r.error);
+    r.readAsDataURL(b);
+  });
 }

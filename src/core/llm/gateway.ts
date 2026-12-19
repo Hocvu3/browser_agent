@@ -24,6 +24,8 @@ export class LLMGateway {
   private call: Call;
   readonly stats: CallStats[] = [];
   listeners = new Set<(s: CallStats) => void>();
+  /** Told when a request failed and is retried after `ms` (rate limit, server error). */
+  waitListeners = new Set<(ms: number, err: LLMError) => void>();
 
   constructor(private settings: Settings) {
     const base: Call = (req, target) => this.adapter(target.provider).chat(req, target.model);
@@ -33,7 +35,12 @@ export class LLMGateway {
         this.stats.push(s);
         for (const l of this.listeners) l(s);
       }),
-      retry(2),
+      retry({
+        times: 2,
+        onWait: (ms, err) => {
+          for (const l of this.waitListeners) l(ms, err);
+        },
+      }),
       timeout(45_000, 30_000),
     );
   }
@@ -41,6 +48,7 @@ export class LLMGateway {
   updateSettings(s: Settings): void {
     this.settings = s;
     this.adapters.clear();
+    this.inputs.clear();
   }
 
   adapter(providerId: string): ProviderAdapter {
@@ -58,6 +66,54 @@ export class LLMGateway {
     const m = modelId ? this.settings.models.find((x) => x.id === modelId) : activeModel(this.settings);
     if (!m?.providerId || !m.model) throw new LLMError(tr("Chưa có model nào. Vào Cài đặt → Providers để thêm provider, rồi Models để thêm model.", "No model yet. Add a provider in Settings → Providers, then a model in Models."), 0, false, "bad_request");
     return m;
+  }
+
+  private warmedAt = new Map<string, number>();
+
+  /**
+   * Open the connection to the active model's server ahead of a request (DNS, TCP, TLS), so the
+   * first token comes sooner. A bare HEAD without the key: no model call, nothing counted
+   * against the request limit. At most once a minute per server.
+   */
+  warm(): void {
+    let base = "";
+    try {
+      const m = this.entry();
+      base = this.settings.providers.find((p) => p.id === m.providerId)?.baseUrl || "";
+    } catch {
+      return;
+    }
+    if (!/^https?:\/\//i.test(base)) return;
+    const now = Date.now();
+    if (now - (this.warmedAt.get(base) || 0) < 60_000) return;
+    this.warmedAt.set(base, now);
+    fetch(base, { method: "HEAD", cache: "no-store" }).catch(() => {});
+  }
+
+  private inputs = new Map<string, Promise<Map<string, string[]>>>();
+
+  /**
+   * Whether the active model takes images: false when the provider's model list says it reads
+   * text only (OpenRouter publishes this), true when it takes images or nobody says. Asked once
+   * per provider; a failed list counts as "unknown".
+   */
+  async acceptsImages(modelId?: string): Promise<boolean> {
+    let m: ModelEntry;
+    try {
+      m = this.entry(modelId);
+    } catch {
+      return false;
+    }
+    let list = this.inputs.get(m.providerId);
+    if (!list) {
+      list = this.adapter(m.providerId)
+        .listModels()
+        .then((ms) => new Map(ms.filter((x) => x.inputs).map((x) => [x.id, x.inputs!] as [string, string[]])))
+        .catch(() => new Map<string, string[]>());
+      this.inputs.set(m.providerId, list);
+    }
+    const inputs = (await list).get(m.model);
+    return !inputs || inputs.includes("image");
   }
 
   /** Run a request to completion, streaming text and tool calls to callbacks. */

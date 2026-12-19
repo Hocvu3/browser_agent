@@ -35,7 +35,12 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
     if (!res.ok) throw await httpError(res);
     const json = await res.json();
     const list: any[] = Array.isArray(json?.data) ? json.data : Array.isArray(json?.models) ? json.models : [];
-    return list.map((m) => ({ id: String(m.id ?? m.name ?? ""), owner: m.owned_by })).filter((m) => m.id);
+    return list
+      .map((m) => {
+        const inputs = m.architecture?.input_modalities ?? m.input_modalities;
+        return { id: String(m.id ?? m.name ?? ""), owner: m.owned_by, inputs: Array.isArray(inputs) ? inputs.map(String) : undefined };
+      })
+      .filter((m) => m.id);
   }
 
   async *chat(req: ChatRequest, model: string): AsyncIterable<ChatEvent> {

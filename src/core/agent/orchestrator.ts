@@ -4,7 +4,7 @@
 
 import type { Settings } from "../../shared/settings";
 import { LLMGateway } from "../llm/gateway";
-import type { Msg } from "../llm/types";
+import { LLMError, type Msg } from "../llm/types";
 import { ActionExecutor } from "../action/executor";
 import { ProfileRepository } from "../memory/profiles";
 import { StopError, type AgentContext, type AgentEvent, type ChoiceRequest } from "./context";
@@ -72,6 +72,18 @@ export class AgentOrchestrator {
     this.files = [];
   }
 
+  /**
+   * Get ready for a press that is likely to come (the pointer is on Solve, the note box has
+   * focus): open the connection to the model and put our script in the page. No model call.
+   */
+  prepare(tabId: number): void {
+    if (this.ctrl) return;
+    this.llm.warm();
+    if (!this.bridge) this.bridge = new TabBridge(tabId);
+    else this.bridge.setTab(tabId);
+    void this.bridge.ensureInjected().catch(() => {});
+  }
+
   /** Model-facing history, saved with the session. */
   getHistory(): Msg[] {
     return this.history;
@@ -110,10 +122,22 @@ export class AgentOrchestrator {
     };
     const statsFrom = this.llm.stats.length;
     const t0 = performance.now();
+    // A rate limit or a server error: say why nothing happens for a few seconds.
+    const onWait = (ms: number, err: LLMError) => {
+      const s = Math.max(1, Math.round(ms / 1000));
+      this.emit({
+        type: "status",
+        text: err.kind === "rate" ? tr(`Provider báo quá giới hạn request, thử lại sau ${s} giây…`, `Rate limited by the provider, retrying in ${s} s…`) : tr(`Lỗi tạm thời từ provider, thử lại sau ${s} giây…`, `Provider error, retrying in ${s} s…`),
+      });
+    };
+    this.llm.waitListeners.add(onWait);
     let summary = "";
     try {
+      this.llm.warm();
       await bridge.ensureInjected();
-      await bridge.overlay("show", tr("FastAgent đang làm việc…", "FastAgent is working…"), tr("Dừng", "Stop"));
+      const shown = bridge.overlay("show", tr("FastAgent đang làm việc…", "FastAgent is working…"), tr("Dừng", "Stop"));
+      // Quiz is against the clock: read the questions while the frame appears.
+      if (mode !== "quiz") await shown;
       if (mode === "quiz") {
         // Quiz runs against timers: the cursor still shows each click, but barely waits.
         exec.cursorMs = 60;
@@ -121,7 +145,7 @@ export class AgentOrchestrator {
         summary = res.summary;
         this.emit({ type: "done", summary, empty: res.empty });
       } else {
-        const skill = new GeneralAgentSkill({ history: this.history, quiz: (instr) => new FormQuizSkill().run(ctx, instr || text) });
+        const skill = new GeneralAgentSkill({ history: this.history, quiz: (instr) => new FormQuizSkill().run(ctx, instr || text, 1) });
         const res = await skill.run(ctx, text);
         summary = res.summary;
         this.emit({ type: "done", summary: res.askedUser ? summary : "" });
@@ -132,6 +156,7 @@ export class AgentOrchestrator {
       if (e instanceof StopError || ctrl.signal.aborted) this.emit({ type: "done", summary: tr("Đã dừng.", "Stopped.") });
       else this.emit({ type: "error", text: String((e as Error).message || e) });
     } finally {
+      this.llm.waitListeners.delete(onWait);
       await bridge.overlay("hide");
       await exec.end();
       const calls = this.llm.stats.slice(statsFrom);

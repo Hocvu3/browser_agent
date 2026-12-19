@@ -18,6 +18,10 @@ export interface SnapNode {
   expanded?: boolean;
   href?: string;
   options?: string[];
+  /** Can be dragged (draggable, or a drag-and-drop library's handle). */
+  draggable?: boolean;
+  /** A field that takes only a few characters (one-letter boxes of a word). */
+  maxLength?: number;
   /** Heading level for text nodes (1-6). */
   level?: number;
   secret?: boolean;
@@ -33,45 +37,6 @@ export interface FrameSnapshot {
   truncated?: boolean;
   /** Dialog / alert / toast text detected on the page. */
   alerts?: string[];
-}
-
-export type QuestionKind = "single" | "multi" | "text" | "textarea" | "dropdown" | "number" | "date" | "unknown";
-
-export interface QOption {
-  ref: number;
-  label: string;
-  selected?: boolean;
-}
-
-export interface Question {
-  /** Stable within one extraction: "f{frameId}:q{n}" after merge. */
-  qid: string;
-  text: string;
-  kind: QuestionKind;
-  options?: QOption[];
-  inputRef?: number;
-  answered?: boolean;
-  required?: boolean;
-  /** Which extractor produced it (debug + confidence). */
-  source?: string;
-  /** Images / audio / video inside the question, as short text ("image: alt (file.png)"). */
-  media?: string[];
-}
-
-export interface PageModel {
-  frameId: number;
-  url: string;
-  title: string;
-  questions: Question[];
-  progress?: string;
-  timer?: string;
-  /** Intro / reading passage text that may be needed to answer. */
-  context?: string;
-  confidence: number;
-  fingerprint: string;
-  extractor: string;
-  /** Visible images / audio / video on the page, outside the questions (≤ 8). */
-  media?: string[];
 }
 
 /** What the quiz remembers about one host (see memory/profiles). */

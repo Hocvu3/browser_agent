@@ -11,7 +11,7 @@ Mục tiêu thiết kế là **ít lượt gọi LLM nhất có thể** mà vẫ
 | Gửi sẵn trạng thái trang dạng text gọn, không có tool `read_page` | Lượt gọi đầu tiên đã hành động được ngay |
 | Sau mỗi hành động chỉ gửi **diff** (+ thêm, ~ đổi, − mất) kèm sự kiện (dialog, toast, URL đổi) | Ít token hơn, TTFT thấp hơn |
 | Một lượt gọi trả về **cả lô hành động**; tool chạy ngay khi JSON của nó stream xong | Bớt nhiều vòng gọi qua lại |
-| Quiz: nhận diện câu hỏi theo cấu trúc trang (không phụ thuộc ngôn ngữ); **mọi câu đang hiện được trả lời trong 1 lượt gọi**; câu nào stream xong đáp án thì điền ngay | Mỗi lần bấm Giải tốn 1 lượt gọi |
+| Quiz: model đọc màn hình như người đọc (chữ theo thứ tự, đáp án ngay trong câu), không phụ thuộc kiểu trang hay ngôn ngữ; **mọi câu đang hiện được trả lời trong 1 lượt gọi**; câu nào stream xong đáp án thì điền ngay | Mỗi lần bấm Giải tốn 1 lượt gọi |
 | CDP (trusted input) tự bật khi trang bỏ qua sự kiện giả lập | Chạy được cả site chống bot |
 | **Bạn tự chọn model** ở ô dưới khung chat (như chọn Opus hay Sonnet); không tự động đổi model | Biết chắc model nào đang chạy |
 | Theme Auto lấy theo site đang mở, hoặc cố định Dark/Light | Panel hợp màu với trang |
