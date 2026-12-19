@@ -104,8 +104,10 @@ button.withicon { display: inline-flex; align-items: center; gap: 4px; }
 .dd { position: relative; display: inline-block; min-width: 0; }
 .dd-btn { display: inline-flex; align-items: center; gap: 6px; border: none; background: transparent; color: var(--muted); font-size: 12px; padding: 5px 8px; border-radius: 8px; max-width: 180px; }
 .dd-btn:hover:not(:disabled), .dd-btn[aria-expanded=true] { background: var(--hover); color: var(--text); }
-.dd-btn { min-width: 0; max-width: min(180px, 100%); }
-.composer .row .dd { flex: 0 1 auto; }
+.dd-btn { min-width: 0; max-width: 100%; }
+/* The picker is as wide as its name, up to 180px; the name gives way first ("nvidia/nemotron-3.5-…"),
+   so the box never has room left over between the picker and the send button. */
+.composer .row .dd { flex: 0 1 auto; max-width: 180px; }
 /* Only the model's name gives way; the mode (Agent / Quiz) stays whole. */
 .composer .row .dd:has(> [data-dd=mode]) { flex: none; }
 .dd-btn .dd-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
