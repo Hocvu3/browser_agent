@@ -16,6 +16,8 @@ import { MAX_FILES, type Attachment } from "../../shared/attachments";
 
 export type Mode = "agent" | "quiz";
 
+const newCacheKey = () => `fa-${crypto.randomUUID()}`;
+
 function untilStop<T>(p: Promise<T>, signal: AbortSignal): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     if (signal.aborted) return reject(new StopError());
@@ -41,6 +43,8 @@ export class AgentOrchestrator {
   private userMessages: string[] = [];
   /** Files attached in this chat, newest last (kept in memory only). */
   private files: Attachment[] = [];
+  /** One random id per chat: its requests share the provider's cache. */
+  private cacheKey = newCacheKey();
   /** Quiz screens answered in this chat (kept in memory only). */
   private quizLog: QuizLog = { host: "", entries: [] };
   private ctrl: AbortController | null = null;
@@ -73,6 +77,7 @@ export class AgentOrchestrator {
     this.userMessages = [];
     this.files = [];
     this.quizLog = { host: "", entries: [] };
+    this.cacheKey = newCacheKey();
   }
 
   /**
@@ -124,6 +129,7 @@ export class AgentOrchestrator {
       chatFiles: this.files,
       quizLog: this.quizLog,
     };
+    this.llm.cacheKey = this.cacheKey;
     const statsFrom = this.llm.stats.length;
     const t0 = performance.now();
     // A rate limit or a server error: say why nothing happens for a few seconds.

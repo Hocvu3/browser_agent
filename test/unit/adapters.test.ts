@@ -90,3 +90,27 @@ describe("provider errors", () => {
     expect(e.kind).toBe("server");
   });
 });
+
+describe("cache key", () => {
+  afterEach(() => vi.restoreAllMocks());
+  const body = async (preset: string) => {
+    const f = vi.spyOn(globalThis, "fetch").mockResolvedValue(sse([{ choices: [{ delta: { content: "ok" } }] }, "[DONE]"]));
+    await collect(new OpenAICompatibleAdapter({ ...cfg, preset }).chat({ messages: [{ role: "user", content: "x" }], cacheKey: "fa-123" }, "m"));
+    const b = JSON.parse(f.mock.calls[0][1]!.body as string);
+    f.mockRestore();
+    return b;
+  };
+
+  it("keeps a chat on one cache: OpenRouter gets session_id and prompt_cache_key, OpenAI prompt_cache_key", async () => {
+    expect(await body("openrouter")).toMatchObject({ session_id: "fa-123", prompt_cache_key: "fa-123" });
+    const openai = await body("openai");
+    expect(openai.prompt_cache_key).toBe("fa-123");
+    expect(openai.session_id).toBeUndefined();
+  });
+
+  it("is not sent to providers that may refuse an unknown field", async () => {
+    const custom = await body("custom");
+    expect(custom.session_id).toBeUndefined();
+    expect(custom.prompt_cache_key).toBeUndefined();
+  });
+});

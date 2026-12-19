@@ -38,6 +38,12 @@ export interface ChatRequest {
   reasoning?: "off" | "low" | "high";
   /** false: a server error (5xx) is not retried (the caller retries its own way). */
   retryServer?: boolean;
+  /**
+   * The same for every request of one chat: the provider routes them to the same server and
+   * reuses its cache (OpenRouter's session_id, OpenAI's prompt_cache_key). A random id, nothing
+   * about the user.
+   */
+  cacheKey?: string;
   signal?: AbortSignal;
 }
 

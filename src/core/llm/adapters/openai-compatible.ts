@@ -58,6 +58,12 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
       if (this.quirks.parallelToolCalls) body.parallel_tool_calls = true;
     }
     if (req.json && this.quirks.jsonMode) body.response_format = { type: "json_object" };
+    // One chat, one cache: without it OpenRouter keys its routing on the first messages, which
+    // change from press to press in Quiz mode, and the next request can land where nothing is cached.
+    if (req.cacheKey && this.quirks.cacheKey) {
+      body.prompt_cache_key = req.cacheKey;
+      if (this.quirks.cacheKey === "openrouter") body.session_id = req.cacheKey;
+    }
     if (req.reasoning && this.quirks.reasoning === "openrouter") {
       body.reasoning = req.reasoning === "off" ? { effort: "minimal", exclude: true } : { effort: req.reasoning };
     } else if (req.reasoning && req.reasoning !== "off" && this.quirks.reasoning === "effort") {

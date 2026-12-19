@@ -26,6 +26,8 @@ export class LLMGateway {
   listeners = new Set<(s: CallStats) => void>();
   /** Told when a request failed and is retried after `ms` (rate limit, server error). */
   waitListeners = new Set<(ms: number, err: LLMError) => void>();
+  /** The chat's cache key, sent with every request that has none of its own (see ChatRequest.cacheKey). */
+  cacheKey?: string;
 
   constructor(private settings: Settings) {
     const base: Call = (req, target) => this.adapter(target.provider).chat(req, target.model);
@@ -133,7 +135,7 @@ export class LLMGateway {
   async complete(req: ChatRequest, opts: CompleteOptions = {}): Promise<ChatResult> {
     const m = this.entry(opts.modelId);
     const target: CallTarget = { provider: m.providerId, model: m.model };
-    const request: ChatRequest = { ...req, reasoning: m.reasoning && m.reasoning !== "default" ? m.reasoning : undefined };
+    const request: ChatRequest = { ...req, cacheKey: req.cacheKey ?? this.cacheKey, reasoning: m.reasoning && m.reasoning !== "default" ? m.reasoning : undefined };
     const t0 = performance.now();
     let ttft = -1;
     const result: ChatResult = {

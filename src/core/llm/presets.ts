@@ -13,6 +13,8 @@ export interface PresetQuirks {
   maxTokensField?: "max_tokens" | "max_completion_tokens";
   /** How to ask for less/more reasoning. */
   reasoning?: "openrouter" | "effort" | "none";
+  /** How to keep a chat's requests on one cache: OpenRouter's session_id (+ prompt_cache_key), OpenAI's prompt_cache_key. Others: not sent (an unknown field can fail the request). */
+  cacheKey?: "openrouter" | "openai";
 }
 
 export interface Preset {
@@ -36,7 +38,7 @@ export const PRESETS: Preset[] = [
     baseUrl: "https://api.openai.com/v1",
     needsKey: true,
     suggest: { fast: "gpt-5-mini", smart: "gpt-5" },
-    quirks: { jsonMode: true, maxTokensField: "max_completion_tokens", temperature: false, reasoning: "effort", parallelToolCalls: true },
+    quirks: { jsonMode: true, maxTokensField: "max_completion_tokens", temperature: false, reasoning: "effort", parallelToolCalls: true, cacheKey: "openai" },
   },
   {
     id: "anthropic",
@@ -55,7 +57,7 @@ export const PRESETS: Preset[] = [
     needsKey: true,
     suggest: { fast: "google/gemini-2.5-flash-lite", smart: "anthropic/claude-sonnet-5.5" },
     headers: { "HTTP-Referer": "https://github.com/fastagent", "X-Title": "FastAgent" },
-    quirks: { jsonMode: true, reasoning: "openrouter" },
+    quirks: { jsonMode: true, reasoning: "openrouter", cacheKey: "openrouter" },
   },
   {
     id: "groq",
