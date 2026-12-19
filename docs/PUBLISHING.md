@@ -23,8 +23,8 @@ Trong Developer Dashboard: **New item** → upload file `.zip`.
 
 | Trường | Giá trị gợi ý |
 |---|---|
-| Name | FastAgent — Fast BYOK Browser Agent (lấy từ manifest) |
-| Summary | Fast AI browser agent with your own model. Reads the page and gets things done in very few model calls. |
+| Name | FastAgent (lấy từ manifest) |
+| Summary | AI browser agent with your own model. Fast, with few requests. (lấy từ manifest) |
 | Description | Xem mẫu bên dưới |
 | Category | Productivity → Workflow & Planning (hoặc Tools) |
 | Language | Vietnamese và/hoặc English |

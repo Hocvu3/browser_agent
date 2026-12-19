@@ -45,7 +45,7 @@ export function App({ initialView = "chat", standalone = false }: { initialView?
         ) : (
           view !== "chat" && <button class="icon ghost" data-nav="back" title={tr("Quay lại chat", "Back to chat")} onClick={() => setView("chat")}><IconBack /></button>
         )}
-        <span class="title">{standalone ? `FastAgent · ${tr("Cài đặt", "Settings")}` : view === "chat" ? "" : title}</span>
+        <span class="title">{standalone ? "FastAgent" : view === "chat" ? "" : title}</span>
         {/* In Settings the way out is ← only: no new chat, history or settings buttons. */}
         {!standalone && view !== "settings" && (
           <>

@@ -7,16 +7,15 @@ export default defineConfig({
   srcDir: "src",
   outDir: ".output",
   manifest: {
-    name: "FastAgent — Fast BYOK Browser Agent",
+    name: "FastAgent",
     short_name: "FastAgent",
-    description:
-      "Fast AI browser agent with your own model (9router, OpenAI, Anthropic, OpenRouter, Groq, Gemini, Ollama). Reads the page and fills forms and quizzes with very few model calls.",
+    description: "AI browser agent with your own model. Fast, with few requests.",
     minimum_chrome_version: "116",
     permissions: ["sidePanel", "storage", "unlimitedStorage", "scripting", "tabs", "activeTab", "webNavigation", "debugger"],
     host_permissions: ["<all_urls>"],
-    action: { default_title: "Open FastAgent (Alt+Shift+F)" },
+    action: { default_title: "FastAgent (Alt+Shift+F)" },
     commands: {
-      _execute_action: { suggested_key: { default: "Alt+Shift+F" }, description: "Open the FastAgent side panel" },
+      _execute_action: { suggested_key: { default: "Alt+Shift+F" }, description: "Open FastAgent" },
     },
   },
   // `npm run dev` opens Chrome with the extension loaded (needs the web-ext dev dependency).

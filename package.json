@@ -1,6 +1,6 @@
 {
   "name": "fastagent",
-  "description": "Fast BYOK browser agent: reads pages, fills forms and quizzes with as few LLM calls as possible.",
+  "description": "AI browser agent with your own model. Fast, with few requests.",
   "private": true,
   "version": "0.1.0",
   "type": "module",
