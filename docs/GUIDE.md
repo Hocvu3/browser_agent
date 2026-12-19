@@ -15,7 +15,7 @@ npm run build
 
 1. Mở `chrome://extensions`, bật **Developer mode** ở góc phải.
 2. Bấm **Load unpacked** và chọn thư mục `browser_agent/.output/chrome-mv3`.
-3. Ghim icon ⚡ FastAgent lên thanh công cụ. Bấm icon (hoặc **Alt+Shift+F**) để mở side panel.
+3. Ghim icon ⚡ FastAgent lên thanh công cụ. Bấm icon (hoặc **Alt+Shift+F**) để mở side panel **cho tab đang xem**. Panel thuộc về tab đó: sang tab khác thì panel ẩn, quay lại thì hiện lại đúng như cũ (task đang chạy vẫn chạy tiếp). Muốn dùng ở tab khác thì bấm icon ở tab đó; mỗi tab có panel và cuộc chat riêng.
 
 Mỗi lần sửa code: chạy lại `npm run build`, rồi bấm nút ↻ (Reload) của extension trong `chrome://extensions`. Khi đang phát triển, dùng `npm run dev` sẽ tiện hơn: lệnh này tự mở một Chrome riêng có sẵn extension và tự reload khi code đổi. Profile của Chrome dev này nằm ở `.wxt/chrome-data`, nên API key và settings vẫn còn sau mỗi lần chạy lại. Lỡ đóng cửa sổ Chrome thì gõ `o` rồi Enter trong terminal đang chạy `npm run dev` để mở lại. Nếu terminal báo `Load ".output/chrome-mv3-dev" as an unpacked extension manually` thì do thiếu package `web-ext`: chạy `npm install`.
 
@@ -66,7 +66,7 @@ Về bảo mật:
 
 ## 3. Cách dùng
 
-Mở trang cần làm việc, mở side panel, gõ yêu cầu và nhấn Enter. Agent luôn làm việc trên **tab đang mở** (và các tab nó tự mở thêm).
+Mở trang cần làm việc, mở side panel, gõ yêu cầu và nhấn Enter. Agent làm việc trên **tab của panel** (và các tab nó tự mở thêm). Khi agent sang tab khác, panel ở lại tab của nó; khung viền cam, con trỏ và nút **Dừng** trên trang cho biết agent đang làm.
 
 ### Chế độ (ô chọn cạnh nút Gửi)
 
