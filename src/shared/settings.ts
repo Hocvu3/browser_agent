@@ -28,8 +28,6 @@ export interface Settings {
   vision: boolean;
   /** Quiet window used to decide that the page has settled after an action. */
   settleMs: number;
-  /** Quiz mode: pause before reading the screen again when no question shows yet (ms). */
-  quizRetryMs: number;
   /** Quiz mode: send short notes of the earlier screens, for questions that refer back. */
   quizMemory: boolean;
   /** Quiz mode: the how-to card was dismissed. */
@@ -50,7 +48,6 @@ export const DEFAULT_SETTINGS: Settings = {
   cdpMode: "fallback",
   vision: true,
   settleMs: 200,
-  quizRetryMs: 200,
   quizMemory: true,
   quizGuideSeen: false,
   mode: "agent",

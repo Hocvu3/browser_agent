@@ -11,8 +11,8 @@
 //   3. a line with "then":"look" (options that appear only after a click) → its steps run, the
 //      screen is read again and the model goes on: at most MAX_LOOKS more calls;
 //   4. check what was filled; redo with real input where the page ignored synthetic events.
-// "No question yet" → wait (Settings) and read again; the model is asked again only when the
-// screen changed. More than a few questions on screen → the user is sent to Agent mode.
+// The user presses Solve once the question shows, so the screen is read once: no question on it
+// → "no question yet", press again. More than a few questions on screen → Agent mode.
 // Never pressed: Next / Check / Submit, quiz helpers, links, Enter.
 
 import { checkAbort, type AgentContext, type Skill, type SkillResult } from "../../context";
@@ -20,7 +20,7 @@ import { SCREEN_SYSTEM } from "../../prompts";
 import { JsonObjectStream } from "../../../llm/stream";
 import { LLMError, type Msg } from "../../../llm/types";
 import { isHelperLabel, isNavLabel } from "../../../perception/controls";
-import { newRun, QUIZ_TRIES, saveProfile, type QuizRun } from "./quiz-context";
+import { newRun, saveProfile, type QuizRun } from "./quiz-context";
 import { addNote, logFor, renderLog } from "./quiz-log";
 import { attachmentContext } from "../../../../shared/attachments";
 import type { Command } from "../../../../shared/types";
@@ -36,30 +36,19 @@ export const MAX_LOOKS = 2;
 export class FormQuizSkill implements Skill {
   readonly name = "formquiz";
 
-  /** `tries`: reads of the screen when no question shows yet (the agent reads the page itself: 1). */
-  async run(ctx: AgentContext, instruction: string, tries = QUIZ_TRIES): Promise<SkillResult> {
+  async run(ctx: AgentContext, instruction: string): Promise<SkillResult> {
     const run = await newRun(ctx, instruction);
     // The notes of earlier screens belong to this site's quiz.
     if (ctx.quizLog) logFor(ctx.quizLog, run.host);
-    let asked = "";
-    for (let i = 0; i < tries; i++) {
-      checkAbort(ctx);
-      if (i) {
-        ctx.emit({ type: "status", text: tr(`Chưa thấy câu hỏi, đọc lại (${i + 1}/${tries})…`, `No question yet, reading again (${i + 1}/${tries})…`) });
-        await sleep(ctx.settings().quizRetryMs);
-        checkAbort(ctx);
-      } else ctx.emit({ type: "status", text: tr("Đang đọc câu hỏi…", "Reading the questions…") });
-      await ctx.bridge.settle(60, 500);
-      const screen = await ctx.bridge.screen();
-      // The same screen the model already said has no question: don't ask again.
-      if (screen.text === asked) continue;
-      if (screen.slots > MAX_SLOTS) return tooMany(screen.slots);
-      asked = screen.text;
-      const res = await solve(run, screen);
-      if (res) {
-        if (run.host) await ctx.profiles.recordSuccess(run.host);
-        return res;
-      }
+    checkAbort(ctx);
+    ctx.emit({ type: "status", text: tr("Đang đọc câu hỏi…", "Reading the questions…") });
+    await ctx.bridge.settle(60, 500);
+    const screen = await ctx.bridge.screen();
+    if (screen.slots > MAX_SLOTS) return tooMany(screen.slots);
+    const res = await solve(run, screen);
+    if (res) {
+      if (run.host) await ctx.profiles.recordSuccess(run.host);
+      return res;
     }
     return { summary: tr("Chưa thấy câu hỏi trên trang. Khi câu hỏi hiện ra, bấm Giải câu này lần nữa.", "No question on the page yet. When it shows up, press Solve again."), empty: true };
   }

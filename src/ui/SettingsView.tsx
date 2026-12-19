@@ -244,13 +244,13 @@ export function SettingsView({ settings, onSave }: { settings: Settings; onSave:
   }
 
   const panes: { id: Pane; icon: ComponentChildren; short: string; title: string; sub: string; count?: number; warn?: boolean }[] = [
-    { id: "general", icon: <IconPalette size={18} />, short: tr("Chung", "General"), title: tr("Chung", "General"), sub: tr("Giao diện và ngôn ngữ của FastAgent.", "FastAgent's look and language.") },
-    { id: "providers", icon: <IconServer size={18} />, short: "Providers", title: "Providers", sub: tr("Nơi gọi model: API của OpenAI, OpenRouter, Anthropic…, hoặc server trên máy (Ollama, 9router).", "Where models are called: OpenAI, OpenRouter, Anthropic… APIs, or a server on this machine (Ollama, 9router)."), count: s.providers.length, warn: !s.providers.length },
-    { id: "models", icon: <IconCpu size={18} />, short: "Models", title: "Models", sub: tr("Model chọn được dưới khung chat. Bấm ⏱ để thử và đo tốc độ.", "The models you pick under the chat box. Press ⏱ to test one and time it."), count: s.models.length, warn: !!s.providers.length && !s.models.length },
-    { id: "quiz", icon: <IconListChecks size={18} />, short: "Quiz", title: tr("Chế độ Quiz", "Quiz mode"), sub: tr("Cách Quiz đọc màn hình và nhớ các câu đã giải.", "How Quiz reads the screen and remembers the questions it solved.") },
-    { id: "advanced", icon: <IconWrench size={18} />, short: tr("Nâng cao", "Advanced"), title: tr("Nâng cao", "Advanced"), sub: tr("Cách agent thao tác trên trang.", "How the agent works on the page.") },
-    { id: "sites", icon: <IconGlobe size={18} />, short: tr("Site", "Sites"), title: tr("Site đã ghi nhớ", "Remembered sites"), sub: tr("Site chỉ nhận thao tác thật (CDP): lần sau dùng thao tác thật ngay.", "Sites that only take real input (CDP): real input from the start next time.") },
-    { id: "transfer", icon: <IconArrows size={18} />, short: tr("Chuyển", "Transfer"), title: tr("Chuyển cấu hình", "Transfer settings"), sub: tr("Mang provider, key và model sang profile hay máy khác, bằng một chuỗi mã hoá.", "Take providers, keys and models to another profile or machine, as one encrypted string.") },
+    { id: "general", icon: <IconPalette size={16} />, short: tr("Chung", "General"), title: tr("Chung", "General"), sub: tr("Giao diện và ngôn ngữ của FastAgent.", "FastAgent's look and language.") },
+    { id: "providers", icon: <IconServer size={16} />, short: "Providers", title: "Providers", sub: tr("Nơi gọi model: API của OpenAI, OpenRouter, Anthropic…, hoặc server trên máy (Ollama, 9router).", "Where models are called: OpenAI, OpenRouter, Anthropic… APIs, or a server on this machine (Ollama, 9router)."), count: s.providers.length, warn: !s.providers.length },
+    { id: "models", icon: <IconCpu size={16} />, short: "Models", title: "Models", sub: tr("Model chọn được dưới khung chat. Bấm ⏱ để thử và đo tốc độ.", "The models you pick under the chat box. Press ⏱ to test one and time it."), count: s.models.length, warn: !!s.providers.length && !s.models.length },
+    { id: "quiz", icon: <IconListChecks size={16} />, short: "Quiz", title: tr("Chế độ Quiz", "Quiz mode"), sub: tr("Cách Quiz nhớ các câu đã giải.", "How Quiz remembers the questions it solved.") },
+    { id: "advanced", icon: <IconWrench size={16} />, short: tr("Nâng cao", "Advanced"), title: tr("Nâng cao", "Advanced"), sub: tr("Cách agent thao tác trên trang.", "How the agent works on the page.") },
+    { id: "sites", icon: <IconGlobe size={16} />, short: tr("Site", "Sites"), title: tr("Site đã ghi nhớ", "Remembered sites"), sub: tr("Site chỉ nhận thao tác thật (CDP): lần sau dùng thao tác thật ngay.", "Sites that only take real input (CDP): real input from the start next time.") },
+    { id: "transfer", icon: <IconArrows size={16} />, short: tr("Chuyển", "Transfer"), title: tr("Chuyển cấu hình", "Transfer settings"), sub: tr("Mang provider, key và model sang profile hay máy khác, bằng một chuỗi mã hoá.", "Take providers, keys and models to another profile or machine, as one encrypted string.") },
   ];
   const cur = panes.find((x) => x.id === pane) || panes[0];
 
@@ -455,24 +455,6 @@ export function SettingsView({ settings, onSave }: { settings: Settings; onSave:
           <div class="group">
             <Row label={tr("Nhớ các câu trước", "Remember earlier questions")} hint={tr("Gửi kèm ghi chú ngắn của tối đa 10 câu đã giải, để câu sau hỏi lại câu trước vẫn trả lời được. Tắt nếu quiz không cần, để tiết kiệm token.", "Sends short notes of up to 10 solved questions, so a question that refers back can be answered. Turn off when a quiz never does, to save tokens.")} toggle>
               <input type="checkbox" class="switch" data-set="quizMemory" checked={s.quizMemory !== false} onChange={(e) => upd({ quizMemory: (e.target as HTMLInputElement).checked })} />
-            </Row>
-            <Row label={tr("Chờ trước khi đọc lại", "Wait before reading again")} hint={tr('Bấm "Giải câu này" mà câu hỏi chưa hiện: chờ chừng này rồi đọc lại, tối đa 3 lần.', "Solve pressed before the question shows: wait this long, then read again, at most 3 times.")}>
-              <span class="unit">
-                <input
-                  class="num"
-                  type="number"
-                  min={0}
-                  max={5000}
-                  step={50}
-                  data-set="quizRetryMs"
-                  value={s.quizRetryMs}
-                  onInput={(e) => {
-                    const v = Number((e.target as HTMLInputElement).value);
-                    upd({ quizRetryMs: Number.isFinite(v) ? Math.max(0, Math.min(5000, v)) : 200 });
-                  }}
-                />
-                ms
-              </span>
             </Row>
           </div>
         )}

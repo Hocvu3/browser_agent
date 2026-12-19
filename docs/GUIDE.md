@@ -25,24 +25,24 @@ Sau khi publish (xem [PUBLISHING.md](PUBLISHING.md)), người dùng chỉ cần
 
 ## 2. Cấu hình model (9router)
 
-Mở side panel, bấm icon ⚙ (Cài đặt) ở góc phải trên. Trên cùng là **Giao diện** (Auto / Tối / Sáng) và **Ngôn ngữ** (Tiếng Việt / English). Mọi thay đổi **tự lưu** sau nửa giây và hiện ✓ **Đã lưu** ở dưới, không cần bấm nút. Cài mới thì **chưa có provider và model nào** (ô model dưới khung chat hiện **+ Thêm model**). **Providers** và **Models** là hai mục gập/mở như các mục khác, tiêu đề có số lượng và nút **+**. Mỗi model và provider là một dòng: bấm vào dòng để mở phần sửa; rê chuột để hiện các icon: đo tốc độ (benchmark), sửa, xoá.
+Mở side panel, bấm icon ⚙ (Cài đặt) ở góc phải trên. Cột icon bên trái là các mục (**Chung, Providers, Models, Quiz, Nâng cao, Site, Chuyển**), bấm một mục thì chi tiết hiện bên cạnh; mỗi cài đặt có dòng mô tả ngay bên dưới. Mục còn thiếu có chấm vàng, và Cài đặt mở thẳng vào mục đó (chưa có provider → Providers, chưa có model → Models). Mọi thay đổi **tự lưu** sau nửa giây và hiện ✓ **Đã lưu** ở dưới, không cần bấm nút. Cài mới thì **chưa có provider và model nào** (ô model dưới khung chat hiện **+ Thêm model**). Ở **Providers** và **Models**, nút **+ Thêm** nằm trên đầu; mỗi model và provider là một dòng: bấm vào dòng để mở phần sửa; rê chuột để hiện các icon: đo tốc độ (benchmark), sửa, xoá.
 
-1. **Providers**: bấm **+** cạnh PROVIDERS → **OpenAI-compatible**, đặt tên `9router`, Base URL `http://localhost:20128/v1`. Logo có chấm cam nghĩa là chưa có key.
+1. **Providers**: bấm **+ Thêm** → **OpenAI-compatible**, đặt tên `9router`, Base URL `http://localhost:20128/v1`. Logo có chấm cam nghĩa là chưa có key.
    - Điền **API key**. Nếu 9router báo `401 Missing API key` nghĩa là bản 9router của bạn đang bật xác thực, bắt buộc phải có key.
    - Nếu 9router chạy trên máy khác hoặc server, sửa lại Base URL, ví dụ `https://router.example.com/v1`.
    - Bấm icon ↻ để kiểm tra kết nối; kết quả hiện ngay dưới tên provider.
-2. **Models**: danh sách model để chọn ở ô dưới khung chat, giống chọn Opus hay Sonnet. Bấm **+** cạnh MODELS, đặt tên (vd. `9Router Turbo`), chọn provider và model id (vd. `9Router_Turbo` cho nhanh, `9Router_Normal` cho chậm mà chắc). Chấm cam là model đang dùng. Model đầu tiên bạn thêm sẽ được chọn sẵn.
+2. **Models**: danh sách model để chọn ở ô dưới khung chat, giống chọn Opus hay Sonnet. Bấm **+ Thêm**, đặt tên (vd. `9Router Turbo`), chọn provider và model id (vd. `9Router_Turbo` cho nhanh, `9Router_Normal` cho chậm mà chắc). Chấm cam là model đang dùng. Model đầu tiên bạn thêm sẽ được chọn sẵn.
    - Mỗi model gồm: tên, model id (bấm vào ô sẽ tự tải danh sách model của provider để chọn), provider và mức **Reasoning** (Mặc định / Tắt / Thấp / Cao; chỉ có tác dụng với provider hỗ trợ, như OpenAI hay OpenRouter).
-   - Bấm **+** cạnh chữ MODELS để thêm. Các ô chọn (Loại, Provider, Reasoning) có logo, icon và mô tả ngắn như ô chọn chế độ ngoài chat. Nếu bạn có **hai key khác nhau** (vd. một key cho model nhanh, một key cho model reasoning): bấm **+** cạnh PROVIDERS → **OpenAI-compatible** để tạo provider thứ hai cùng URL nhưng khác key, rồi chọn provider đó cho model tương ứng.
+   - Các ô chọn (Loại, Provider, Reasoning) có logo, icon và mô tả ngắn như ô chọn chế độ ngoài chat. Nếu bạn có **hai key khác nhau** (vd. một key cho model nhanh, một key cho model reasoning): ở **Providers** bấm **+ Thêm** → **OpenAI-compatible** để tạo provider thứ hai cùng URL nhưng khác key, rồi chọn provider đó cho model tương ứng.
    - **Không có tự động chuyển model.** Mọi bước (hành động, trả lời quiz) đều chạy bằng đúng model đang chọn. Nếu model lỗi, agent chỉ thử lại trên chính model đó rồi báo lỗi, không tự đổi sang model khác.
    - Icon đồng hồ đo gửi thử 1 request tới model; icon ↻ ở provider kiểm tra kết nối. Kết quả hiện thành nhãn nhỏ cạnh tên: xanh **OK** (kèm TTFT) hoặc đỏ **Lỗi 401 / 400…**; rê chuột vào nhãn để xem chi tiết lỗi. Sửa dòng đó thì nhãn tự mất.
    - Ô **Model id** gợi ý danh sách model và combo lấy từ provider (`/v1/models`); gõ để lọc. Tên dòng chỉ đổi khi bạn gõ xong (rời ô nhập).
    - Ô **API key** có nút 👁 để hiện / ẩn key.
-3. **Giao diện**: **Auto** (mặc định) lấy theo màu của site đang mở: site nền tối thì panel tối, site nền sáng thì panel sáng; tự đổi khi bạn chuyển tab. Trang extension không đọc được (vd. `chrome://`) thì lấy theo cài đặt sáng/tối của hệ điều hành. Hoặc chọn cố định **Tối** / **Sáng**.
+3. **Chung → Giao diện**: **Auto** (mặc định) lấy theo màu của site đang mở: site nền tối thì panel tối, site nền sáng thì panel sáng; tự đổi khi bạn chuyển tab. Trang extension không đọc được (vd. `chrome://`) thì lấy theo cài đặt sáng/tối của hệ điều hành. Hoặc chọn cố định **Tối** / **Sáng**.
    - **Ngôn ngữ**: Tiếng Việt hoặc English, đổi là áp dụng ngay cho toàn bộ giao diện và thông báo của agent. Cài mới thì lấy theo ngôn ngữ của Chrome (Chrome tiếng Việt → Tiếng Việt, còn lại → English). Câu trả lời của model vẫn theo ngôn ngữ bạn gõ.
-4. **Nâng cao** (gập sẵn): trusted input (Khi cần / Luôn / Tắt), cho chụp màn hình, thời gian chờ trang ổn định. Không có giới hạn số bước: agent chạy đến khi xong việc, hỏi lại bạn, hoặc bạn bấm ■.
-5. **Quiz** (gập sẵn): thời gian chờ trước khi đọc lại trang khi chưa thấy câu hỏi (mặc định 200ms, tối đa 3 lần đọc).
-6. **Site đã ghi nhớ** (gập sẵn): site chỉ nhận thao tác thật (CDP), để lần sau quiz dùng thao tác thật ngay.
+4. **Nâng cao**: trusted input (Khi cần / Luôn / Tắt), cho chụp màn hình, thời gian chờ trang ổn định. Không có giới hạn số bước: agent chạy đến khi xong việc, hỏi lại bạn, hoặc bạn bấm ■.
+5. **Quiz**: bật / tắt **Nhớ các câu trước**.
+6. **Site đã ghi nhớ**: site chỉ nhận thao tác thật (CDP), để lần sau quiz dùng thao tác thật ngay.
 
 **Đổi model khi đang dùng:** bấm tên model dưới khung chat (góc phải, cạnh nút gửi) và chọn trong menu; dòng **Quản lý model** ở cuối menu mở thẳng Cài đặt. Task tiếp theo sẽ chạy bằng model đó. Gợi ý: dùng model nhanh cho quiz và việc thường; khi gặp trang khó hoặc câu cần suy luận thì tự chuyển sang model reasoning rồi chạy lại.
 
@@ -97,7 +97,7 @@ Lần đầu chọn Quiz, panel hiện một thẻ hướng dẫn ngắn (theo n
 4. Chuyển sang câu tiếp rồi bấm lại.
 
 - **Quiz dành cho 1–3 câu mỗi màn hình.** Màn hình có hơn 5 chỗ trả lời (form dài) thì agent báo bạn chuyển sang chế độ Agent, không tốn lượt gọi.
-- **Bấm khi câu hỏi chưa hiện** (màn chờ, màn kết quả): agent chờ một chút rồi đọc lại, tối đa 3 lần; chỉ hỏi lại model khi màn hình đã đổi. Thời gian chờ mặc định 200ms, chỉnh trong **Cài đặt → Quiz**. Vẫn không có thì báo "Chưa thấy câu hỏi trên trang".
+- **Bấm khi câu hỏi chưa hiện** (màn chờ, màn kết quả): agent đọc màn hình 1 lần (1 lượt gọi) rồi báo "Chưa thấy câu hỏi trên trang"; khi câu hỏi hiện ra thì bấm lại.
 - **Ô ghi chú là yêu cầu của bạn**, model đọc nó trong cùng lượt gọi (không tốn thêm lượt, không dò từ khoá):
   - để trống hoặc không nói gì về việc điền: agent **tự điền** đáp án vào trang;
   - "đừng điền, chỉ cho tôi xem đáp án": đáp án hiện thành chữ trong panel (vd. "Câu 1: B. Hà Nội — Thủ đô của…"), **trang không bị đụng vào**;

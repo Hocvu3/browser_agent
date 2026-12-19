@@ -44,7 +44,7 @@ Chat → AgentOrchestrator.run(text, mode, tabId)
              màn hình có ảnh / canvas → gửi kèm screenshot (model từ chối ảnh → gửi lại không ảnh, nhớ model đó)
              nhật ký quiz (quiz-log.ts, theo chat, theo domain): mỗi màn hình đã giải ≤ 600 ký tự + đáp án,
                gửi trước màn hình hiện tại, chỉ nối thêm (cache được), quá 10 thì cắt một lần còn 6
-             none → chờ quizRetryMs rồi đọc lại, tối đa QUIZ_TRIES = 3 lần; chỉ hỏi lại model khi màn hình đã đổi
+             none → báo "chưa thấy câu hỏi" (đọc màn hình 1 lần: người dùng bấm khi câu hỏi đã hiện)
         Không bao giờ bấm Next / Check / Submit / Enter, link hay nút trợ giúp: người dùng tự chuyển câu.
         Ghi chú của user nằm trong cùng lượt gọi: model trả {"fill":false} ở dòng đầu nếu user chỉ
         muốn xem đáp án (không điền), và {"say":"…"} nếu user muốn được giải thích.

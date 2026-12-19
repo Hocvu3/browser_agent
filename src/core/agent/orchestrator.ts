@@ -149,7 +149,7 @@ export class AgentOrchestrator {
         summary = res.summary;
         this.emit({ type: "done", summary, empty: res.empty });
       } else {
-        const skill = new GeneralAgentSkill({ history: this.history, quiz: (instr) => new FormQuizSkill().run(ctx, instr || text, 1) });
+        const skill = new GeneralAgentSkill({ history: this.history, quiz: (instr) => new FormQuizSkill().run(ctx, instr || text) });
         const res = await skill.run(ctx, text);
         summary = res.summary;
         this.emit({ type: "done", summary: res.askedUser ? summary : "" });

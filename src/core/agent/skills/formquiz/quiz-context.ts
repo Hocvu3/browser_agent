@@ -11,8 +11,6 @@ export interface QuizRun {
   profile: SiteProfile | null;
 }
 
-/** Reads of the screen per press: the first, then up to two more when no question shows yet. */
-export const QUIZ_TRIES = 3;
 
 export async function newRun(ctx: AgentContext, instruction: string): Promise<QuizRun> {
   const host = hostOf(await ctx.bridge.url());

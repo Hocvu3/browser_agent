@@ -34,8 +34,7 @@ const CASES = [
     min: 6,
   },
   { site: "tiles-timer.html", task: "", mode: "quiz", flow: solveEach(4, { wait: 1000 }), calls: 4, min: 6 },
-  // Solve pressed in the lobby: no question → three reads, but the model is asked once (it says
-  // "none"; the lobby doesn't change, so it isn't asked again), then the game starts.
+  // Solve pressed in the lobby: one read, the model says "none" → "no question yet"; then the game starts.
   {
     site: "live-paced.html?lobby=2500&wait=1500",
     name: "live-paced (lobby)",
