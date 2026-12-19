@@ -158,13 +158,33 @@ export function Chat({ settings, session, onPickModel, onPatchSettings, onBusy, 
   const fileRef = useRef<HTMLInputElement>(null);
   const logRef = useRef<HTMLDivElement>(null);
   const taRef = useRef<HTMLTextAreaElement>(null);
-  // The box starts one line high and grows with the text (up to a few lines, then it scrolls).
-  useLayoutEffect(() => {
+  // The box is one line high and grows with the text (up to a few lines, then it scrolls). Empty,
+  // it keeps its one line: measured while the panel slides open (nearly no width), the
+  // placeholder would wrap into many lines and leave the box tall. Measured again whenever the
+  // panel's width changes.
+  const fit = () => {
     const el = taRef.current;
     if (!el) return;
+    if (!el.value) {
+      el.style.height = "";
+      return;
+    }
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
-  }, [input, mode]);
+  };
+  useLayoutEffect(fit, [input, mode]);
+  useEffect(() => {
+    const el = taRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    let w = el.clientWidth;
+    const ro = new ResizeObserver(() => {
+      if (el.clientWidth === w) return; // our own height change: nothing to do
+      w = el.clientWidth;
+      fit();
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   const streaming = useRef(false);
 
   const push = (it: Item) => setItems((xs) => [...xs, it]);
