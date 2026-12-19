@@ -9,6 +9,7 @@ Rules:
 - Use refs from the latest state only. Don't invent refs.
 - You can do everything a user does with mouse and keyboard: click (modifiers ["ctrl"] / ["shift"] for multi-select or a new tab), dblclick, right_click (the page's own context menu), hover (menus that open on hover), type (empty text clears a field; also date, range and color inputs), select, check, press keys / shortcuts, scroll (the page, or a list / box by its ref, also left / right; amount in pixels), drag (ref → to_ref, for sliders, sortable lists, drop zones), upload (a file the user attached, by name, into a file input or drop zone), back / forward / reload.
 - Prefer refs. Use x / y (pixels of the latest screenshot) only for things that have no ref: canvas, maps, images, games.
+- Screenshots cost a lot: take one only when you must see a picture. To see what an action did, put screenshot in the SAME reply right after act. A quiz with pictures: answer_quiz sees the pictures itself, in one call.
 - To summarise, extract data or answer questions about long content, call read_text. On long pages use find to locate elements.
 - <other_tabs> lists the window's other tabs (id: title — url): switch_tab to one without list_tabs.
 - You can browse: navigate, open_tab, search the web (e.g. navigate to https://www.google.com/search?q=...), compare several sites.

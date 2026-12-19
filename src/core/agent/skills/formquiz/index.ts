@@ -324,6 +324,11 @@ async function solve(run: QuizRun, first: QuizScreen): Promise<SkillResult | nul
     screen = await ctx.bridge.screen();
     const done = reports.slice(from).map((r) => `${tr("Q", "Q")}${r.n}: ${r.ok ? "done" : `failed (${r.error})`}`);
     msg = await screenMessage(run, screen, `Done${done.length ? `: ${done.join("; ")}` : ""}. The screen now:\n`);
+    // The earlier screen's screenshot is not sent again (the user's files are).
+    for (let i = 1; i < messages.length; i++) {
+      const imgs = messages[i].images?.filter((x) => files.images.includes(x));
+      if (messages[i].images && imgs!.length !== messages[i].images!.length) messages[i] = { ...messages[i], images: imgs!.length ? imgs : undefined };
+    }
     messages.push({ role: "assistant", content: res.text || "{}" }, { role: "user", content: msg.text, images: msg.shot ? [msg.shot] : undefined });
   }
   // Pictures the model did not see: its answer to a picture question is a guess. Say so.

@@ -199,12 +199,12 @@ export class TabBridge {
    * (NVIDIA's take ~180 KB), and a small one uploads and reads faster. `scale` turns a point on the
    * image into CSS pixels of the page (x_css = x_image × scale); w / h are the image's size.
    */
-  async screenshot(): Promise<{ image: string; w: number; h: number; scale: number }> {
+  async screenshot(maxW = SHOT_MAX_W): Promise<{ image: string; w: number; h: number; scale: number }> {
     const tab = await chrome.tabs.get(this.tabId);
     await this.overlay("peek");
     const shot = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "jpeg", quality: 60 }).finally(() => this.overlay("unpeek"));
     const vp = await this.rpc("viewport", {}).catch(() => null);
-    return fitImage(shot, vp?.w);
+    return fitImage(shot, vp?.w, maxW);
   }
 
   /** Call a per-element RPC on the frame that owns global ref `g`. */
@@ -257,11 +257,11 @@ export const SHOT_MAX_CHARS = 150_000;
  * Shrink a screenshot to at most SHOT_MAX_W wide and SHOT_MAX_CHARS long: lower JPEG quality
  * first, then a smaller size. `cssW`: the page's width in CSS pixels, for the scale back.
  */
-export async function fitImage(dataUrl: string, cssW?: number): Promise<{ image: string; w: number; h: number; scale: number }> {
+export async function fitImage(dataUrl: string, cssW?: number, maxW = SHOT_MAX_W): Promise<{ image: string; w: number; h: number; scale: number }> {
   try {
     const bmp = await createImageBitmap(await (await fetch(dataUrl)).blob());
     const css = cssW || bmp.width;
-    let w = Math.min(SHOT_MAX_W, css);
+    let w = Math.min(maxW, css);
     for (let i = 0; i < 6; i++) {
       const h = Math.round((bmp.height * w) / bmp.width);
       for (const q of [0.7, 0.55, 0.4]) {

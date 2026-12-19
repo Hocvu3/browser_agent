@@ -250,7 +250,7 @@ export class GeneralAgentSkill implements Skill {
       if (jsonProtocol) messages.push({ role: "user", content: parts.join("\n\n") });
       if (images.length) {
         shotAt = messages.length;
-        messages.push({ role: "user", content: "Screenshot of the visible page:", images });
+        messages.push({ role: "user", content: SHOT_MSG, images });
       }
       if (ended) {
         // The finish summary is the agent's answer: show it (questions were already shown).
@@ -306,7 +306,8 @@ export class GeneralAgentSkill implements Skill {
         return { content: `<page>\n${serialize(snap)}\n</page>` };
       }
       case "screenshot": {
-        const { image, w, h, scale } = await ctx.bridge.screenshot();
+        // Smaller than Quiz's: image tokens go by pixels, and the page's text is in the state already.
+        const { image, w, h, scale } = await ctx.bridge.screenshot(AGENT_SHOT_W);
         // x / y the model reads off the image are turned into page pixels in act.
         this.shotScale = scale;
         ctx.emit({ type: "step", text: tr("Chụp màn hình", "Took a screenshot"), icon: "read", ok: true, image });
@@ -527,13 +528,27 @@ async function openTabs(current: number): Promise<string> {
   return `\n\n<other_tabs>\n${lines.join("\n")}${others.length > 12 ? `\n… ${others.length - 12} more (list_tabs)` : ""}\n</other_tabs>`;
 }
 
-/** Keep only the newest full page state; older ones are replaced by a stub. */
-function compact(messages: Msg[]): Msg[] {
+/** Width of the agent's screenshots: enough to see pictures, cheap in tokens. */
+export const AGENT_SHOT_W = 768;
+
+export const SHOT_MSG = "Screenshot of the visible page:";
+
+/**
+ * Keep only the newest full page state and the newest screenshot; older ones are replaced by a
+ * stub. Every request carries the whole history, so an old screenshot left in would be paid for
+ * again on every later turn. Files the user attached are kept.
+ */
+export function compact(messages: Msg[]): Msg[] {
   let last = -1;
+  let lastShot = -1;
   messages.forEach((m, i) => {
     if (m.content.includes("<page>")) last = i;
+    if (m.content === SHOT_MSG && m.images?.length) lastShot = i;
   });
-  return messages.map((m, i) => (i < last && m.content.includes("<page>") ? { ...m, content: m.content.replace(/<page>[\s\S]*?<\/page>/g, "<page>(older page state omitted)</page>") } : m));
+  return messages.map((m, i) => {
+    if (m.content === SHOT_MSG && i < lastShot) return { role: m.role, content: "(older screenshot omitted)" };
+    return i < last && m.content.includes("<page>") ? { ...m, content: m.content.replace(/<page>[\s\S]*?<\/page>/g, "<page>(older page state omitted)</page>") } : m;
+  });
 }
 
 function blobToDataUrl(b: Blob): Promise<string> {

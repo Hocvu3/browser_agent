@@ -25,7 +25,7 @@ const refused = new Set<string>();
 /** One press of Solve on a fake page: `replies` are the model's answers, call after call. */
 function press(nodes: GlobalNode[], replies: string | string[], o: PressOpts = {}) {
   const done: Command[] = [];
-  const sent: { images: number; text: string; retryServer?: boolean }[] = [];
+  const sent: { images: number; text: string; retryServer?: boolean; total: number }[] = [];
   const list = Array.isArray(replies) ? replies : [replies];
   const screens = (o.screens || [nodes]).map((ns, i): QuizScreen => ({ url: "https://quiz.test/", title: "Quiz", text: `screen ${i}`, byRef: new Map(ns.map((n) => [n.g, n])), slots: 1, visual: !!o.visual, truncated: false }));
   let reads = 0;
@@ -55,7 +55,7 @@ function press(nodes: GlobalNode[], replies: string | string[], o: PressOpts = {
       refuseImages: () => refused.add(o.textOnly || "m"),
       complete: async (req: { messages: { content: string; images?: string[] }[]; retryServer?: boolean }, opts: { onText?: (d: string) => void }) => {
         const last = req.messages[req.messages.length - 1];
-        sent.push({ images: last.images?.length || 0, text: last.content, retryServer: req.retryServer });
+        sent.push({ images: last.images?.length || 0, text: last.content, retryServer: req.retryServer, total: req.messages.reduce((k, m) => k + (m.images?.length || 0), 0) });
         if (o.textOnly === "400" && last.images?.length) throw new LLMError("Request failed (400): image input is not supported by this model", 400, false, "bad_request");
         if (o.textOnly === "503" && last.images?.length) throw new LLMError("Server error (503): Provider returned error", 503, true, "server");
         const reply = list[Math.min(calls++, list.length - 1)];
@@ -150,6 +150,11 @@ describe("quiz press: any other kind of question", () => {
     expect(sent).toHaveLength(2);
     expect(sent[1].text).toContain("The screen now");
     expect(r.summary).toContain("Vietnam");
+  });
+
+  it("looking again sends the new screenshot only, not the old one again", async () => {
+    const { sent } = await press([el(1, "button", "Reveal")], ['{"do":[{"click":1}],"then":"look"}', '{"pick":[1]}'], { visual: true });
+    expect(sent.map((x) => x.total)).toEqual([1, 1]);
   });
 
   it("looks again at most twice", async () => {

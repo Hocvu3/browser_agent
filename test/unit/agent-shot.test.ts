@@ -1,5 +1,5 @@
 // Agent mode with a provider that refuses the screenshot (a bare 503): the run goes on without it.
-import { GeneralAgentSkill } from "../../src/core/agent/skills/general";
+import { compact, GeneralAgentSkill, SHOT_MSG } from "../../src/core/agent/skills/general";
 import type { AgentContext } from "../../src/core/agent/context";
 import { LLMError, type Msg, type ToolCall } from "../../src/core/llm/types";
 import { DEFAULT_SETTINGS } from "../../src/shared/settings";
@@ -58,5 +58,19 @@ describe("agent: a refused screenshot", () => {
     expect(seen[1].retryServer).toBe(false);
     expect(seen[2].tools).not.toContain("screenshot");
     expect(refusals()).toBe(1);
+  });
+});
+
+describe("agent: screenshots in the history", () => {
+  it("only the newest screenshot is sent again; the user's own files stay", () => {
+    const out = compact([
+      { role: "system", content: "s" },
+      { role: "user", content: "task <page>a</page>", images: ["data:user-file"] },
+      { role: "user", content: SHOT_MSG, images: ["data:shot1"] },
+      { role: "user", content: SHOT_MSG, images: ["data:shot2"] },
+      { role: "user", content: SHOT_MSG, images: ["data:shot3"] },
+    ]);
+    expect(out.flatMap((m) => m.images || [])).toEqual(["data:user-file", "data:shot3"]);
+    expect(out[2].content).toBe("(older screenshot omitted)");
   });
 });
