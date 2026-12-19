@@ -43,6 +43,18 @@ export interface AgentContext {
   attachments: Attachment[];
   /** Files attached anywhere in this chat (the quiz answerer sees them as reference material). */
   chatFiles: Attachment[];
+  /** The quiz screens answered so far in this chat (Quiz mode and answer_quiz). */
+  quizLog?: QuizLog;
+}
+
+/**
+ * Short notes of the quiz screens answered in this chat, oldest first, so a question that refers
+ * back ("the number from question 1") can be answered. Made on the device, no model call.
+ */
+export interface QuizLog {
+  /** The site the notes are from: another site starts a new log. */
+  host: string;
+  entries: { key: string; text: string }[];
 }
 
 export class StopError extends Error {

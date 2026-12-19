@@ -262,7 +262,9 @@ button.on-outline { border-color: var(--accent); color: var(--accent); }
 .dd.combo .dd-name { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
 
 /* Quiz mode: no chat, a how-to card (once) and one line for the last solve. */
-.quiz-view { justify-content: flex-end; gap: 10px; }
+/* Short history sits at the bottom, by the Solve button; a long one scrolls (flex-end would cut its top off). */
+.quiz-view { gap: 10px; }
+.quiz-view > :first-child { margin-top: auto; }
 .guide { border: 1px solid var(--line); border-radius: 12px; background: var(--panel); padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
 .guide-h { display: flex; align-items: center; gap: 8px; color: var(--accent); }
 .guide-h b { flex: 1; color: var(--text); }

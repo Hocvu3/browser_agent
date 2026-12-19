@@ -21,6 +21,7 @@ import { JsonObjectStream } from "../../../llm/stream";
 import { LLMError, type Msg } from "../../../llm/types";
 import { isHelperLabel, isNavLabel } from "../../../perception/controls";
 import { newRun, QUIZ_TRIES, saveProfile, type QuizRun } from "./quiz-context";
+import { addNote, logFor, renderLog } from "./quiz-log";
 import { attachmentContext } from "../../../../shared/attachments";
 import type { Command } from "../../../../shared/types";
 import type { GlobalNode, QuizScreen } from "../../tab-bridge";
@@ -38,6 +39,8 @@ export class FormQuizSkill implements Skill {
   /** `tries`: reads of the screen when no question shows yet (the agent reads the page itself: 1). */
   async run(ctx: AgentContext, instruction: string, tries = QUIZ_TRIES): Promise<SkillResult> {
     const run = await newRun(ctx, instruction);
+    // The notes of earlier screens belong to this site's quiz.
+    if (ctx.quizLog) logFor(ctx.quizLog, run.host);
     let asked = "";
     for (let i = 0; i < tries; i++) {
       checkAbort(ctx);
@@ -60,6 +63,11 @@ export class FormQuizSkill implements Skill {
     }
     return { summary: tr("Chưa thấy câu hỏi trên trang. Khi câu hỏi hiện ra, bấm Giải câu này lần nữa.", "No question on the page yet. When it shows up, press Solve again."), empty: true };
   }
+}
+
+/** The chat's notes of earlier screens, unless the user turned them off (Settings → Quiz). */
+function memory(ctx: AgentContext) {
+  return ctx.settings().quizMemory === false ? undefined : ctx.quizLog;
 }
 
 function tooMany(n: number): SkillResult {
@@ -230,7 +238,9 @@ async function solve(run: QuizRun, first: QuizScreen): Promise<SkillResult | nul
   /** The screen had pictures the model never saw (no screenshot, or it was refused). */
   const blind = () => screen.visual && !msg.shot;
   // What stays the same from press to press goes first, so providers can cache it.
-  const lead = [files.text ? `Reference material from the user (use it to answer):\n${files.text}` : "", `User's note: ${run.instruction || "Answer every question correctly."}`].filter(Boolean).join("\n\n") + "\n\n";
+  // Earlier screens come after the files and the note and before this screen: the log only grows
+  // at its end, so everything before this screen is the same as on the last press (cacheable).
+  const lead = [files.text ? `Reference material from the user (use it to answer):\n${files.text}` : "", `User's note: ${run.instruction || "Answer every question correctly."}`].filter(Boolean).join("\n\n") + "\n\n" + (memory(ctx) ? renderLog(memory(ctx)!) : "");
   let msg = await screenMessage(run, screen, lead);
   const messages: Msg[] = [
     { role: "system", content: SCREEN_SYSTEM },
@@ -339,6 +349,7 @@ async function solve(run: QuizRun, first: QuizScreen): Promise<SkillResult | nul
         : tr("⚠ Màn hình có hình nhưng model không xem được ảnh (model chỉ đọc chữ, hoặc đã tắt Cài đặt → Nâng cao → Cho phép chụp màn hình): câu hỏi dựa vào hình có thể bị đoán sai.", "⚠ The screen has pictures but the model could not see them (a text-only model, or Settings → Advanced → Allow screenshots is off): a question about the picture may be a guess."),
     );
   }
+  if (memory(ctx)) addNote(memory(ctx)!, first.text, lines.map((l) => l.replace(/^\S+ \d+: /, "")));
   if (!fill) return { summary: [tr("Đáp án (chưa điền vào trang):", "Answers (not filled in):"), ...lines, ...say].join("\n") };
   return finish(run, reports, lines, say);
 }

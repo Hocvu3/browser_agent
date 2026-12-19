@@ -104,6 +104,7 @@ Lần đầu chọn Quiz, panel hiện một thẻ hướng dẫn ngắn (theo n
   - "giải thích ngắn", "dịch câu hỏi"…: thêm phần giải thích dưới kết quả;
   - thông tin của bạn (tên, lớp…) dùng cho các câu hỏi cần đến.
 - **📎** (tuỳ chọn): tài liệu tham khảo. Ghi chú và file được giữ lại, gửi kèm mỗi lần giải.
+- **Nhớ các câu trước:** mỗi câu đã giải được ghi lại ngắn gọn (câu hỏi, đoạn văn, đáp án đã chọn; tối đa 10 câu gần nhất), nên câu sau hỏi lại số liệu của câu trước vẫn trả lời được. Ghi chú này tạo ngay trên máy, không tốn lượt gọi; bấm **+** (chat mới) hoặc sang trang web khác thì bắt đầu lại. Ở chế độ Agent, trang đã xem trong cùng task cũng được nhớ ngắn gọn như vậy.
 - Không phụ thuộc kiểu trang: chọn một / nhiều đáp án (radio, checkbox, nút hoặc ô màu A-B-C-D), điền ô trống giữa câu (kể cả mỗi chữ cái một ô), dropdown, ngân hàng từ, sắp xếp thứ tự, ghép cặp bằng click, kéo thả; shadow DOM, iframe kể cả khác domain (H5P / SCORM trong LMS).
 - Dạng khác (thanh trượt, chấm sao, nháy đúp, rê chuột…): model tự soạn các bước như người làm. Lựa chọn chỉ hiện sau khi bấm (dropdown tự vẽ, nút "hiện đáp án"): model bấm, **xem lại màn hình** rồi chọn tiếp; tốn thêm lượt gọi chỉ khi cần, tối đa 2 lượt.
 - Site chỉ nhận click thật: agent điền lại bằng CDP và ghi nhớ site đó (**Cài đặt → Site đã ghi nhớ**).

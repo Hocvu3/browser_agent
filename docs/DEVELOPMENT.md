@@ -42,6 +42,8 @@ Chat → AgentOrchestrator.run(text, mode, tabId)
              → làm ngay khi từng dòng stream về → verify (CDP nếu cần)
              dòng có "then":"look" → làm xong, đọc lại màn hình, gọi model tiếp (tối đa MAX_LOOKS = 2 lượt thêm)
              màn hình có ảnh / canvas → gửi kèm screenshot (model từ chối ảnh → gửi lại không ảnh, nhớ model đó)
+             nhật ký quiz (quiz-log.ts, theo chat, theo domain): mỗi màn hình đã giải ≤ 600 ký tự + đáp án,
+               gửi trước màn hình hiện tại, chỉ nối thêm (cache được), quá 10 thì cắt một lần còn 6
              none → chờ quizRetryMs rồi đọc lại, tối đa QUIZ_TRIES = 3 lần; chỉ hỏi lại model khi màn hình đã đổi
         Không bao giờ bấm Next / Check / Submit / Enter, link hay nút trợ giúp: người dùng tự chuyển câu.
         Ghi chú của user nằm trong cùng lượt gọi: model trả {"fill":false} ở dòng đầu nếu user chỉ

@@ -18,6 +18,8 @@ type Item =
   | { kind: "question"; text: string }
   | { kind: "error"; text: string }
   | { kind: "metrics"; text: string }
+  /** The outcome of one press of Solve. */
+  | { kind: "quiz"; result: "ok" | "empty" | "bad"; text: string }
   | { kind: "confirm"; text: string; resolve: (ok: boolean) => void; answered?: boolean }
   | ({ kind: "choice"; resolve: (answer: string[] | null) => void } & ChoiceItem);
 
@@ -129,7 +131,7 @@ const modes = () => [
   { value: "quiz" as const, label: "Quiz", hint: tr("Bạn chuyển câu, agent giải từng câu", "You move on, the agent solves"), icon: <IconListChecks size={15} /> },
 ];
 
-/** Quiz mode's single line: what the last press of "Solve" did (not a history). */
+/** Quiz mode's live line: what the press of "Solve" under way is doing (the outcomes go in the chat). */
 interface QuizLine {
   kind: "idle" | "busy" | "ok" | "empty" | "bad";
   text: string;
@@ -172,12 +174,19 @@ export function Chat({ settings, session, onPickModel, onPatchSettings, onBusy, 
   const pageUrl = useRef(session.url);
 
   function onEvent(e: AgentEvent) {
-    // Quiz mode keeps no chat: one line shows what is happening, then the outcome.
+    // Quiz mode: a live line while it works; each step and the outcome go in the chat, as in Agent mode.
     if (modeRef.current === "quiz") {
-      if (e.type === "status" || e.type === "step") setQuiz({ kind: "busy", text: e.text });
-      else if (e.type === "done") setQuiz({ kind: e.empty ? "empty" : "ok", text: e.summary });
-      else if (e.type === "error") setQuiz({ kind: "bad", text: e.text });
-      else if (e.type === "metrics") onEventMetrics(e);
+      if (e.type === "status") setQuiz({ kind: "busy", text: e.text });
+      else if (e.type === "step") {
+        setQuiz({ kind: "busy", text: e.text });
+        push({ kind: "step", text: e.text, ok: e.ok, icon: e.icon, image: e.image });
+      } else if (e.type === "done") {
+        setQuiz({ kind: "idle", text: "" });
+        push({ kind: "quiz", result: e.empty ? "empty" : "ok", text: e.summary });
+      } else if (e.type === "error") {
+        setQuiz({ kind: "idle", text: "" });
+        push({ kind: "quiz", result: "bad", text: e.text });
+      } else if (e.type === "metrics") onEventMetrics(e);
       return;
     }
     switch (e.type) {
@@ -299,7 +308,7 @@ export function Chat({ settings, session, onPickModel, onPatchSettings, onBusy, 
   }, [items, busy]);
   useEffect(() => {
     logRef.current?.scrollTo({ top: logRef.current.scrollHeight });
-  }, [items, status]);
+  }, [items, status, quiz]);
   useEffect(() => {
     const onMsg = (m: { __fa_event?: string }) => {
       if (m?.__fa_event === "stop") orch.current?.stop();
@@ -325,13 +334,16 @@ export function Chat({ settings, session, onPickModel, onPatchSettings, onBusy, 
   async function solve() {
     if (!canSend) return;
     setBusy(true);
+    // One entry per press in the chat: the note, or just "Solve".
+    push({ kind: "user", text: input.trim() || tr("Giải câu này", "Solve") });
     setQuiz({ kind: "busy", text: tr("Đang đọc câu hỏi…", "Reading the questions…") });
     delete document.documentElement.dataset.metrics;
     try {
       const tabId = await targetTabId();
       await orch.current!.run(input.trim(), "quiz", tabId, ready);
     } catch (e) {
-      setQuiz({ kind: "bad", text: String((e as Error).message) });
+      setQuiz({ kind: "idle", text: "" });
+      push({ kind: "quiz", result: "bad", text: String((e as Error).message) });
     } finally {
       setBusy(false);
     }
@@ -404,17 +416,15 @@ export function Chat({ settings, session, onPickModel, onPatchSettings, onBusy, 
 
   return (
     <>
-      {quizMode ? (
-        <div class="log quiz-view">
-          {!settings.quizGuideSeen && guide}
-          <div class={`quiz-line is-${quiz.kind}`} data-quiz-line={quiz.kind} role="status">
-            <span class="qi">{quiz.kind === "ok" ? <IconCheck size={18} /> : quiz.kind === "bad" || quiz.kind === "empty" ? <IconX size={18} /> : <IconListChecks size={18} />}</span>
-            <span>{quiz.text || tr("Mở câu hỏi trên trang rồi bấm Giải câu này.", "Bring up a question on the page, then press Solve.")}</span>
+      <div class={`log ${quizMode ? "quiz-view" : ""}`} ref={logRef}>
+        {quizMode && !settings.quizGuideSeen && guide}
+        {quizMode && !items.length && !busy && (
+          <div class="quiz-line is-idle" role="status">
+            <span class="qi"><IconListChecks size={18} /></span>
+            <span>{tr("Mở câu hỏi trên trang rồi bấm Giải câu này.", "Bring up a question on the page, then press Solve.")}</span>
           </div>
-        </div>
-      ) : (
-      <div class="log" ref={logRef}>
-        {!items.length && (
+        )}
+        {!quizMode && !items.length && (
           <div class="empty">
             <div class="empty-logo"><IconZap size={22} /></div>
             <b>FastAgent</b>
@@ -431,6 +441,16 @@ export function Chat({ settings, session, onPickModel, onPatchSettings, onBusy, 
               </div>
             );
           if (it.kind === "metrics") return null;
+          if (it.kind === "quiz") {
+            // The newest outcome is the one tests and the eye look for.
+            const newest = !busy && items.slice(i + 1).every((x) => x.kind !== "quiz");
+            return (
+              <div key={i} class={`quiz-line is-${it.result}`} data-quiz-line={newest ? it.result : undefined} role={newest ? "status" : undefined}>
+                <span class="qi">{it.result === "ok" ? <IconCheck size={18} /> : <IconX size={18} />}</span>
+                <span>{it.text}</span>
+              </div>
+            );
+          }
           if (it.kind === "choice") return <ChoiceCard key={i} item={it} onAnswer={(a) => answerChoice(i, a)} />;
           if (it.kind === "confirm")
             return (
@@ -459,8 +479,13 @@ export function Chat({ settings, session, onPickModel, onPatchSettings, onBusy, 
             );
           return <div key={i} class={`msg ${it.kind}`}>{it.text}</div>;
         })}
+        {quizMode && busy && (
+          <div class="quiz-line is-busy" data-quiz-line="busy" role="status">
+            <span class="qi"><IconListChecks size={18} /></span>
+            <span>{quiz.text || tr("Đang đọc câu hỏi…", "Reading the questions…")}</span>
+          </div>
+        )}
       </div>
-      )}
       {!quizMode && status && busy && !items.some((it) => (it.kind === "confirm" || it.kind === "choice") && !it.answered) && <div class="status">{status}</div>}
       <div class={`composer ${quizMode ? "quiz" : ""}`}>
         <div class="box">

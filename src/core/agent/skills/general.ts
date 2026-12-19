@@ -230,7 +230,7 @@ export class GeneralAgentSkill implements Skill {
       if (!calls.length) {
         const text = result.text.trim();
         ctx.emit({ type: "assistant", text });
-        this.transcript.push({ role: "assistant", content: text });
+        this.transcript.push({ role: "assistant", content: text + endNote(snap) });
         return { summary: text };
       }
 
@@ -255,7 +255,7 @@ export class GeneralAgentSkill implements Skill {
       if (ended) {
         // The finish summary is the agent's answer: show it (questions were already shown).
         if (!ended.askedUser) ctx.emit({ type: "assistant", text: ended.summary });
-        this.transcript.push({ role: "assistant", content: ended.summary });
+        this.transcript.push({ role: "assistant", content: ended.summary + endNote(snap) });
         return ended;
       }
     }
@@ -547,8 +547,37 @@ export function compact(messages: Msg[]): Msg[] {
   });
   return messages.map((m, i) => {
     if (m.content === SHOT_MSG && i < lastShot) return { role: m.role, content: "(older screenshot omitted)" };
-    return i < last && m.content.includes("<page>") ? { ...m, content: m.content.replace(/<page>[\s\S]*?<\/page>/g, "<page>(older page state omitted)</page>") } : m;
+    return i < last && m.content.includes("<page>") ? { ...m, content: m.content.replace(/<page>([\s\S]*?)<\/page>/g, (_, page: string) => `<page>(older page; its refs are gone. What it said: ${pageNote(page)})</page>`) } : m;
   });
+}
+
+/** Where the task ended, for the next message in this chat ("go back to that page"): a few tokens. */
+function endNote(snap: MergedSnapshot): string {
+  return snap.url ? `\n\n(Page at the end: ${snap.title.slice(0, 80)} — ${snap.url.slice(0, 120)})` : "";
+}
+
+export const PAGE_NOTE_CHARS = 500;
+
+/**
+ * What an older page said, kept so the agent still knows it (a question, a price, a passage), in a
+ * few hundred characters: title, headings and text; no element list (its refs are gone anyway),
+ * only what was filled in or ticked. Made from the text, the same every turn (cache-friendly).
+ */
+export function pageNote(page: string): string {
+  const out: string[] = [];
+  for (const line of page.split("\n")) {
+    const t = line.trim();
+    if (t.startsWith("Title: ")) out.push(t.slice(7));
+    else if (/^#+ /.test(t)) out.push(t.replace(/^#+ /, ""));
+    else if (t.startsWith("· ")) out.push(t.slice(2));
+    else if (/^\[\d+\] /.test(t) && /\(✓|=/.test(t)) {
+      const name = /"([^"]*)"/.exec(t)?.[1];
+      const value = /=("(?:[^"\\]|\\.)*")/.exec(t)?.[1];
+      if (name || value) out.push(`[${name || ""}${value ? ` = ${value}` : ""}${/✓/.test(t) ? " ✓" : ""}]`);
+    }
+  }
+  const s = out.join(" | ").replace(/\s+/g, " ").trim();
+  return s.length > PAGE_NOTE_CHARS ? s.slice(0, PAGE_NOTE_CHARS - 1) + "…" : s || "nothing readable";
 }
 
 function blobToDataUrl(b: Blob): Promise<string> {

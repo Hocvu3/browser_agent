@@ -7,7 +7,7 @@ import { LLMGateway } from "../llm/gateway";
 import { LLMError, type Msg } from "../llm/types";
 import { ActionExecutor } from "../action/executor";
 import { ProfileRepository } from "../memory/profiles";
-import { StopError, type AgentContext, type AgentEvent, type ChoiceRequest } from "./context";
+import { StopError, type AgentContext, type AgentEvent, type ChoiceRequest, type QuizLog } from "./context";
 import { FormQuizSkill } from "./skills/formquiz";
 import { GeneralAgentSkill } from "./skills/general";
 import { TabBridge } from "./tab-bridge";
@@ -41,6 +41,8 @@ export class AgentOrchestrator {
   private userMessages: string[] = [];
   /** Files attached in this chat, newest last (kept in memory only). */
   private files: Attachment[] = [];
+  /** Quiz screens answered in this chat (kept in memory only). */
+  private quizLog: QuizLog = { host: "", entries: [] };
   private ctrl: AbortController | null = null;
   private bridge: TabBridge | null = null;
 
@@ -70,6 +72,7 @@ export class AgentOrchestrator {
     this.history = [];
     this.userMessages = [];
     this.files = [];
+    this.quizLog = { host: "", entries: [] };
   }
 
   /**
@@ -119,6 +122,7 @@ export class AgentOrchestrator {
       userMessages: this.userMessages,
       attachments,
       chatFiles: this.files,
+      quizLog: this.quizLog,
     };
     const statsFrom = this.llm.stats.length;
     const t0 = performance.now();

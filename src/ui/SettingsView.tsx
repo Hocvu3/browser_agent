@@ -404,6 +404,12 @@ export function SettingsView({ settings, onSave }: { settings: Settings; onSave:
             }}
           />
         </div>
+        <label class="kv">
+          <span title={tr("Gửi kèm ghi chú ngắn của các câu đã giải (tối đa 10), để câu sau hỏi lại câu trước vẫn trả lời được. Tắt nếu quiz không cần, để tiết kiệm token.", "Send short notes of the questions already solved (up to 10), so a question that refers back can be answered. Turn off when a quiz never does, to save tokens.")}>
+            {tr("Nhớ các câu trước", "Remember earlier questions")}
+          </span>
+          <input type="checkbox" class="switch" data-set="quizMemory" checked={s.quizMemory !== false} onChange={(e) => upd({ quizMemory: (e.target as HTMLInputElement).checked })} />
+        </label>
       </details>
 
       <details class="sec">

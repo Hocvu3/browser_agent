@@ -5,6 +5,7 @@ import type { GlobalNode, QuizScreen } from "../../src/core/agent/tab-bridge";
 import type { Command } from "../../src/shared/types";
 import { DEFAULT_SETTINGS } from "../../src/shared/settings";
 import { LLMError } from "../../src/core/llm/types";
+import type { QuizLog } from "../../src/core/agent/context";
 
 const el = (g: number, role: string, name: string, extra: Partial<GlobalNode> = {}) => ({ g, ref: g, frameId: 0, kind: "el", tag: "button", role, name, ...extra }) as GlobalNode;
 
@@ -17,6 +18,10 @@ interface PressOpts {
   textOnly?: "400" | "503";
   /** The provider's model list says the model reads text only. */
   listedTextOnly?: boolean;
+  /** The chat's quiz log (shared across presses). */
+  log?: QuizLog;
+  /** The screen's text the model reads. */
+  text?: string;
 }
 
 /** Models the fake gateway was told refuse pictures (it lives as long as the panel, across presses). */
@@ -27,7 +32,7 @@ function press(nodes: GlobalNode[], replies: string | string[], o: PressOpts = {
   const done: Command[] = [];
   const sent: { images: number; text: string; retryServer?: boolean; total: number }[] = [];
   const list = Array.isArray(replies) ? replies : [replies];
-  const screens = (o.screens || [nodes]).map((ns, i): QuizScreen => ({ url: "https://quiz.test/", title: "Quiz", text: `screen ${i}`, byRef: new Map(ns.map((n) => [n.g, n])), slots: 1, visual: !!o.visual, truncated: false }));
+  const screens = (o.screens || [nodes]).map((ns, i): QuizScreen => ({ url: "https://quiz.test/", title: "Quiz", text: o.text ?? `screen ${i}`, byRef: new Map(ns.map((n) => [n.g, n])), slots: 1, visual: !!o.visual, truncated: false }));
   let reads = 0;
   let calls = 0;
   const ctx = {
@@ -70,6 +75,7 @@ function press(nodes: GlobalNode[], replies: string | string[], o: PressOpts = {
     chatFiles: [],
     attachments: [],
     userMessages: [o.note || ""],
+    quizLog: o.log,
   } as unknown as AgentContext;
   return new FormQuizSkill().run(ctx, o.note || "").then((r) => ({ r, done, sent }));
 }
@@ -197,6 +203,21 @@ describe("quiz press: any other kind of question", () => {
     const { sent, r } = await press([el(1, "radio", "Paris")], '{"pick":[1]}', { visual: true, listedTextOnly: true });
     expect(sent.map((x) => x.images)).toEqual([0]);
     expect(r.summary).toMatch(/không xem được ảnh|could not see them/);
+  });
+});
+
+describe("quiz press: earlier screens", () => {
+  it("a later question sees the earlier screens and their answers; the first one sees none", async () => {
+    const log: QuizLog = { host: "", entries: [] };
+    const q1 = await press([el(1, "radio", "330 m")], '{"pick":[1]}', { log, text: 'The Eiffel Tower: how tall? [1 radio "330 m"]' });
+    expect(q1.sent[0].text).not.toContain("Earlier screens");
+    const q2 = await press([el(7, "textbox", "Answer", { tag: "input" })], '{"ref":7,"t":"330"}', { log, text: 'Type the height from question 1: [7 textbox "Answer"]' });
+    const t = q2.sent[0].text;
+    expect(t).toContain("Earlier screens of this quiz");
+    expect(t).toContain("The Eiffel Tower: how tall?");
+    expect(t).toContain("→ 330 m");
+    // Before this screen, so the start of the request is the same as on the last press.
+    expect(t.indexOf("Earlier screens")).toBeLessThan(t.indexOf("<screen>"));
   });
 });
 
