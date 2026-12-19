@@ -218,6 +218,8 @@ describe("quiz press: earlier screens", () => {
     expect(t).toContain("→ 330 m");
     // Before this screen, so the start of the request is the same as on the last press.
     expect(t.indexOf("Earlier screens")).toBeLessThan(t.indexOf("<screen>"));
+    // The note (in Agent mode the model writes it anew each call) comes after the steady notes.
+    expect(t.indexOf("Earlier screens")).toBeLessThan(t.indexOf("User's note"));
   });
 });
 

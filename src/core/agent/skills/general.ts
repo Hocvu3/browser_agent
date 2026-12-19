@@ -184,7 +184,7 @@ export class GeneralAgentSkill implements Skill {
       try {
         result = await ctx.llm.complete(
           // A fresh screenshot is not retried as is on a server error: it is dropped below instead.
-          { messages: compact(messages), tools: jsonProtocol ? undefined : tools, maxTokens: 2048, temperature: s.temperature, signal: ctx.signal, retryServer: shotAt < 0 },
+          { messages: checkpoint(messages), tools: jsonProtocol ? undefined : tools, maxTokens: 2048, temperature: s.temperature, signal: ctx.signal, retryServer: shotAt < 0 },
           {
             onText: (d) => {
               if (!jsonProtocol) ctx.emit({ type: "assistant_delta", text: d });
@@ -533,9 +533,38 @@ export const AGENT_SHOT_W = 768;
 
 export const SHOT_MSG = "Screenshot of the visible page:";
 
+/** Older page text the history may carry before it is shortened (characters). */
+export const OLD_PAGES_CHARS = 40_000;
+/** Older screenshots the history may carry before they are dropped. */
+export const OLD_SHOTS = 2;
+
+/**
+ * The history as it is sent. Providers cache a request's beginning when it is the same as last
+ * time, so the history only grows at its end: older page states and screenshots stay as they were
+ * (cached, so cheap) until they add up past OLD_PAGES_CHARS / OLD_SHOTS. Then they are all shortened
+ * at once, in place (compact), and the history grows at its end again: one turn without the
+ * cache, instead of every turn (shortening the previous page each turn changed the beginning).
+ */
+export function checkpoint(messages: Msg[]): Msg[] {
+  let lastPage = -1;
+  let lastShot = -1;
+  messages.forEach((m, i) => {
+    if (m.content.includes("<page>")) lastPage = i;
+    if (m.content === SHOT_MSG && m.images?.length) lastShot = i;
+  });
+  let oldChars = 0;
+  let oldShots = 0;
+  messages.forEach((m, i) => {
+    if (i < lastPage) for (const p of m.content.match(/<page>[\s\S]*?<\/page>/g) || []) if (!p.startsWith("<page>(older page")) oldChars += p.length;
+    if (i < lastShot && m.content === SHOT_MSG && m.images?.length) oldShots++;
+  });
+  if (oldChars > OLD_PAGES_CHARS || oldShots > OLD_SHOTS) messages.splice(0, messages.length, ...compact(messages));
+  return messages;
+}
+
 /**
  * Keep only the newest full page state and the newest screenshot; older ones are replaced by a
- * stub. Every request carries the whole history, so an old screenshot left in would be paid for
+ * stub (checkpoint does this, now and then). Every request carries the whole history, so an old screenshot left in would be paid for
  * again on every later turn. Files the user attached are kept.
  */
 export function compact(messages: Msg[]): Msg[] {

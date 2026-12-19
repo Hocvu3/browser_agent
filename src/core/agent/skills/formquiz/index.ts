@@ -227,9 +227,12 @@ async function solve(run: QuizRun, first: QuizScreen): Promise<SkillResult | nul
   /** The screen had pictures the model never saw (no screenshot, or it was refused). */
   const blind = () => screen.visual && !msg.shot;
   // What stays the same from press to press goes first, so providers can cache it.
-  // Earlier screens come after the files and the note and before this screen: the log only grows
-  // at its end, so everything before this screen is the same as on the last press (cacheable).
-  const lead = [files.text ? `Reference material from the user (use it to answer):\n${files.text}` : "", `User's note: ${run.instruction || "Answer every question correctly."}`].filter(Boolean).join("\n\n") + "\n\n" + (memory(ctx) ? renderLog(memory(ctx)!) : "");
+  // Steady first, changing last: files, then the notes of earlier screens (they only grow at
+  // their end), then the note (in Agent mode the model writes it anew each call), then the screen.
+  const lead =
+    (files.text ? `Reference material from the user (use it to answer):\n${files.text}\n\n` : "") +
+    (memory(ctx) ? renderLog(memory(ctx)!) : "") +
+    `User's note: ${run.instruction || "Answer every question correctly."}\n\n`;
   let msg = await screenMessage(run, screen, lead);
   const messages: Msg[] = [
     { role: "system", content: SCREEN_SYSTEM },
