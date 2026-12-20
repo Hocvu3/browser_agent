@@ -84,13 +84,20 @@ describe("bridge pieces", () => {
 describe("bridge end to end", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fa-bridge-"));
 
-  it("says FastAgent isn't connected when Chrome hasn't started the host", async () => {
+  it("says how to install, or that FastAgent isn't connected, when Chrome hasn't started the host", async () => {
     const empty = fs.mkdtempSync(path.join(os.tmpdir(), "fa-bridge-none-"));
-    const a = agent(run(["--mcp"], empty));
-    await a.request("initialize", { protocolVersion: "2025-06-18", clientInfo: { name: "test-agent", version: "1" } });
-    const r = await a.request("tools/call", { name: "page_state", arguments: {} });
-    expect(r.result.isError).toBe(true);
-    expect(r.result.content[0].text).toMatch(/not connected/);
+    const ask = async () => {
+      const a = agent(run(["--mcp"], empty));
+      await a.request("initialize", { protocolVersion: "2025-06-18", clientInfo: { name: "test-agent", version: "1" } });
+      const r = await a.request("tools/call", { name: "page_state", arguments: {} });
+      expect(r.result.isError).toBe(true);
+      return r.result.content[0].text as string;
+    };
+    // Never installed: the command to run, with this file's path in it.
+    expect(await ask()).toMatch(/not installed.*fastagent-bridge\.mjs" install <extension-id>/);
+    // Installed (host manifest present) but the panel hasn't connected.
+    fs.writeFileSync(path.join(empty, "com.fastagent.bridge.json"), "{}");
+    expect(await ask()).toMatch(/not connected/);
   });
 
   it("agent ↔ MCP ↔ pipe ↔ host ↔ Chrome: lists tools, calls one, streams progress, gets the answer", async () => {

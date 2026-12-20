@@ -224,7 +224,8 @@ export function connectHost(client, dir = stateDir()) {
     try {
       info = JSON.parse(fs.readFileSync(path.join(dir, "bridge.json"), "utf8"));
     } catch {
-      return reject(new Error(NOT_RUNNING));
+      // No host manifest in the private folder: the one-time install was never run on this computer.
+      return reject(new Error(fs.existsSync(path.join(dir, `${HOST_NAME}.json`)) ? NOT_RUNNING : NOT_INSTALLED));
     }
     const sock = net.connect(info.pipe);
     const pending = new Map();
@@ -284,6 +285,9 @@ export function connectHost(client, dir = stateDir()) {
 
 const NOT_RUNNING =
   "FastAgent is not connected. In Chrome: open the FastAgent panel (toolbar button or Alt+Shift+F), then Settings → Agents → turn on \"Let other agents use FastAgent\". Then call the tool again.";
+
+// "node" rather than process.execPath: an app may run this file with a Node of its own that Chrome can't start.
+const NOT_INSTALLED = `The FastAgent bridge is not installed on this computer yet. Ask the user to run this once in a terminal (Node.js 18+):  node "${fileURLToPath(import.meta.url)}" install <extension-id>  (the id is in FastAgent → Settings → Agents), then turn on "Let other agents use FastAgent" on that page, and call the tool again.`;
 
 /** Handles MCP JSON-RPC messages; `send` writes one message. Exported so the tests can drive it. */
 export function mcpServer(send, { dir = stateDir() } = {}) {

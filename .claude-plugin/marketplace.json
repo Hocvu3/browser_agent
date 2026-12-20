@@ -1,0 +1,15 @@
+{
+  "name": "fastagent",
+  "owner": { "name": "Hocvu3" },
+  "metadata": {
+    "description": "FastAgent: let Claude Code use your own Chrome (your logins, your model) through the FastAgent extension."
+  },
+  "plugins": [
+    {
+      "name": "fastagent",
+      "source": "./integrations/claude-code",
+      "description": "Browser tools from the FastAgent Chrome extension: hand a whole web task to FastAgent, read a page, or click and type in it. Needs the extension and a one-time bridge install.",
+      "category": "browser"
+    }
+  ]
+}

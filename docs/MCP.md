@@ -57,7 +57,20 @@ Lệnh này:
 
 Dùng đúng đường dẫn bước 2 in ra (ví dụ dưới là Windows; `<bạn>` là tên user Windows).
 
-**Claude Code**
+**Claude Code — cách nhanh: plugin.** Plugin gồm sẵn MCP server và hai skill: `fastagent:browser` (khi nào và cách giao việc trình duyệt cho FastAgent) và `fastagent:setup` (Claude hướng dẫn và chạy bước 2 giúp bạn). Trong Claude Code:
+
+```
+/plugin marketplace add Hocvu3/browser_agent
+/plugin install fastagent@fastagent
+```
+
+Hoặc gộp một lệnh (Claude Code 2.1.275+): `/plugin install fastagent --marketplace Hocvu3/browser_agent`. Ngoài terminal: `claude plugin marketplace add Hocvu3/browser_agent` rồi `claude plugin install fastagent@fastagent`.
+
+- Repo còn **private**: chỉ tài khoản GitHub có quyền đọc repo cài được (Claude Code clone bằng git của bạn). Hoặc thêm marketplace từ thư mục dự án: `/plugin marketplace add D:\VMO\browser_agent`.
+- Plugin chạy bridge bằng `node` trên PATH. Bước 2 vẫn phải làm một lần trên máy (hoặc gõ `/fastagent:setup`). Bỏ qua phần cấu hình Claude Code mà bước 2 in ra: plugin đã thêm server `fastagent` rồi, thêm nữa sẽ thành hai server.
+- Cập nhật: `/plugin marketplace update fastagent`. Bridge trong plugin đổi protocol thì chạy lại bước 2.
+
+**Claude Code — cấu hình tay** (không dùng plugin):
 
 ```powershell
 claude mcp add fastagent -- "C:\Program Files\nodejs\node.exe" "C:\Users\<bạn>\AppData\Local\FastAgent\fastagent-bridge.mjs" --mcp

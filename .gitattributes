@@ -1,2 +1,3 @@
 # The bridge starts with a #! line: keep LF so Node and the test runner read it the same on every OS.
 bridge/*.mjs text eol=lf
+integrations/**/*.mjs text eol=lf

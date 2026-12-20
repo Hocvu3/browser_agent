@@ -1,0 +1,10 @@
+{
+  "name": "fastagent",
+  "version": "0.2.0",
+  "description": "Browser tools from the FastAgent Chrome extension: hand a whole web task to FastAgent (it runs in your own Chrome with your own model), read a page, or click and type in it.",
+  "author": { "name": "Hocvu3" },
+  "homepage": "https://github.com/Hocvu3/browser_agent/blob/main/docs/MCP.md",
+  "repository": "https://github.com/Hocvu3/browser_agent",
+  "license": "MIT",
+  "keywords": ["browser", "chrome", "mcp", "automation", "fastagent"]
+}
