@@ -3,7 +3,8 @@ import { loadSettings, onSettingsChanged, saveSettings, type Settings } from "..
 import { Chat } from "./Chat";
 import { HistoryView } from "./HistoryView";
 import { IconBack, IconHistory, IconPlus, IconSettings, IconZap } from "./icons";
-import { newSessionId, type Session } from "./sessions";
+import { newSessionId, sessions, type Session } from "./sessions";
+import { notePanel, takeReopen } from "./reopen";
 import { SettingsView } from "./SettingsView";
 import { followTheme } from "./theme";
 import { setLang, tr } from "../shared/i18n";
@@ -23,6 +24,14 @@ export function App({ initialView = "chat", standalone = false }: { initialView?
     return onSettingsChanged(setSettings);
   }, []);
   useEffect(() => (settings ? followTheme(settings.theme, standalone) : undefined), [settings?.theme]);
+  // Back where the user was after the panel reloaded itself (a permission that needs a fresh page).
+  useEffect(() => {
+    const r = takeReopen();
+    if (!r) return;
+    setView(r.view);
+    if (r.sessionId) void sessions.get(r.sessionId).then((s) => s && setSession(s));
+  }, []);
+  useEffect(() => notePanel({ sessionId: session.id, busy }), [session.id, busy]);
 
   if (!settings) return null;
   const patch = async (p: Partial<Settings>) => {

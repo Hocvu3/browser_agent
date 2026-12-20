@@ -6,6 +6,7 @@ import { useEffect, useState } from "preact/hooks";
 import { askPermission, hostLink, type LinkState } from "../core/mcp/host-link";
 import { tr } from "../shared/i18n";
 import { IconCheck, IconCopy, IconRefresh } from "./icons";
+import { reloadPanel } from "./reopen";
 
 const inPanel = () => !location.pathname.includes("options");
 
@@ -45,7 +46,7 @@ function statusLine(st: LinkState): { kind: "ok" | "warn" | "bad" | "idle"; text
       return { kind: "bad", text: tr("Bridge đã cài nhưng cho một extension id khác. Chạy lại lệnh ở bước 1 (id đã điền sẵn) rồi bấm Thử lại.", "The bridge is installed for another extension id. Run the step 1 command again (the id is filled in), then press Retry.") };
     case "no-permission":
       return st.detail === "reload"
-        ? { kind: "warn", text: tr("Đã cấp quyền. Đóng rồi mở lại panel để bắt đầu.", "Permission granted. Close and reopen the panel to start.") }
+        ? { kind: "warn", text: tr("Đã cấp quyền. Panel cần nạp lại một lần để bắt đầu.", "Permission granted. The panel needs to reload once to start.") }
         : { kind: "warn", text: tr("Cần quyền nói chuyện với chương trình trên máy (nativeMessaging): bật lại công tắc ở trên.", "Needs permission to talk to a program on this computer (nativeMessaging): turn the switch above on again.") };
     case "error":
       return { kind: "bad", text: `${tr("Bridge dừng", "The bridge stopped")}: ${st.detail || ""}` };
@@ -82,6 +83,9 @@ export function AgentsView({ enabled, onEnabled }: { enabled: boolean; onEnabled
                   return;
                 }
                 onEnabled(on);
+                // Just granted: the panel only gets the API on a fresh page. Reload by itself (the
+                // setting is saved first), back to this chat and this page.
+                if (on && panel && !chrome.runtime.connectNative) setTimeout(() => reloadPanel("settings"), 1200);
               }}
             />
           </span>
@@ -94,6 +98,13 @@ export function AgentsView({ enabled, onEnabled }: { enabled: boolean; onEnabled
                 {panel ? line.text : tr("Kết nối chạy trong panel FastAgent: mở panel (nút trên thanh công cụ hoặc Alt+Shift+F) để agent dùng được.", "The connection runs in the FastAgent panel: open the panel (toolbar button or Alt+Shift+F) for agents to use it.")}
               </span>
             </span>
+            {panel && st.status === "no-permission" && st.detail === "reload" && (
+              <span class="r-c">
+                <button class="add-btn" onClick={() => reloadPanel("settings") || alert(tr("Đang chạy một task: dừng nó trước rồi nạp lại.", "A task is running: stop it first, then reload."))}>
+                  <IconRefresh size={13} /> {tr("Nạp lại panel", "Reload panel")}
+                </button>
+              </span>
+            )}
             {panel && (st.status === "not-installed" || st.status === "forbidden" || st.status === "error") && (
               <span class="r-c">
                 <button class="add-btn" onClick={() => void hostLink.reconnect()}>
