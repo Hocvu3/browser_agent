@@ -1,10 +1,13 @@
 {
   "name": "fastagent-mcp",
-  "version": "0.1.0",
-  "description": "Use FastAgent in your own Chrome from other agents (Claude Code, Cursor, Codex…) over MCP.",
+  "version": "0.2.0",
+  "description": "Use FastAgent (an AI agent in your own Chrome, with your own model) from Claude Code, Cursor, Codex, Kilo Code, Claude Desktop… over MCP.",
   "type": "module",
   "bin": { "fastagent-mcp": "fastagent-bridge.mjs" },
-  "files": ["fastagent-bridge.mjs"],
+  "files": ["fastagent-bridge.mjs", "README.md"],
   "engines": { "node": ">=18" },
+  "keywords": ["mcp", "model-context-protocol", "browser", "chrome", "agent", "claude-code", "cursor", "fastagent"],
+  "repository": { "type": "git", "url": "git+https://github.com/Hocvu3/browser_agent.git", "directory": "bridge" },
+  "homepage": "https://github.com/Hocvu3/browser_agent/blob/main/docs/MCP.md",
   "license": "MIT"
 }

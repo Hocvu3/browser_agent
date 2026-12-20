@@ -155,3 +155,40 @@ describe("bridge end to end", () => {
     expect(heard).toBe(false);
   });
 });
+
+describe("bridge over HTTP (for agents that only take a URL)", () => {
+  it("needs the token, refuses other origins, and runs a session through to Chrome", async () => {
+    const d = fs.mkdtempSync(path.join(os.tmpdir(), "fa-bridge-http-"));
+    const c = chrome(run([], d));
+    await c.next((m) => m.type === "hello");
+    const web = run(["--http", "--port", "0"], d);
+    const url = await new Promise<string>((resolve) => web.stdout.on("data", (b: Buffer) => {
+      const m = /(http:\/\/127\.0\.0\.1:\d+\/mcp)/.exec(b.toString());
+      if (m) resolve(m[1]);
+    }));
+    const token = fs.readFileSync(path.join(d, "http-token"), "utf8").trim();
+    const post = (body: unknown, headers: Record<string, string> = {}) =>
+      fetch(url, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}`, ...headers }, body: JSON.stringify(body) });
+
+    expect((await fetch(url, { method: "POST", body: "{}" })).status).toBe(401);
+    expect((await post({}, { Origin: "https://evil.example" })).status).toBe(403);
+
+    const init = await post({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", clientInfo: { name: "web-agent" } } });
+    const sid = init.headers.get("mcp-session-id")!;
+    expect(sid).toMatch(/^[0-9a-f]{32}$/);
+    expect((await init.json()).result.serverInfo.name).toBe("fastagent");
+
+    // Without the session: refused.
+    expect((await post({ jsonrpc: "2.0", id: 2, method: "tools/list" })).status).toBe(404);
+
+    const listing = post({ jsonrpc: "2.0", id: 2, method: "tools/list" }, { "Mcp-Session-Id": sid });
+    const asked = await c.next((m) => m.type === "list");
+    c.send({ type: "result", conn: asked.conn, id: asked.id, ok: true, text: "", tools: [{ name: "fastagent_run", description: "d", inputSchema: {} }] });
+    expect((await (await listing).json()).result.tools[0].name).toBe("fastagent_run");
+
+    const calling = post({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "read_text", arguments: {} } }, { "Mcp-Session-Id": sid });
+    const call = await c.next((m) => m.type === "call" && m.tool === "read_text");
+    c.send({ type: "result", conn: call.conn, id: call.id, ok: true, text: "Page text" });
+    expect((await (await calling).json()).result).toEqual({ content: [{ type: "text", text: "Page text" }], isError: false });
+  });
+});

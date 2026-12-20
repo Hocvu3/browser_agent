@@ -17,6 +17,7 @@
 
 import crypto from "node:crypto";
 import fs from "node:fs";
+import http from "node:http";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
@@ -372,6 +373,104 @@ function runMcp() {
 }
 
 // ---------------------------------------------------------------------------------------------
+// MCP over HTTP (Streamable HTTP, JSON replies) on 127.0.0.1, for agents that only take a URL.
+// A bearer token from the private folder is required, and other origins are refused (a web page
+// can't use it, even through DNS rebinding). Each client gets a session (Mcp-Session-Id).
+// ---------------------------------------------------------------------------------------------
+
+/** The bearer token of the HTTP mode, made once and kept in the private folder. */
+export function httpToken(dir = stateDir()) {
+  ensureDir(dir);
+  const file = path.join(dir, "http-token");
+  try {
+    const t = fs.readFileSync(file, "utf8").trim();
+    if (t.length >= 32) return t;
+  } catch {
+    /* first run */
+  }
+  const t = crypto.randomBytes(24).toString("hex");
+  fs.writeFileSync(file, t, { mode: 0o600 });
+  return t;
+}
+
+const LOCAL_ORIGIN = /^(https?|vscode-webview|vscode-file):\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i;
+
+export function runHttp({ port = 3939, dir = stateDir(), onListening } = {}) {
+  const token = httpToken(dir);
+  const sessions = new Map(); // id → { handle, waiting: Map<rpc id, resolve> }
+  const newSession = () => {
+    const waiting = new Map();
+    const handle = mcpServer((m) => {
+      const done = m.id != null && waiting.get(m.id);
+      if (done) {
+        waiting.delete(m.id);
+        done(m);
+      }
+      // Progress notifications have no stream to go to in JSON mode: dropped.
+    }, { dir });
+    return { handle, waiting };
+  };
+  const answer = (res, code, body, headers = {}) => {
+    res.writeHead(code, { "Content-Type": "application/json", ...headers });
+    res.end(body == null ? "" : JSON.stringify(body));
+  };
+  const server = http.createServer((req, res) => {
+    const origin = req.headers.origin;
+    if (origin && !LOCAL_ORIGIN.test(origin)) return answer(res, 403, { error: "origin not allowed" });
+    const auth = String(req.headers.authorization || "");
+    if (!same(auth.replace(/^Bearer\s+/i, ""), token)) return answer(res, 401, { error: "missing or wrong bearer token" });
+    if ((req.url || "").split("?")[0] !== "/mcp") return answer(res, 404, { error: "not found" });
+    const sid = String(req.headers["mcp-session-id"] || "");
+    if (req.method === "DELETE") {
+      sessions.delete(sid);
+      return answer(res, 200, null);
+    }
+    if (req.method !== "POST") return answer(res, 405, { error: "POST only (no server-sent stream)" }, { Allow: "POST, DELETE" });
+    let size = 0;
+    const chunks = [];
+    req.on("data", (c) => {
+      size += c.length;
+      if (size > LINE_MAX) req.destroy();
+      else chunks.push(c);
+    });
+    req.on("end", async () => {
+      let body;
+      try {
+        body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+      } catch {
+        return answer(res, 400, { jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } });
+      }
+      const batch = Array.isArray(body) ? body : [body];
+      const initializing = batch.some((m) => m?.method === "initialize");
+      let id = sid;
+      if (initializing) {
+        id = crypto.randomBytes(16).toString("hex");
+        sessions.set(id, newSession());
+      }
+      const session = sessions.get(id);
+      if (!session) return answer(res, 404, { jsonrpc: "2.0", id: null, error: { code: -32001, message: "Unknown or missing Mcp-Session-Id: initialize first" } });
+      const replies = batch.map((m) =>
+        m?.id != null && m?.method
+          ? new Promise((resolve) => {
+              session.waiting.set(m.id, resolve);
+              void session.handle(m);
+            })
+          : (void session.handle(m), null),
+      );
+      const out = (await Promise.all(replies)).filter(Boolean);
+      const headers = initializing ? { "Mcp-Session-Id": id } : {};
+      if (!out.length) return answer(res, 202, null, headers);
+      answer(res, 200, Array.isArray(body) ? out : out[0], headers);
+    });
+  });
+  server.listen(port, "127.0.0.1", () => {
+    const actual = server.address().port;
+    onListening?.(actual, token);
+  });
+  return server;
+}
+
+// ---------------------------------------------------------------------------------------------
 // Install: register the host with Chrome / Edge for this user
 // ---------------------------------------------------------------------------------------------
 
@@ -441,12 +540,34 @@ function install(ids) {
       /* that browser isn't there */
     }
   }
-  console.log(`FastAgent bridge installed for: ${done.join(", ") || "(no browser found)"}`);
+  console.log(`FastAgent bridge ${VERSION} installed for: ${done.join(", ") || "(no browser found)"}`);
   console.log(`Files: ${dir}`);
-  console.log("\nAdd this MCP server to your agent:");
-  console.log(JSON.stringify({ mcpServers: { fastagent: { command: node, args: [target, "--mcp"] } } }, null, 2));
-  console.log(`\nClaude Code:  claude mcp add fastagent -- "${node}" "${target}" --mcp`);
+  console.log(`\n${agentConfigs(node, target)}`);
   console.log("\nThen in Chrome: FastAgent → Settings → Agents → turn on \"Let other agents use FastAgent\".");
+}
+
+/** How to add FastAgent to each agent, with this computer's paths filled in. */
+export function agentConfigs(node, target) {
+  const json = (o) => JSON.stringify(o, null, 2);
+  const std = { mcpServers: { fastagent: { command: node, args: [target, "--mcp"] } } };
+  const tomlStr = (x) => `'${x}'`;
+  return [
+    "Add FastAgent to your agent:",
+    "",
+    "• Claude Code:",
+    `  claude mcp add --scope user fastagent -- "${node}" "${target}" --mcp`,
+    "",
+    "• Cursor (~/.cursor/mcp.json), Claude Desktop (claude_desktop_config.json), Windsurf, others:",
+    json(std),
+    "",
+    "• Kilo Code (~/.config/kilo/kilo.jsonc, at the top level; the timeout matters):",
+    json({ mcp: { fastagent: { type: "local", command: [node, target, "--mcp"], enabled: true, timeout: 600000 } } }),
+    "",
+    "• Codex CLI (~/.codex/config.toml):",
+    `  [mcp_servers.fastagent]\n  command = ${tomlStr(node)}\n  args = [${tomlStr(target)}, '--mcp']`,
+    "",
+    "• Agents that only take a remote (HTTP) MCP server: run  node \"" + target + "\" --http  and use the URL and token it prints.",
+  ].join("\n");
 }
 
 function uninstall() {
@@ -477,6 +598,18 @@ if (isMain) {
   if (cmd === "install") install(rest);
   else if (cmd === "uninstall") uninstall();
   else if (cmd === "--mcp" || cmd === "mcp") runMcp();
+  else if (cmd === "--http" || cmd === "http") {
+    const i = rest.indexOf("--port");
+    const port = i >= 0 ? Number(rest[i + 1]) : 3939;
+    runHttp({
+      port: Number.isFinite(port) ? port : 3939,
+      onListening: (p, token) => {
+        console.log(`FastAgent MCP over HTTP: http://127.0.0.1:${p}/mcp`);
+        console.log(`Header: Authorization: Bearer ${token}`);
+        console.log("Keep this window open while agents use it (Ctrl+C to stop).");
+      },
+    });
+  }
   else if (cmd === "--version") console.log(VERSION);
   // Chrome starts the host with the caller's origin as the first argument (and a window handle on Windows).
   else runHost();
