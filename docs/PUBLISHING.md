@@ -90,7 +90,7 @@ Bấm **Submit for review**. Extension có quyền `debugger` và `<all_urls>` t
 
 ### Tự động bằng CI (tuỳ chọn)
 
-Workflow `.github/workflows/release.yml` chạy khi push tag `v*`: build, zip, rồi `wxt submit`. Workflow dùng Chrome Web Store API v2 với service account. Cần chuẩn bị:
+Workflow `.github/workflows/release.yml` chạy khi push tag `v*`: build, đóng gói `fastagent-<version>-chrome.zip` và `fastagent-<bridge>.mcpb`, đính kèm vào **GitHub Release** của tag đó (tự tạo nếu chưa có). Chỉ khi đã có các secret dưới đây, nó mới nộp tiếp lên Chrome Web Store bằng `wxt submit` (API v2, service account); chưa có thì bỏ qua bước này. Để nộp lên store, cần chuẩn bị:
 
 1. Tạo **service account** trong Google Cloud, bật **Chrome Web Store API**, rồi thêm email của service account vào Developer Dashboard → Account → Service accounts.
 2. Thêm vào **GitHub Secrets**: `CHROME_EXTENSION_ID` (ID item sau lần nộp đầu), `CHROME_PUBLISHER_ID`, `CHROME_SA_EMAIL`, `CHROME_SA_PRIVATE_KEY`.

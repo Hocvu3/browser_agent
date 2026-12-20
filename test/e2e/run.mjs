@@ -18,11 +18,12 @@ const REAL = process.env.LLM === "9router";
 
 // Quiz mode: the harness plays the user. It brings up each question (Next, Check, Continue… on the
 // site), presses "Giải câu này", and the extension only answers what is on screen.
-//   flow: "solve" | { wait: ms } | { reload: true } | { expect: quiz line kind } | { click: selector, shadow?: selector inside its shadow root } | { text: button label }
+//   flow: "solve" | { wait: ms } | { reload: true } | { scroll: "bottom" } | { expect: quiz line kind } | { click: selector, shadow?: selector inside its shadow root } | { text: button label }
 //   calls: model calls in all (one per screen; an empty screen is asked again only if it changed)
 const solveEach = (n, ...between) => Array.from({ length: n }, () => ["solve", ...between]).flat();
 const CASES = [
-  { site: "forms-aria.html", task: "Tên tôi là Nguyen Van A.", mode: "quiz", flow: ["solve"], calls: 1, min: 6 },
+  // A long form: Quiz reads what is on screen (and a little around it), so the user scrolls on and solves again.
+  { site: "forms-aria.html", task: "Tên tôi là Nguyen Van A.", mode: "quiz", flow: ["solve", { scroll: "bottom" }, { wait: 300 }, "solve"], calls: 2, min: 6 },
   { site: "native-paged.html", task: "", mode: "quiz", flow: ["solve", { click: "#next" }, { wait: 300 }, "solve"], calls: 2, min: 6 },
   // Single choices move on by themselves; the multi-choice and the text question need OK.
   {
@@ -244,6 +245,7 @@ async function runQuiz(c, page, ui) {
     } else if (step.expect) {
       if (last !== step.expect) ok = false;
     } else if (step.wait) await page.waitForTimeout(step.wait);
+    else if (step.scroll) await frame().evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
     else if (step.reload) await page.reload({ waitUntil: "load" });
     else
       await frame().evaluate((st) => {

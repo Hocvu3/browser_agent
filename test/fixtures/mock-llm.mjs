@@ -20,9 +20,19 @@ const explain = (user) => /User's note:[^\n]*(giải thích|explain)/i.test(user
 function solveScreen(user) {
   const out = onlyTell(user) ? [{ fill: false }] : [];
   const screen = (/<screen>([\s\S]*)<\/screen>/.exec(user) || [, user])[1];
+  const lines = screen.split("\n");
   for (const [re, want] of CORRECT) {
-    if (!re.test(screen)) continue;
-    const refs = [...screen.matchAll(/\[(\d+) [\w-]+ "([^"]*)"/g)].filter((m) => want.includes(m[2].trim())).map((m) => Number(m[1]));
+    // Like a reader: a question's answers are what follows it, up to the next question.
+    const at = lines.findIndex((l) => re.test(l));
+    if (at < 0) continue;
+    let end = at + 1;
+    while (end < lines.length && !CORRECT.some(([q]) => q.test(lines[end]))) end++;
+    const block = lines.slice(at + 1, end);
+    const inline = lines[at].replace(re, ""); // elements on the question's own line
+    // "b. Hà Nội" and "B Hà Nội" count as "Hà Nội" (a lone "C" stays "C").
+    const refs = [...(inline + "\n" + block.join("\n")).matchAll(/\[(\d+) [\w-]+ "([^"]*)"/g)]
+      .filter((m) => want.includes(m[2].trim().replace(/^[a-z](?:[.)]\s*|\s+)(?=\S)/i, "")))
+      .map((m) => Number(m[1]));
     if (refs.length) out.push({ pick: refs });
   }
   for (const m of screen.matchAll(/\[(\d+) textbox "([^"]*)"/g)) out.push({ ref: Number(m[1]), t: "Nguyen Van A" });
@@ -160,6 +170,7 @@ export function startMockLLM(port = 5199) {
       await new Promise((r) => setTimeout(r, 40)); // simulated TTFT
       if (/question\(s\) on the user's screen/.test(sys)) {
         const text = solveScreen(typeof user === "string" ? user : "");
+        if (process.env.DEBUG_MOCK) console.error("MOCK quiz user:\n" + user + "\nMOCK quiz answer:\n" + text);
         for (const line of text.split("\n")) send({ content: line + "\n" });
         send({}, "stop");
       } else {

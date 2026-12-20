@@ -1,12 +1,23 @@
-name: Release to Chrome Web Store
+name: Release
+# Push a tag v* (e.g. v0.1.1): builds the extension zip and the Claude Desktop extension, attaches
+# them to the GitHub Release of that tag (made if missing), and submits to the Chrome Web Store when
+# its secrets are set (see docs/PUBLISHING.md).
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   release:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    env:
+      CHROME_EXTENSION_ID: ${{ secrets.CHROME_EXTENSION_ID }}
+      CHROME_PUBLISHER_ID: ${{ secrets.CHROME_PUBLISHER_ID }}
+      CHROME_SA_EMAIL: ${{ secrets.CHROME_SA_EMAIL }}
+      CHROME_SA_PRIVATE_KEY: ${{ secrets.CHROME_SA_PRIVATE_KEY }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -15,8 +26,22 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run compile && npm test
-      - run: npm run zip
-      - name: Submit
+      - run: npm run zip && npm run mcpb
+
+      - name: GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          files=$(ls .output/*-chrome.zip .output/*.mcpb)
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" $files --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" $files --title "FastAgent ${GITHUB_REF_NAME#v}" --generate-notes
+          fi
+
+      - name: Submit to Chrome Web Store
+        if: env.CHROME_EXTENSION_ID != ''
         run: |
           npx wxt submit \
             --chrome-api-version v2 \
@@ -25,8 +50,3 @@ jobs:
             --chrome-publisher-id "$CHROME_PUBLISHER_ID" \
             --chrome-service-account-client-email "$CHROME_SA_EMAIL" \
             --chrome-service-account-private-key "$CHROME_SA_PRIVATE_KEY"
-        env:
-          CHROME_EXTENSION_ID: ${{ secrets.CHROME_EXTENSION_ID }}
-          CHROME_PUBLISHER_ID: ${{ secrets.CHROME_PUBLISHER_ID }}
-          CHROME_SA_EMAIL: ${{ secrets.CHROME_SA_EMAIL }}
-          CHROME_SA_PRIVATE_KEY: ${{ secrets.CHROME_SA_PRIVATE_KEY }}
