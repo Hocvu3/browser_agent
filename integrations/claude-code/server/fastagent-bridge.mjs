@@ -25,7 +25,7 @@ import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 export const HOST_NAME = "com.fastagent.bridge";
-export const VERSION = "0.2.0";
+export const VERSION = "0.2.1";
 /** Must match BRIDGE_PROTOCOL in the extension (src/core/mcp/host-link.ts). */
 export const PROTOCOL = 2;
 const WIN = process.platform === "win32";
@@ -185,7 +185,8 @@ export function runHost({ stdin = process.stdin, stdout = process.stdout, dir = 
   server.listen(pipe, () => {
     if (!WIN) fs.chmodSync(pipe, 0o600);
     fs.writeFileSync(path.join(dir, "bridge.json"), JSON.stringify({ pipe, token, pid: process.pid, protocol: PROTOCOL, version: VERSION }), { mode: 0o600 });
-    toChrome({ type: "hello", version: VERSION, protocol: PROTOCOL });
+    // Where this host runs from: the panel fills these into the setup commands and the Cursor link.
+    toChrome({ type: "hello", version: VERSION, protocol: PROTOCOL, node: process.execPath, script: fileURLToPath(import.meta.url) });
   });
 
   const reader = new NativeReader();
@@ -550,6 +551,12 @@ function install(ids) {
   console.log("\nThen in Chrome: FastAgent → Settings → MCP → turn on \"Let other agents use FastAgent\".");
 }
 
+/** Cursor's one-click install link (cursor://…/mcp/install?name=…&config=<base64 of the server entry>). */
+export function cursorLink(node, target) {
+  const config = Buffer.from(JSON.stringify({ command: node, args: [target, "--mcp"] })).toString("base64");
+  return `cursor://anysphere.cursor-deeplink/mcp/install?name=fastagent&config=${config}`;
+}
+
 /** How to add FastAgent to each agent, with this computer's paths filled in. */
 export function agentConfigs(node, target) {
   const json = (o) => JSON.stringify(o, null, 2);
@@ -561,7 +568,10 @@ export function agentConfigs(node, target) {
     "• Claude Code:",
     `  claude mcp add --scope user fastagent -- "${node}" "${target}" --mcp`,
     "",
-    "• Cursor (~/.cursor/mcp.json), Claude Desktop (claude_desktop_config.json), Windsurf, others:",
+    "• Cursor: open this link (or paste the JSON below into ~/.cursor/mcp.json):",
+    `  ${cursorLink(node, target)}`,
+    "",
+    "• Claude Desktop (claude_desktop_config.json), Windsurf, others:",
     json(std),
     "",
     "• Kilo Code (~/.config/kilo/kilo.jsonc, at the top level; the timeout matters):",

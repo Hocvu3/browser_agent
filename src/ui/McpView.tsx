@@ -3,13 +3,19 @@
 // commands to set it up (with this extension's id filled in), who is connected and their calls.
 
 import { useEffect, useState } from "preact/hooks";
-import { askPermission, hostLink, type LinkState } from "../core/mcp/host-link";
+import { askPermission, hostLink, type BridgePaths, type LinkState } from "../core/mcp/host-link";
 import { tr } from "../shared/i18n";
 import { IconCheck, IconCopy, IconRefresh } from "./icons";
 import { reloadPanel } from "./reopen";
 import { Segmented } from "./Dropdown";
 
 const inPanel = () => !location.pathname.includes("options");
+
+/** Cursor's one-click install link: the server entry as base64 (same as the bridge's cursorLink). */
+function cursorLink(p: BridgePaths): string {
+  const json = JSON.stringify({ command: p.node, args: [p.script, "--mcp"] });
+  return `cursor://anysphere.cursor-deeplink/mcp/install?name=fastagent&config=${btoa(String.fromCharCode(...new TextEncoder().encode(json)))}`;
+}
 
 function Copy({ text, label }: { text: string; label?: string }) {
   const [done, setDone] = useState(false);
@@ -62,6 +68,7 @@ export function McpView({ enabled, onEnabled, trusted, onTrusted, workspace, onW
   const id = chrome.runtime?.id || "<extension-id>";
   const line = statusLine(st);
   const panel = inPanel();
+  const paths = st.bridgePaths;
 
   return (
     <>
@@ -172,13 +179,29 @@ export function McpView({ enabled, onEnabled, trusted, onTrusted, workspace, onW
         <div class="r-l">{tr("Cài đặt (một lần)", "Setup (once)")}</div>
         <ol>
           <li>
-            {tr("Cài bridge: mở terminal ở thư mục dự án FastAgent và chạy (cần Node 18+):", "Install the bridge: open a terminal in the FastAgent project folder and run (Node 18+):")}
+            {tr("Cài bridge (cần Node 18+). Ở thư mục dự án FastAgent:", "Install the bridge (Node 18+). In the FastAgent project folder:")}
             <Copy text={`node bridge/fastagent-bridge.mjs install ${id}`} />
-            <span class="hint">{tr("Lệnh in ra đường dẫn và cấu hình MCP cần dán ở bước 2. ID của FastAgent này:", "It prints the paths and the MCP config for step 2. This FastAgent's id:")} <code>{id}</code></span>
+            {tr("Hoặc ở bất kỳ đâu, không cần mã nguồn:", "Or anywhere, without the source:")}
+            <Copy text={`npx -y fastagent-mcp install ${id}`} />
+            <span class="hint">{tr("ID của FastAgent này:", "This FastAgent's id:")} <code>{id}</code></span>
           </li>
           <li>
-            {tr("Thêm FastAgent vào agent của bạn, theo lệnh mà bước 1 in ra. Với Claude Code:", "Add FastAgent to your agent, as step 1 prints. For Claude Code:")}
-            <Copy text={`claude mcp add fastagent -- node "${tr("<thư mục bước 1 in ra>", "<folder step 1 prints>")}/fastagent-bridge.mjs" --mcp`} />
+            {tr("Thêm FastAgent vào agent của bạn.", "Add FastAgent to your agent.")}
+            <div class="sub-h">Claude Code</div>
+            <Copy text="/plugin install fastagent --marketplace Hocvu3/browser_agent" />
+            {paths ? (
+              <>
+                <span class="hint">{tr("Hoặc không dùng plugin:", "Or without the plugin:")}</span>
+                <Copy text={`claude mcp add --scope user fastagent -- "${paths.node}" "${paths.script}" --mcp`} />
+                <div class="sub-h">Cursor</div>
+                <a class="add-btn link-btn" href={cursorLink(paths)}>{tr("Thêm vào Cursor", "Add to Cursor")}</a>
+                <div class="sub-h">{tr("Claude Desktop, Windsurf, Kilo, khác", "Claude Desktop, Windsurf, Kilo, others")}</div>
+                <Copy text={JSON.stringify({ mcpServers: { fastagent: { command: paths.node, args: [paths.script, "--mcp"] } } })} />
+                <span class="hint">{tr("Đường dẫn lấy từ bridge đã cài trên máy này. Kilo, Codex: dùng cấu hình mà lệnh ở bước 1 in ra.", "Paths from the bridge installed on this computer. Kilo, Codex: use the config step 1 prints.")}</span>
+              </>
+            ) : (
+              <span class="hint">{tr("Agent khác: dùng cấu hình mà lệnh ở bước 1 in ra. Khi bridge đã kết nối một lần, ở đây có sẵn lệnh, nút Thêm vào Cursor và cấu hình với đường dẫn của máy này.", "Other agents: use the config step 1 prints. Once the bridge has connected, the commands, an Add to Cursor button and the config with this computer's paths show up here.")}</span>
+            )}
           </li>
           <li>{tr("Bật công tắc ở trên và giữ panel FastAgent mở. Lần đầu agent gọi, bấm Cho phép trên thẻ trong chat.", "Turn the switch above on and keep the FastAgent panel open. When an agent first calls, press Allow on the card in the chat.")}</li>
         </ol>

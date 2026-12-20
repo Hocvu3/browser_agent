@@ -16,7 +16,7 @@ Nothing runs on a server: this is one file, no dependencies, Node 18+.
 2. Register the bridge with Chrome / Edge (once):
 
    ```sh
-   npx fastagent-mcp install <extension-id>
+   npx -y fastagent-mcp install <extension-id>
    ```
 
    It copies the bridge to a folder of your own (`%LOCALAPPDATA%\FastAgent` or `~/.fastagent`), registers it for Chrome, Edge and Chromium, and **prints the config for each agent** with your paths filled in.
@@ -26,6 +26,8 @@ Nothing runs on a server: this is one file, no dependencies, Node 18+.
    ```sh
    claude mcp add --scope user fastagent -- node "<folder>/fastagent-bridge.mjs" --mcp
    ```
+
+   Cursor: open the `cursor://` link it prints (or press **Add to Cursor** in FastAgent → Settings → MCP). Claude Code also has a plugin: `/plugin install fastagent --marketplace Hocvu3/browser_agent`.
 
 The first time an agent connects, FastAgent shows a card in its chat: **Allow**, **Always allow**, or **Decline**.
 

@@ -1,6 +1,6 @@
 {
   "name": "fastagent-mcp",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Use FastAgent (an AI agent in your own Chrome, with your own model) from Claude Code, Cursor, Codex, Kilo Code, Claude Desktop… over MCP.",
   "type": "module",
   "bin": { "fastagent-mcp": "fastagent-bridge.mjs" },

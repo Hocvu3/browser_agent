@@ -82,6 +82,10 @@ Kiểm tra: `claude mcp list` (fastagent ✓ Connected), hoặc gõ `/mcp` trong
 
 **Claude Desktop — cách nhanh: extension `.mcpb`.** Ở thư mục dự án: `npm run mcpb` → ra `.output/fastagent-0.2.0.mcpb`. Mở file đó bằng Claude Desktop (nhấp đúp, hoặc kéo vào Settings → Extensions) → **Install**. Claude Desktop báo extension *chưa ký* (unsigned): bình thường với bản tự build. Extension dùng `node` trên máy (Node 18+). Vẫn cần bước 2 một lần. Đã cài extension thì đừng thêm `fastagent` vào `claude_desktop_config.json` nữa.
 
+**Cursor — cách nhanh: nút Thêm vào Cursor.** ⚙ **Cài đặt** → **MCP** → *Cài đặt (một lần)* → bước 2 có nút **Thêm vào Cursor** (hiện sau khi bridge 0.2.1+ đã kết nối một lần, vì nút cần đường dẫn của máy bạn). Bấm → Chrome hỏi mở Cursor → Cursor hiện hộp cài server `fastagent` → **Install**. Lệnh `install` ở bước 2 cũng in ra link `cursor://…` đó. Nếu Cursor không nhận link, dán JSON như dưới đây.
+
+Ở cùng chỗ đó có sẵn lệnh `claude mcp add …` và khối JSON với đường dẫn thật của máy, bấm copy là dùng được.
+
 **Cursor** — `%USERPROFILE%\.cursor\mcp.json` (hoặc `.cursor/mcp.json` trong dự án), **Claude Desktop** — `%APPDATA%\Claude\claude_desktop_config.json`, **Windsurf**, … — dán khối mà bước 2 in ra:
 
 ```json
@@ -190,6 +194,7 @@ Danh sách tool do FastAgent gửi cho agent (tools/list), nên bản FastAgent 
 
 | Tình huống | Cần làm lại gì? |
 |---|---|
+| Lên **bridge 0.2.1** (nút *Thêm vào Cursor* và lệnh điền sẵn đường dẫn trong Cài đặt → MCP) | Không bắt buộc (cùng protocol 2). Muốn có nút và lệnh điền sẵn thì chạy lại bước 2 |
 | Lên **bridge 0.2** (bản có cửa sổ riêng, `read_text`, Luôn cho phép; panel báo *"…protocol 1… protocol 2…: run the install command again"*) | Chạy lại bước 2 **một lần** |
 | Build FastAgent bản mới, nạp **cùng thư mục** (`.output/chrome-mv3`) rồi ↻ Reload | **Không gì cả**: ID giữ nguyên, quyền và công tắc MCP giữ nguyên, bridge và cấu hình agent giữ nguyên |
 | Bản mới có đổi **bridge** (`bridge/fastagent-bridge.mjs`; panel báo *"…protocol…: run the install command again"*) | Chạy lại bước 2 (Chrome chạy bản bridge đã chép, không tự cập nhật theo repo) |

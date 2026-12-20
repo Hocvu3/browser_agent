@@ -35,10 +35,27 @@ export interface LogEntry {
   text: string;
 }
 
+export interface BridgePaths {
+  node: string;
+  script: string;
+}
+
+const PATHS_KEY = "fa_bridge_paths";
+function savedPaths(): BridgePaths | undefined {
+  try {
+    const p = JSON.parse(localStorage.getItem(PATHS_KEY) || "null");
+    return p && typeof p.node === "string" && typeof p.script === "string" ? p : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export interface LinkState {
   status: LinkStatus;
   detail?: string;
   bridgeVersion?: string;
+  /** Where the installed bridge runs from (bridge 0.2.1+), kept after it disconnects: the setup steps fill these in. */
+  bridgePaths?: BridgePaths;
   clients: AgentClient[];
   log: LogEntry[];
 }
@@ -69,7 +86,7 @@ interface CallMsg {
 }
 
 class HostLink {
-  private state: LinkState = { status: "off", clients: [], log: [] };
+  private state: LinkState = { status: "off", clients: [], log: [], bridgePaths: savedPaths() };
   private listeners = new Set<Listener>();
   private port: chrome.runtime.Port | null = null;
   private wanted = false;
@@ -192,6 +209,15 @@ class HostLink {
           this.fail("error", `The installed bridge speaks protocol ${m.protocol}, this FastAgent ${BRIDGE_PROTOCOL}: run the install command again.`);
           this.port?.disconnect();
           return;
+        }
+        if (typeof m.node === "string" && typeof m.script === "string") {
+          const bridgePaths = { node: m.node, script: m.script };
+          try {
+            localStorage.setItem(PATHS_KEY, JSON.stringify(bridgePaths));
+          } catch {
+            /* no storage: shown while connected only */
+          }
+          return this.set({ status: "connected", bridgeVersion: String(m.version || ""), bridgePaths, detail: undefined });
         }
         return this.set({ status: "connected", bridgeVersion: String(m.version || ""), detail: undefined });
       case "connect":

@@ -119,6 +119,15 @@ npm publish --dry-run   # xem gói chỉ có fastagent-bridge.mjs, README.md, pa
 npm publish
 ```
 
-**Claude Desktop** (`.mcpb`): `npm run mcpb` → `.output/fastagent-<version>.mcpb`. Kiểm tra: `npx -y @anthropic-ai/mcpb validate integrations/claude-desktop/manifest.json`. Đưa file lên một GitHub Release để người khác tải (repo còn private thì chỉ người có quyền tải được). Muốn bỏ cảnh báo *unsigned*: `npx -y @anthropic-ai/mcpb sign <file>` với chứng chỉ của bạn.
+**Claude Desktop** (`.mcpb`): `npm run mcpb` → `.output/fastagent-<version>.mcpb`. Kiểm tra: `npx -y @anthropic-ai/mcpb validate integrations/claude-desktop/manifest.json`. Muốn bỏ cảnh báo *unsigned*: `npx -y @anthropic-ai/mcpb sign <file>` với chứng chỉ của bạn.
+
+**GitHub Release** (để người khác tải `.mcpb`; repo còn private thì chỉ người có quyền đọc repo tải được):
+
+```powershell
+npm run mcpb
+gh release create bridge-v0.2.1 .output/fastagent-0.2.1.mcpb --title "FastAgent MCP bridge 0.2.1" --notes "Claude Desktop: open fastagent-0.2.1.mcpb. Then run once: npx -y fastagent-mcp install <extension-id>"
+```
+
+Bản sau: đổi số version, `gh release upload <tag> <file>` để thêm file vào một release có sẵn.
 
 **Plugin Claude Code:** kiểm tra bằng `claude plugin validate .` (marketplace) và `claude plugin validate integrations/claude-code`. Muốn ai cũng cài được thì repo phải public.

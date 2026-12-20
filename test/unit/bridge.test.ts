@@ -6,7 +6,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 // @ts-expect-error plain JS module
-import { encodeNative, hmac, hostManifest, lineReader, NativeReader, TOOLS } from "../../bridge/fastagent-bridge.mjs";
+import { agentConfigs, cursorLink, encodeNative, hmac, hostManifest, lineReader, NativeReader, TOOLS } from "../../bridge/fastagent-bridge.mjs";
 
 const BRIDGE = path.resolve(__dirname, "../../bridge/fastagent-bridge.mjs");
 const kids: ChildProcessWithoutNullStreams[] = [];
@@ -76,6 +76,16 @@ describe("bridge pieces", () => {
     expect(m).toMatchObject({ name: "com.fastagent.bridge", type: "stdio", allowed_origins: ["chrome-extension://abcdefghijklmnopabcdefghijklmnop/"] });
   });
 
+  it("Cursor link carries the server entry as base64, and install prints it", () => {
+    const node = "C:\\Program Files\\nodejs\\node.exe";
+    const target = "C:\\Users\\u\\AppData\\Local\\FastAgent\\fastagent-bridge.mjs";
+    const link = cursorLink(node, target);
+    const m = link.match(/^cursor:\/\/anysphere\.cursor-deeplink\/mcp\/install\?name=fastagent&config=([A-Za-z0-9+/=]+)$/);
+    expect(m).not.toBeNull();
+    expect(JSON.parse(Buffer.from(m![1], "base64").toString("utf8"))).toEqual({ command: node, args: [target, "--mcp"] });
+    expect(agentConfigs(node, target)).toContain(link);
+  });
+
   it("knows the tools for when FastAgent isn't connected", () => {
     expect(TOOLS.map((t: { name: string }) => t.name)).toEqual(["fastagent_run", "fastagent_quiz", "page_state", "read_text", "act"]);
   });
@@ -102,7 +112,9 @@ describe("bridge end to end", () => {
 
   it("agent ↔ MCP ↔ pipe ↔ host ↔ Chrome: lists tools, calls one, streams progress, gets the answer", async () => {
     const c = chrome(run([], dir));
-    expect(await c.next((m) => m.type === "hello")).toMatchObject({ protocol: 2 });
+    const hello = await c.next((m) => m.type === "hello");
+    expect(hello).toMatchObject({ protocol: 2, node: process.execPath });
+    expect(hello.script).toMatch(/fastagent-bridge\.mjs$/);
 
     const a = agent(run(["--mcp"], dir));
     const init = await a.request("initialize", { protocolVersion: "2025-06-18", clientInfo: { name: "claude-code", version: "2.1" } });
