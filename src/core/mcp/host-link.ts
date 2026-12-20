@@ -10,9 +10,11 @@
 //   that connection; nothing is remembered).
 // - Calls run one at a time, through handlers the chat sets (the chat shows what happens).
 
+import { MCP_TOOLS } from "./tools";
+
 export const HOST_NAME = "com.fastagent.bridge";
 /** Must match PROTOCOL in bridge/fastagent-bridge.mjs. */
-export const BRIDGE_PROTOCOL = 1;
+export const BRIDGE_PROTOCOL = 2;
 const LOCK = "fastagent-bridge";
 const LOG_MAX = 30;
 
@@ -43,6 +45,8 @@ export interface LinkState {
 
 export interface CallContext {
   agent: string;
+  /** The connection the call came on (one per running agent). */
+  conn: number;
   progress: (text: string) => void;
   signal: AbortSignal;
 }
@@ -203,6 +207,10 @@ class HostLink {
         return;
       case "call":
         return this.onCall(m as unknown as CallMsg);
+      case "list":
+        // The tools, for tools/list: nothing on the page, so no need to wait for the user's OK.
+        this.send({ type: "result", conn: m.conn, id: m.id, ok: true, text: "", tools: MCP_TOOLS });
+        return;
     }
   }
 
@@ -230,7 +238,7 @@ class HostLink {
       let r: { ok: boolean; text: string };
       try {
         if (!this.handlers) throw new Error("FastAgent's chat is not ready.");
-        r = await this.handlers.call(m.tool, m.args || {}, { agent, signal: ctrl.signal, progress: (text) => this.send({ type: "progress", conn: m.conn, id: m.id, text }) });
+        r = await this.handlers.call(m.tool, m.args || {}, { agent, conn: m.conn, signal: ctrl.signal, progress: (text) => this.send({ type: "progress", conn: m.conn, id: m.id, text }) });
       } catch (e) {
         r = { ok: false, text: String((e as Error).message || e) };
       } finally {

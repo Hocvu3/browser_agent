@@ -76,8 +76,8 @@ describe("bridge pieces", () => {
     expect(m).toMatchObject({ name: "com.fastagent.bridge", type: "stdio", allowed_origins: ["chrome-extension://abcdefghijklmnopabcdefghijklmnop/"] });
   });
 
-  it("offers the four tools", () => {
-    expect(TOOLS.map((t: { name: string }) => t.name)).toEqual(["fastagent_run", "fastagent_quiz", "page_state", "act"]);
+  it("knows the tools for when FastAgent isn't connected", () => {
+    expect(TOOLS.map((t: { name: string }) => t.name)).toEqual(["fastagent_run", "fastagent_quiz", "page_state", "read_text", "act"]);
   });
 });
 
@@ -95,13 +95,17 @@ describe("bridge end to end", () => {
 
   it("agent ↔ MCP ↔ pipe ↔ host ↔ Chrome: lists tools, calls one, streams progress, gets the answer", async () => {
     const c = chrome(run([], dir));
-    expect(await c.next((m) => m.type === "hello")).toMatchObject({ protocol: 1 });
+    expect(await c.next((m) => m.type === "hello")).toMatchObject({ protocol: 2 });
 
     const a = agent(run(["--mcp"], dir));
     const init = await a.request("initialize", { protocolVersion: "2025-06-18", clientInfo: { name: "claude-code", version: "2.1" } });
     expect(init.result.serverInfo.name).toBe("fastagent");
-    const list = await a.request("tools/list");
-    expect(list.result.tools.map((t: { name: string }) => t.name)).toContain("fastagent_run");
+    // tools/list asks FastAgent for its own list.
+    const listing = a.request("tools/list");
+    const asked = await c.next((m) => m.type === "list");
+    c.send({ type: "result", conn: asked.conn, id: asked.id, ok: true, text: "", tools: [{ name: "fastagent_run", description: "d", inputSchema: {} }, { name: "brand_new_tool", description: "d", inputSchema: {} }] });
+    const list = await listing;
+    expect(list.result.tools.map((t: { name: string }) => t.name)).toEqual(["fastagent_run", "brand_new_tool"]);
 
     const call = a.request("tools/call", { name: "fastagent_run", arguments: { task: "fill the form" }, _meta: { progressToken: "p1" } });
     // Chrome hears who is asking, then the call.

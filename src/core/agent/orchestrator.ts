@@ -219,7 +219,7 @@ export class AgentOrchestrator {
    * Another agent drives the page itself (over MCP): page_state reads it, act runs actions and
    * answers with what changed. No model call. Same guards as the agent (submit / pay ask the user).
    */
-  async direct(tool: "page_state" | "act", args: Record<string, unknown>, tabId: number, agent: string, signal?: AbortSignal): Promise<string> {
+  async direct(tool: "page_state" | "act" | "read_text", args: Record<string, unknown>, tabId: number, agent: string, signal?: AbortSignal): Promise<string> {
     if (this.ctrl) throw new Error(tr("FastAgent đang chạy một task khác.", "FastAgent is busy with another task."));
     const ctrl = (this.ctrl = new AbortController());
     signal?.addEventListener("abort", () => ctrl.abort(), { once: true });
@@ -230,6 +230,14 @@ export class AgentOrchestrator {
         const snap = await bridge.snapshot();
         this.directSnap = snap;
         return serialize(snap);
+      }
+      if (tool === "read_text") {
+        const max = Math.min(40_000, Number(args.max_chars) || 15_000);
+        const frames = await bridge.refreshFrames();
+        const parts = await Promise.all(frames.map((f) => bridge.rpc("readText", { maxChars: max }, f).catch(() => null)));
+        const text = parts.filter(Boolean).map((p) => p!.text).filter(Boolean).join("\n\n--- frame ---\n").slice(0, max);
+        const url = await bridge.url().catch(() => "");
+        return `URL: ${url}\n${text}${parts.some((p) => p?.truncated) ? "\n(truncated)" : ""}`;
       }
       await bridge.overlay("show", workingLabel(agent), tr("Dừng", "Stop"));
       if (!this.directSnap || this.directSnap.url !== (await bridge.url())) this.directSnap = await bridge.snapshot();

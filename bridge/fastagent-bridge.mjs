@@ -24,9 +24,9 @@ import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 export const HOST_NAME = "com.fastagent.bridge";
-export const VERSION = "0.1.0";
+export const VERSION = "0.2.0";
 /** Must match BRIDGE_PROTOCOL in the extension (src/core/mcp/host-link.ts). */
-export const PROTOCOL = 1;
+export const PROTOCOL = 2;
 const WIN = process.platform === "win32";
 const LINE_MAX = 4_000_000;
 const TO_CHROME_MAX = 1_000_000; // Chrome's cap on a host-to-extension message
@@ -94,7 +94,10 @@ export function lineReader(onMessage) {
 export const hmac = (token, nonce) => crypto.createHmac("sha256", token).update(nonce).digest("hex");
 const same = (a, b) => typeof a === "string" && typeof b === "string" && a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
 
-/** The tools agents see. Kept here so --mcp can answer tools/list without the browser. */
+/**
+ * The tools as this bridge knows them. tools/list asks FastAgent for its own list (so new tools need
+ * no new install); this one answers when FastAgent isn't connected yet.
+ */
 export const TOOLS = [
   {
     name: "fastagent_run",
@@ -118,6 +121,11 @@ export const TOOLS = [
     name: "page_state",
     description: "The page in FastAgent's tab as compact text: interactive elements with refs ([12] button \"Next\"), headings and text. Use the refs with act.",
     inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "read_text",
+    description: "The readable text of the page in your FastAgent window (articles, results, tables). No model call.",
+    inputSchema: { type: "object", properties: { max_chars: { type: "integer" }, use_current_tab: { type: "boolean" } } },
   },
   {
     name: "act",
@@ -164,7 +172,7 @@ export function runHost({ stdin = process.stdin, stdout = process.stdout, dir = 
           toChrome({ type: "connect", conn, client: { name: String(m.client?.name || "agent").slice(0, 80), version: String(m.client?.version || "").slice(0, 40) } });
           return;
         }
-        if (m?.type === "call" || m?.type === "cancel") toChrome({ ...m, conn });
+        if (m?.type === "call" || m?.type === "cancel" || m?.type === "list") toChrome({ ...m, conn });
       }),
     );
     const gone = () => {
@@ -248,6 +256,12 @@ export function connectHost(client, dir = stateDir()) {
             cancel(id) {
               sock.write(JSON.stringify({ type: "cancel", id }) + "\n");
             },
+            list(id) {
+              return new Promise((res, rej) => {
+                pending.set(id, { resolve: res, reject: rej });
+                sock.write(JSON.stringify({ type: "list", id }) + "\n");
+              });
+            },
             close: () => sock.destroy(),
           });
         }
@@ -309,7 +323,17 @@ export function mcpServer(send, { dir = stateDir() } = {}) {
     }
     if (method === "notifications/initialized" || method === "notifications/roots/list_changed") return;
     if (method === "ping") return reply(id, {});
-    if (method === "tools/list") return reply(id, { tools: TOOLS });
+    if (method === "tools/list") {
+      // FastAgent's own list when it is there (quickly), else the one this bridge knows.
+      try {
+        const l = await Promise.race([getLink(), new Promise((_, rej) => setTimeout(() => rej(new Error("slow")), 3000))]);
+        const r = await Promise.race([l.list(++calls), new Promise((_, rej) => setTimeout(() => rej(new Error("slow")), 3000))]);
+        if (Array.isArray(r?.tools) && r.tools.length) return reply(id, { tools: r.tools });
+      } catch {
+        /* not connected: the known list */
+      }
+      return reply(id, { tools: TOOLS });
+    }
     if (method === "notifications/cancelled") {
       const c = inflight.get(params?.requestId);
       if (c != null) link?.cancel(c);

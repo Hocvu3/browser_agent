@@ -32,6 +32,8 @@ export interface Settings {
   quizMemory: boolean;
   /** Other agents (Claude Code, Cursor…) may use FastAgent through the local bridge (MCP). */
   externalAgents: boolean;
+  /** Agents (by the name they give) the user allowed for good: no card when they connect. */
+  trustedAgents: string[];
   /** Quiz mode: the how-to card was dismissed. */
   quizGuideSeen: boolean;
   /** Last chosen mode in the chat. */
@@ -52,6 +54,7 @@ export const DEFAULT_SETTINGS: Settings = {
   settleMs: 200,
   quizMemory: true,
   externalAgents: false,
+  trustedAgents: [],
   quizGuideSeen: false,
   mode: "agent",
   temperature: 0.2,

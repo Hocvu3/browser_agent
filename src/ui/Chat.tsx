@@ -22,7 +22,7 @@ type Item =
   | { kind: "metrics"; text: string }
   /** The outcome of one press of Solve. */
   | { kind: "quiz"; result: "ok" | "empty" | "bad"; text: string }
-  | { kind: "confirm"; text: string; resolve: (ok: boolean) => void; answered?: boolean }
+  | { kind: "confirm"; text: string; resolve: (ok: boolean) => void; answered?: boolean; /** A third button, "Always allow": runs this, then allows. */ onAlways?: () => void }
   | ({ kind: "choice"; resolve: (answer: string[] | null) => void } & ChoiceItem);
 
 const ICON: Record<string, string> = { act: "▸", read: "◉", llm: "✦", quiz: "✓", warn: "!" };
@@ -38,6 +38,11 @@ async function targetTabId(): Promise<number> {
 /** Open a URL in the tab and wait until the new page has loaded (at most 20 s). */
 async function openAndWait(tabId: number, url: string): Promise<void> {
   await chrome.tabs.update(tabId, { url });
+  await loaded(tabId);
+}
+
+/** Wait until the tab's page has loaded (at most 20 s). */
+async function loaded(tabId: number): Promise<void> {
   const t0 = Date.now();
   let seenLoading = false;
   while (Date.now() - t0 < 20_000) {
@@ -221,6 +226,12 @@ export function Chat({ settings, session, onPickModel, onPatchSettings, onBusy, 
     if (session.history.length) orch.current.restore(session.history);
   }
   const pageUrl = useRef(session.url);
+
+  // The latest settings and saver, for handlers set once (an old copy would save old settings back).
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+  const patchRef = useRef(onPatchSettings);
+  patchRef.current = onPatchSettings;
 
   /** While another agent's call runs: where its steps go (as MCP progress). */
   const external = useRef<((text: string) => void) | null>(null);
@@ -417,40 +428,68 @@ export function Chat({ settings, session, onPickModel, onPatchSettings, onBusy, 
 
   function approveAgent(c: AgentClient): Promise<boolean> {
     const who = c.version ? `${c.name} ${c.version}` : c.name;
+    // Allowed for good earlier: in, without a card (revoke in Settings → Agents).
+    if (settingsRef.current.trustedAgents?.includes(c.name)) {
+      push({ kind: "step", text: `🔌 ${tr(`${who} đã kết nối (tin cậy)`, `${who} connected (trusted)`)}`, icon: "read" });
+      return Promise.resolve(true);
+    }
     return new Promise<boolean>((resolve) =>
       push({
         kind: "confirm",
-        text: tr(`🔌 ${who} (một chương trình trên máy này, qua MCP) muốn dùng FastAgent trên tab này. Cho phép lần kết nối này?`, `🔌 ${who} (a program on this computer, over MCP) wants to use FastAgent on this tab. Allow this connection?`),
+        text: tr(`🔌 ${who} (một chương trình trên máy này, qua MCP) muốn dùng FastAgent. Nó làm việc trong một cửa sổ FastAgent riêng; gửi, nộp, thanh toán vẫn hỏi bạn. Cho phép?`, `🔌 ${who} (a program on this computer, over MCP) wants to use FastAgent. It works in a FastAgent window of its own; submitting, sending and paying still ask you. Allow it?`),
         resolve,
+        onAlways: () => patchRef.current({ trustedAgents: [...new Set([...(settingsRef.current.trustedAgents || []), c.name])] }),
       }),
     );
+  }
+
+  /** Each other agent works in a window of its own (by its name: kept across its reconnects). */
+  const agentTabs = useRef(new Map<string, number>());
+
+  /**
+   * The tab a call works on: the user's own tab for a quiz or when asked (use_current_tab), else the
+   * agent's window — opened (unfocused) on `url` or on the page the user is on.
+   */
+  async function tabForCall(tool: string, args: Record<string, unknown>, agent: string, url: string): Promise<number> {
+    if (tool === "fastagent_quiz" || args.use_current_tab === true) return targetTabId();
+    const known = agentTabs.current.get(agent);
+    if (known != null && (await chrome.tabs.get(known).then(() => true, () => false))) return known;
+    const mine = await chrome.tabs.get(await targetTabId()).catch(() => null);
+    const start = url || (mine?.url && /^https?:/i.test(mine.url) ? mine.url : "https://www.google.com/");
+    const win = await chrome.windows.create({ url: start, focused: false, type: "normal", width: 1280, height: 900 });
+    const id = win?.tabs?.[0]?.id;
+    if (id == null) throw new Error("Could not open a window for the agent.");
+    agentTabs.current.set(agent, id);
+    await loaded(id);
+    return id;
   }
 
   async function externalCall(tool: string, args: Record<string, unknown>, c: CallContext): Promise<{ ok: boolean; text: string }> {
     // The orchestrator's own flag: this handler is set once, so the `busy` state it sees could be old.
     if (orch.current!.running) return { ok: false, text: tr("FastAgent đang chạy một task khác. Thử lại khi nó xong.", "FastAgent is busy with another task. Try again when it is done.") };
-    const tabId = await targetTabId();
+    let tabId = 0;
     setBusy(true);
     external.current = c.progress;
     try {
+      const url = typeof args.url === "string" ? args.url : "";
+      if (url && !/^https?:\/\//i.test(url)) return { ok: false, text: "url must be http(s)." };
+      const fresh = !agentTabs.current.has(c.agent);
+      tabId = await tabForCall(tool, args, c.agent, url);
+      // A window opened just now already starts on the url; one reused goes there.
+      if (url && !(fresh && agentTabs.current.get(c.agent) === tabId)) await openAndWait(tabId, url);
       if (tool === "fastagent_run" || tool === "fastagent_quiz") {
         const quiz = tool === "fastagent_quiz";
         const task = String((quiz ? args.note : args.task) ?? "").trim();
         if (!quiz && !task) return { ok: false, text: "task is empty." };
         push({ kind: "user", text: `🔌 ${c.agent}: ${task || tr("Giải câu này", "Solve")}` });
-        const url = typeof args.url === "string" ? args.url : "";
-        if (url) {
-          if (!/^https?:\/\//i.test(url)) return { ok: false, text: "url must be http(s)." };
-          await openAndWait(tabId, url);
-        }
         const r = await orch.current!.run(task, quiz ? "quiz" : "agent", tabId, [], { external: c.agent, signal: c.signal });
         const cost = `(${r.llmCalls} ${tr("lượt gọi model", "model calls")}, ${r.tokensIn}→${r.tokensOut} tokens, ${(r.ms / 1000).toFixed(1)}s)`;
         const text = r.askedUser ? `FastAgent stopped to ask the user: ${r.summary}` : r.summary || (r.ok ? "Done." : "Failed.");
         return { ok: r.ok, text: `${text}\n${cost}` };
       }
-      if (tool === "page_state" || tool === "act") {
+      if (tool === "page_state" || tool === "act" || tool === "read_text") {
         const n = Array.isArray(args.actions) ? args.actions.length : 0;
-        push({ kind: "step", text: tool === "page_state" ? `🔌 ${c.agent}: ${tr("đọc trang", "read the page")}` : `🔌 ${c.agent}: ${tr(`${n} thao tác`, `${n} action(s)`)}`, icon: "read" });
+        push({ kind: "step", text: tool === "act" ? `🔌 ${c.agent}: ${tr(`${n} thao tác`, `${n} action(s)`)}` : `🔌 ${c.agent}: ${tr("đọc trang", "read the page")}`, icon: "read" });
         return { ok: true, text: await orch.current!.direct(tool, args, tabId, c.agent, c.signal) };
       }
       return { ok: false, text: `Unknown tool ${tool}.` };
@@ -566,12 +605,13 @@ export function Chat({ settings, session, onPickModel, onPatchSettings, onBusy, 
     );
   }
 
-  function answer(i: number, ok: boolean) {
+  function answer(i: number, ok: boolean, always = false) {
     setItems((xs) =>
       xs.map((it, k) => {
         if (k === i && it.kind === "confirm" && !it.answered) {
+          if (always) it.onAlways?.();
           it.resolve(ok);
-          return { ...it, answered: true, text: `${it.text} → ${ok ? tr("Đồng ý", "Allowed") : tr("Từ chối", "Declined")}` };
+          return { ...it, answered: true, text: `${it.text} → ${always ? tr("Luôn cho phép", "Always allowed") : ok ? tr("Đồng ý", "Allowed") : tr("Từ chối", "Declined")}` };
         }
         return it;
       }),
@@ -640,6 +680,7 @@ export function Chat({ settings, session, onPickModel, onPatchSettings, onBusy, 
                 {!it.answered && (
                   <div class="row">
                     <button class="primary" onClick={() => answer(i, true)}>{tr("Đồng ý", "Allow")}</button>
+                    {it.onAlways && <button onClick={() => answer(i, true, true)}>{tr("Luôn cho phép", "Always allow")}</button>}
                     <button onClick={() => answer(i, false)}>{tr("Từ chối", "Decline")}</button>
                   </div>
                 )}

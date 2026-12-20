@@ -55,7 +55,7 @@ function statusLine(st: LinkState): { kind: "ok" | "warn" | "bad" | "idle"; text
   }
 }
 
-export function AgentsView({ enabled, onEnabled }: { enabled: boolean; onEnabled: (on: boolean) => void }) {
+export function AgentsView({ enabled, onEnabled, trusted, onTrusted }: { enabled: boolean; onEnabled: (on: boolean) => void; trusted: string[]; onTrusted: (names: string[]) => void }) {
   const [st, setSt] = useState<LinkState>(hostLink.get());
   useEffect(() => hostLink.subscribe(setSt), []);
   const id = chrome.runtime?.id || "<extension-id>";
@@ -131,6 +131,24 @@ export function AgentsView({ enabled, onEnabled }: { enabled: boolean; onEnabled
                 <div class="main">
                   <div class="name">{c.version ? `${c.name} ${c.version}` : c.name}</div>
                   <div class="sub">{c.state === "allowed" ? tr("Đang kết nối", "Connected") : c.state === "asking" ? tr("Chờ bạn cho phép (thẻ trong chat)", "Waiting for your OK (card in the chat)") : tr("Bạn đã từ chối", "You declined")}</div>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {enabled && !!trusted.length && (
+        <div class="group list">
+          {trusted.map((name) => (
+            <div class="gi" key={name}>
+              <div class="li">
+                <div class="main">
+                  <div class="name">{name}</div>
+                  <div class="sub">{tr("Tin cậy: kết nối không cần hỏi (gửi, nộp, thanh toán vẫn hỏi)", "Trusted: connects without asking (submitting, sending, paying still ask)")}</div>
+                </div>
+                <div class="acts" style="opacity:1">
+                  <button class="add-btn" onClick={() => onTrusted(trusted.filter((x) => x !== name))}>{tr("Bỏ tin cậy", "Untrust")}</button>
                 </div>
               </div>
             </div>

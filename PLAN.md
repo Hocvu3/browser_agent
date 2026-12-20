@@ -251,6 +251,8 @@ Cho agent khác (Claude Code khi đăng nhập bằng API key / Bedrock, Cursor,
 - **"Luôn cho phép agent này"** (danh sách tin cậy theo tên client, thu hồi được trong Cài đặt) để không hỏi lại mỗi lần agent khởi động; quyền theo site cho agent ngoài.
 - `fastagent_run` trả về có cấu trúc (kết quả + các bước + chi phí) và chế độ `dry_run` (chỉ nói sẽ làm gì).
 
+*Đã làm (2026-12-20):* cửa sổ riêng cho mỗi agent ngoài, `read_text`, "Luôn cho phép" (danh sách tin cậy, bỏ được), danh sách tool lấy từ extension (bridge 0.2, protocol 2). Còn: `screenshot`, `tabs`, chạy khi panel đóng, quyền theo site, kết quả có cấu trúc / dry_run.
+
 **v3 — phân phối và hệ sinh thái:**
 - Gói npm `fastagent-mcp`: `npx fastagent-mcp install` (không cần repo; bản Chrome Web Store có ID cố định nên tự điền ID).
 - Plugin Claude Code (`/plugin install`: cấu hình MCP + skill "việc trình duyệt giao cho FastAgent"), Claude Desktop extension, nút "Add to Cursor".

@@ -52,7 +52,7 @@ describe("panel ↔ bridge", () => {
       },
     });
     await hostLink.setEnabled(true);
-    c.fromHost({ type: "hello", protocol: 1, version: "0.1.0" });
+    c.fromHost({ type: "hello", protocol: 2, version: "0.1.0" });
     expect(hostLink.get().status).toBe("connected");
     c.fromHost({ type: "connect", conn: 1, client: { name: "claude-code", version: "2.1" } });
     c.fromHost({ type: "call", conn: 1, id: 1, tool: "page_state", args: { n: 1 } });
@@ -74,7 +74,7 @@ describe("panel ↔ bridge", () => {
     let ran = false;
     hostLink.setHandlers({ approve: async () => false, call: async () => ((ran = true), { ok: true, text: "" }) });
     await hostLink.setEnabled(true);
-    c.fromHost({ type: "hello", protocol: 1 });
+    c.fromHost({ type: "hello", protocol: 2 });
     c.fromHost({ type: "connect", conn: 7, client: { name: "x" } });
     c.fromHost({ type: "call", conn: 7, id: 1, tool: "act", args: {} });
     await tick();
@@ -99,6 +99,32 @@ describe("panel ↔ bridge", () => {
     fakeChrome({ granted: false });
     await hostLink.setEnabled(true);
     expect(hostLink.get().status).toBe("no-permission");
+  });
+
+  it("lists its tools for tools/list at once, before the user allowed the agent", async () => {
+    const c = fakeChrome();
+    let asked = 0;
+    hostLink.setHandlers({ approve: () => ((asked++), new Promise(() => {})), call: async () => ({ ok: true, text: "" }) });
+    await hostLink.setEnabled(true);
+    c.fromHost({ type: "hello", protocol: 2 });
+    c.fromHost({ type: "connect", conn: 3, client: { name: "kilo-code" } });
+    c.fromHost({ type: "list", conn: 3, id: 9 });
+    await tick();
+    const r = c.sent.find((m) => m.type === "result" && m.id === 9) as { tools: { name: string }[] };
+    expect(r.tools.map((t) => t.name)).toEqual(["fastagent_run", "fastagent_quiz", "page_state", "read_text", "act"]);
+    expect(asked).toBe(1);
+  });
+
+  it("tells the handler which connection a call came on", async () => {
+    const c = fakeChrome();
+    let seen = 0;
+    hostLink.setHandlers({ approve: async () => true, call: async (_t, _a, ctx) => ((seen = ctx.conn), { ok: true, text: "" }) });
+    await hostLink.setEnabled(true);
+    c.fromHost({ type: "hello", protocol: 2 });
+    c.fromHost({ type: "connect", conn: 5, client: { name: "x" } });
+    c.fromHost({ type: "call", conn: 5, id: 1, tool: "page_state", args: {} });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(seen).toBe(5);
   });
 
   it("an older bridge (another protocol) is refused", async () => {

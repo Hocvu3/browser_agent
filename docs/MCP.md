@@ -111,8 +111,8 @@ Trong Claude Code (panel FastAgent đang mở ở một trang bất kỳ):
 Dùng fastagent_run: cho tôi biết tiêu đề và 3 ý chính của trang đang mở.
 ```
 
-1. Lần gọi đầu, trong chat FastAgent hiện thẻ **🔌 claude-code … muốn dùng FastAgent trên tab này. Cho phép lần kết nối này?** → **Đồng ý**. (Mỗi lần agent khởi động lại là một kết nối mới, hỏi lại; không lưu "luôn cho phép".)
-2. FastAgent làm việc: khung viền cam ghi *claude-code đang điều khiển qua FastAgent…*, con trỏ ảo chạy trên trang, các bước hiện trong chat có nhãn 🔌.
+1. Khi agent kết nối, trong chat FastAgent hiện thẻ **🔌 claude-code … muốn dùng FastAgent… Cho phép?** với ba nút: **Đồng ý** (lần kết nối này), **Luôn cho phép** (không hỏi lại agent này nữa; xem và bỏ ở Cài đặt → Agents), **Từ chối**.
+2. FastAgent làm việc trong **một cửa sổ Chrome riêng** của agent đó (mở sau cửa sổ của bạn, không giành focus), bắt đầu từ trang bạn đang xem hoặc từ `url` agent đưa. Tab của bạn không bị đụng. Khung viền cam ghi *claude-code đang điều khiển qua FastAgent…*, con trỏ ảo chạy trên trang, các bước hiện trong chat có nhãn 🔌. Gọi lần sau dùng lại cửa sổ đó (đóng nó thì lần sau mở cửa sổ mới).
 3. Claude Code nhận câu trả lời kèm chi phí, vd. `(2 lượt gọi model, 3120→85 tokens, 2.4s)`.
 
 Lịch sử các lần gọi: ⚙ **Cài đặt** → **Agents** (cuối trang).
@@ -121,18 +121,24 @@ Lịch sử các lần gọi: ⚙ **Cài đặt** → **Agents** (cuối trang).
 
 | Tool | Làm gì | Tốn model của FastAgent? |
 |---|---|---|
-| `fastagent_run` `{task, url?}` | Giao cả việc: FastAgent tự làm bằng model của bạn, trả tóm tắt + số lượt gọi / token. `url`: mở trang đó trước | Có (ít) |
+| `fastagent_run` `{task, url?, use_current_tab?}` | Giao cả việc: FastAgent tự làm bằng model của bạn (trong cửa sổ riêng), trả tóm tắt + số lượt gọi / token. `url`: mở trang đó trước | Có (ít) |
 | `fastagent_quiz` `{note?}` | Giải câu hỏi đang hiện trên màn hình (không bấm Next / Nộp) | Có (1 lượt) |
-| `page_state` `{}` | Trạng thái trang dạng chữ gọn, có ref (`[12] button "Next"`) | Không |
-| `act` `{actions:[…]}` | Chạy một loạt thao tác theo ref (click, type, select, check, press, scroll, hover, navigate, back, wait), trả về phần trang thay đổi | Không |
+| `page_state` `{use_current_tab?}` | Trạng thái trang dạng chữ gọn, có ref (`[12] button "Next"`) | Không |
+| `read_text` `{max_chars?, use_current_tab?}` | Nội dung chữ của trang (bài viết, kết quả, bảng) để đọc / trích | Không |
+| `act` `{actions:[…], use_current_tab?}` | Chạy một loạt thao tác theo ref (click, type, select, check, press, scroll, hover, navigate, back, wait), trả về phần trang thay đổi | Không |
 
-Gợi ý cho agent ngoài: việc trọn gói → `fastagent_run` (rẻ nhất cho agent ngoài); muốn tự lái từng bước → `page_state` rồi `act`.
+Mặc định mọi tool (trừ `fastagent_quiz`) chạy trong **cửa sổ riêng của agent**; `use_current_tab: true` để làm trên đúng tab của bạn (tab có panel), khi bạn bảo agent làm với trang đang mở. `fastagent_quiz` luôn làm trên tab của bạn (đề nằm ở đó).
+
+Gợi ý cho agent ngoài: việc trọn gói → `fastagent_run` (rẻ nhất cho agent ngoài); muốn tự lái từng bước → `page_state` / `read_text` rồi `act`.
+
+Danh sách tool do FastAgent gửi cho agent (tools/list), nên bản FastAgent mới có thêm tool thì agent thấy ngay, không cần cài lại bridge.
 
 ## 7. An toàn
 
 - **Tắt mặc định**; bật là cấp quyền `nativeMessaging` (tắt công tắc là ngừng kết nối).
 - Bridge chỉ nhận chương trình **cùng user trên máy này** có token (lưu trong thư mục riêng, xác thực HMAC); trang web không gọi được.
-- **Mỗi agent kết nối phải được bạn cho phép**, mỗi lần kết nối.
+- **Mỗi agent kết nối phải được bạn cho phép**: mỗi lần kết nối, hoặc **Luôn cho phép** cho agent bạn tin (theo tên agent tự xưng; chỉ chương trình chạy dưới user Windows của bạn mới tới được bridge). Bỏ tin cậy ở Cài đặt → Agents.
+- Agent ngoài làm trong **cửa sổ riêng**, không đụng tab của bạn (trừ khi gọi với `use_current_tab`, hoặc `fastagent_quiz`).
 - Lời của agent ngoài **không được coi là lời bạn**: bấm gửi / nộp / thanh toán / xoá **luôn hỏi bạn** (thẻ ghi rõ agent nào muốn bấm), không gõ mật khẩu / số thẻ.
 - Việc của agent ngoài không vào lịch sử hội thoại của bạn với model.
 - Khi FastAgent dùng thao tác thật (CDP), Chrome hiện thanh *"FastAgent đã bắt đầu gỡ lỗi trình duyệt"*: đó là cơ chế bảo vệ của Chrome, không ẩn được.
@@ -151,6 +157,7 @@ Gợi ý cho agent ngoài: việc trọn gói → `fastagent_run` (rẻ nhất c
 
 | Tình huống | Cần làm lại gì? |
 |---|---|
+| Lên **bridge 0.2** (bản có cửa sổ riêng, `read_text`, Luôn cho phép; panel báo *"…protocol 1… protocol 2…: run the install command again"*) | Chạy lại bước 2 **một lần** |
 | Build FastAgent bản mới, nạp **cùng thư mục** (`.output/chrome-mv3`) rồi ↻ Reload | **Không gì cả**: ID giữ nguyên, quyền và công tắc Agents giữ nguyên, bridge và cấu hình agent giữ nguyên |
 | Bản mới có đổi **bridge** (`bridge/fastagent-bridge.mjs`; panel báo *"…protocol…: run the install command again"*) | Chạy lại bước 2 (Chrome chạy bản bridge đã chép, không tự cập nhật theo repo) |
 | Nạp FastAgent từ **thư mục khác**, dùng `npm run dev`, hoặc cài bản trên **Chrome Web Store** | ID đổi → panel báo *"đã cài cho extension id khác"* → chạy lại bước 2 với ID mới (dùng nhiều bản thì cài một lần nhiều ID: `install <id1> <id2>`) |
