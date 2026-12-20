@@ -1,0 +1,459 @@
+#!/usr/bin/env node
+// FastAgent bridge: lets other agents (Claude Code, Cursor, Codex, Windsurf…) use FastAgent in
+// your own Chrome over MCP. One file, no dependencies, Node 18+. Three ways to run it:
+//
+//   node fastagent-bridge.mjs install <extension-id>   register it with Chrome / Edge (once)
+//   node fastagent-bridge.mjs uninstall                 remove the registration
+//   node fastagent-bridge.mjs --mcp                     the MCP server (stdio) an agent starts
+//   (no arguments, started by Chrome)                   the native messaging host
+//
+// How the pieces talk:
+//   agent ──stdio MCP──▶ bridge --mcp ──local pipe──▶ bridge (host) ──native messaging──▶ FastAgent
+// The host is started by Chrome when FastAgent's panel turns the connection on, and stops when the
+// panel closes. It listens on a local pipe whose address and a random token are in a folder only
+// this OS user can open (bridge.json). A client proves it has the token (HMAC over fresh nonces; the
+// token never crosses the pipe), so other users and web pages can't talk to it. Nothing leaves the
+// computer, and FastAgent asks you before it lets a new agent in.
+
+import crypto from "node:crypto";
+import fs from "node:fs";
+import net from "node:net";
+import os from "node:os";
+import path from "node:path";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+
+export const HOST_NAME = "com.fastagent.bridge";
+export const VERSION = "0.1.0";
+/** Must match BRIDGE_PROTOCOL in the extension (src/core/mcp/host-link.ts). */
+export const PROTOCOL = 1;
+const WIN = process.platform === "win32";
+const LINE_MAX = 4_000_000;
+const TO_CHROME_MAX = 1_000_000; // Chrome's cap on a host-to-extension message
+
+export function stateDir() {
+  return process.env.FASTAGENT_BRIDGE_DIR || (WIN ? path.join(process.env.LOCALAPPDATA || os.homedir(), "FastAgent") : path.join(os.homedir(), ".fastagent"));
+}
+
+function ensureDir(dir) {
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  if (!WIN) fs.chmodSync(dir, 0o700);
+  return dir;
+}
+
+const infoFile = () => path.join(stateDir(), "bridge.json");
+
+// ---------------------------------------------------------------------------------------------
+// Pieces shared by both ends (exported for the tests)
+// ---------------------------------------------------------------------------------------------
+
+/** Chrome's native messaging frame: 4-byte little-endian length, then UTF-8 JSON. */
+export function encodeNative(msg) {
+  const body = Buffer.from(JSON.stringify(msg), "utf8");
+  const head = Buffer.alloc(4);
+  head.writeUInt32LE(body.length, 0);
+  return Buffer.concat([head, body]);
+}
+
+/** Pulls whole native messaging frames out of a byte stream. */
+export class NativeReader {
+  buf = Buffer.alloc(0);
+  push(chunk) {
+    this.buf = Buffer.concat([this.buf, chunk]);
+    const out = [];
+    while (this.buf.length >= 4) {
+      const n = this.buf.readUInt32LE(0);
+      if (this.buf.length < 4 + n) break;
+      out.push(JSON.parse(this.buf.subarray(4, 4 + n).toString("utf8")));
+      this.buf = this.buf.subarray(4 + n);
+    }
+    return out;
+  }
+}
+
+/** Newline-delimited JSON over a stream: the pipe protocol and MCP's stdio transport. */
+export function lineReader(onMessage) {
+  let buf = "";
+  return (chunk) => {
+    buf += chunk.toString("utf8");
+    if (buf.length > LINE_MAX) buf = "";
+    let i;
+    while ((i = buf.indexOf("\n")) >= 0) {
+      const line = buf.slice(0, i).trim();
+      buf = buf.slice(i + 1);
+      if (!line) continue;
+      try {
+        onMessage(JSON.parse(line));
+      } catch {
+        /* not JSON: ignored */
+      }
+    }
+  };
+}
+
+export const hmac = (token, nonce) => crypto.createHmac("sha256", token).update(nonce).digest("hex");
+const same = (a, b) => typeof a === "string" && typeof b === "string" && a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
+
+/** The tools agents see. Kept here so --mcp can answer tools/list without the browser. */
+export const TOOLS = [
+  {
+    name: "fastagent_run",
+    description:
+      "Hand a whole browser task to FastAgent, which does it in the user's own Chrome (their logins) with the user's own model, and returns what it did. Cheapest way to get web work done: you don't read pages yourself. Say the task fully (site, data, whether to submit). FastAgent always asks the user before it submits, sends, pays or deletes.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        task: { type: "string", description: 'What to do, e.g. "On this page, fill the contact form with name A, email b@c.d, and stop before sending".' },
+        url: { type: "string", description: "Optional: open this http(s) URL first." },
+      },
+      required: ["task"],
+    },
+  },
+  {
+    name: "fastagent_quiz",
+    description: "Answer the quiz / test / form question(s) on the user's current screen in one model call (FastAgent never presses Next or Submit). Returns the answers it chose.",
+    inputSchema: { type: "object", properties: { note: { type: "string", description: 'Optional instruction, e.g. "only tell me the answers, don\'t fill".' } } },
+  },
+  {
+    name: "page_state",
+    description: "The page in FastAgent's tab as compact text: interactive elements with refs ([12] button \"Next\"), headings and text. Use the refs with act.",
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "act",
+    description:
+      'Run browser actions in order on FastAgent\'s tab and get back what changed on the page. Actions: {"do":"click","ref":12} | {"do":"type","ref":5,"text":"…","submit":false} | {"do":"select","ref":7,"value":"…"} | {"do":"check","ref":3,"on":true} | {"do":"press","keys":"Escape"} | {"do":"scroll","direction":"down"} | {"do":"hover","ref":4} | {"do":"navigate","url":"https://…"} | {"do":"back"} | {"do":"wait","ms":500}. Refs come from page_state (or the last act). FastAgent asks the user before clicks that submit, send, pay or delete.',
+    inputSchema: {
+      type: "object",
+      properties: { actions: { type: "array", items: { type: "object" }, minItems: 1 } },
+      required: ["actions"],
+    },
+  },
+];
+
+// ---------------------------------------------------------------------------------------------
+// Host: started by Chrome. Native messaging on stdin / stdout, a local pipe for agents.
+// ---------------------------------------------------------------------------------------------
+
+export function runHost({ stdin = process.stdin, stdout = process.stdout, dir = stateDir() } = {}) {
+  ensureDir(dir);
+  const token = crypto.randomBytes(32).toString("hex");
+  const pipe = WIN ? `\\\\.\\pipe\\fastagent-${crypto.randomBytes(8).toString("hex")}` : path.join(dir, "bridge.sock");
+  if (!WIN) fs.rmSync(pipe, { force: true });
+  const conns = new Map(); // conn id → socket
+  let next = 1;
+  const toChrome = (msg) => {
+    let frame = encodeNative(msg);
+    if (frame.length - 4 > TO_CHROME_MAX) frame = encodeNative({ type: "error", conn: msg.conn, id: msg.id, error: "message too large for Chrome" });
+    stdout.write(frame);
+  };
+
+  const server = net.createServer((sock) => {
+    const conn = next++;
+    const nonce = crypto.randomBytes(16).toString("hex");
+    let authed = false;
+    sock.write(JSON.stringify({ type: "challenge", nonce, protocol: PROTOCOL }) + "\n");
+    sock.on(
+      "data",
+      lineReader((m) => {
+        if (!authed) {
+          if (m?.type !== "auth" || !same(m.hmac, hmac(token, nonce)) || typeof m.cnonce !== "string") return sock.destroy();
+          authed = true;
+          conns.set(conn, sock);
+          sock.write(JSON.stringify({ type: "authed", hmac: hmac(token, m.cnonce) }) + "\n");
+          toChrome({ type: "connect", conn, client: { name: String(m.client?.name || "agent").slice(0, 80), version: String(m.client?.version || "").slice(0, 40) } });
+          return;
+        }
+        if (m?.type === "call" || m?.type === "cancel") toChrome({ ...m, conn });
+      }),
+    );
+    const gone = () => {
+      if (conns.delete(conn)) toChrome({ type: "disconnect", conn });
+    };
+    sock.on("close", gone);
+    sock.on("error", gone);
+  });
+  server.listen(pipe, () => {
+    if (!WIN) fs.chmodSync(pipe, 0o600);
+    fs.writeFileSync(path.join(dir, "bridge.json"), JSON.stringify({ pipe, token, pid: process.pid, protocol: PROTOCOL, version: VERSION }), { mode: 0o600 });
+    toChrome({ type: "hello", version: VERSION, protocol: PROTOCOL });
+  });
+
+  const reader = new NativeReader();
+  stdin.on("data", (chunk) => {
+    for (const m of reader.push(chunk)) {
+      const sock = conns.get(m?.conn);
+      if (sock && (m.type === "result" || m.type === "progress" || m.type === "error" || m.type === "denied")) sock.write(JSON.stringify(m) + "\n");
+    }
+  });
+  const stop = () => {
+    try {
+      const info = JSON.parse(fs.readFileSync(path.join(dir, "bridge.json"), "utf8"));
+      if (info.pid === process.pid) fs.rmSync(path.join(dir, "bridge.json"), { force: true });
+    } catch {
+      /* already gone */
+    }
+    server.close();
+    for (const s of conns.values()) s.destroy();
+  };
+  // Chrome closes stdin when the panel closes the connection.
+  stdin.on("end", () => {
+    stop();
+    if (stdin === process.stdin) process.exit(0);
+  });
+  return { stop, server };
+}
+
+// ---------------------------------------------------------------------------------------------
+// MCP server (stdio): started by the agent. Forwards tool calls to the host over the pipe.
+// ---------------------------------------------------------------------------------------------
+
+/** One authenticated connection to the host. Rejects with a message the agent can show the user. */
+export function connectHost(client, dir = stateDir()) {
+  return new Promise((resolve, reject) => {
+    let info;
+    try {
+      info = JSON.parse(fs.readFileSync(path.join(dir, "bridge.json"), "utf8"));
+    } catch {
+      return reject(new Error(NOT_RUNNING));
+    }
+    const sock = net.connect(info.pipe);
+    const pending = new Map();
+    const cnonce = crypto.randomBytes(16).toString("hex");
+    let ready = false;
+    const fail = (e) => {
+      if (!ready) reject(e);
+      for (const p of pending.values()) p.reject(new Error("FastAgent closed the connection (the panel was closed, or the request was declined)."));
+      pending.clear();
+    };
+    sock.on("error", () => fail(new Error(NOT_RUNNING)));
+    sock.on("close", () => fail(new Error(NOT_RUNNING)));
+    sock.on(
+      "data",
+      lineReader((m) => {
+        if (m.type === "challenge") {
+          if (m.protocol !== PROTOCOL) return fail(new Error(`This bridge (protocol ${PROTOCOL}) doesn't match the one FastAgent started (protocol ${m.protocol}). Run the install command again.`));
+          return sock.write(JSON.stringify({ type: "auth", hmac: hmac(info.token, m.nonce), cnonce, client }) + "\n");
+        }
+        if (m.type === "authed") {
+          if (!same(m.hmac, hmac(info.token, cnonce))) return sock.destroy();
+          ready = true;
+          return resolve({
+            call(id, tool, args, onProgress) {
+              return new Promise((res, rej) => {
+                pending.set(id, { resolve: res, reject: rej, onProgress });
+                sock.write(JSON.stringify({ type: "call", id, tool, args }) + "\n");
+              });
+            },
+            cancel(id) {
+              sock.write(JSON.stringify({ type: "cancel", id }) + "\n");
+            },
+            close: () => sock.destroy(),
+          });
+        }
+        const p = pending.get(m.id);
+        if (m.type === "denied") {
+          for (const q of pending.values()) q.reject(new Error("The user did not allow this agent in FastAgent."));
+          pending.clear();
+          return;
+        }
+        if (!p) return;
+        if (m.type === "progress") return p.onProgress?.(m.text);
+        pending.delete(m.id);
+        if (m.type === "result") p.resolve(m);
+        else p.reject(new Error(m.error || "FastAgent error"));
+      }),
+    );
+  });
+}
+
+const NOT_RUNNING =
+  "FastAgent is not connected. In Chrome: open the FastAgent panel (toolbar button or Alt+Shift+F), then Settings → Agents → turn on \"Let other agents use FastAgent\". Then call the tool again.";
+
+/** Handles MCP JSON-RPC messages; `send` writes one message. Exported so the tests can drive it. */
+export function mcpServer(send, { dir = stateDir() } = {}) {
+  let client = { name: "agent", version: "" };
+  let link = null;
+  let linking = null;
+  const inflight = new Map(); // JSON-RPC id → call id
+  let calls = 0;
+  const getLink = async () => {
+    if (link) return link;
+    linking ??= connectHost(client, dir).then(
+      (l) => {
+        link = l;
+        linking = null;
+        return l;
+      },
+      (e) => {
+        linking = null;
+        throw e;
+      },
+    );
+    return linking;
+  };
+  const reply = (id, result) => send({ jsonrpc: "2.0", id, result });
+  const error = (id, code, message) => send({ jsonrpc: "2.0", id, error: { code, message } });
+
+  return async function handle(msg) {
+    if (!msg || msg.jsonrpc !== "2.0") return;
+    const { id, method, params } = msg;
+    if (method === "initialize") {
+      client = { name: params?.clientInfo?.name || "agent", version: params?.clientInfo?.version || "" };
+      return reply(id, {
+        protocolVersion: typeof params?.protocolVersion === "string" ? params.protocolVersion : "2025-06-18",
+        capabilities: { tools: {} },
+        serverInfo: { name: "fastagent", version: VERSION },
+        instructions: "FastAgent works in the user's own Chrome with the user's own model. Prefer fastagent_run for whole tasks: it is cheaper than reading pages yourself.",
+      });
+    }
+    if (method === "notifications/initialized" || method === "notifications/roots/list_changed") return;
+    if (method === "ping") return reply(id, {});
+    if (method === "tools/list") return reply(id, { tools: TOOLS });
+    if (method === "notifications/cancelled") {
+      const c = inflight.get(params?.requestId);
+      if (c != null) link?.cancel(c);
+      return;
+    }
+    if (method === "tools/call") {
+      const name = params?.name;
+      if (!TOOLS.some((t) => t.name === name)) return error(id, -32602, `Unknown tool ${name}`);
+      const callId = ++calls;
+      inflight.set(id, callId);
+      const token = params?._meta?.progressToken;
+      let step = 0;
+      try {
+        const l = await getLink();
+        const r = await l.call(callId, name, params?.arguments || {}, (text) => {
+          if (token != null) send({ jsonrpc: "2.0", method: "notifications/progress", params: { progressToken: token, progress: ++step, message: String(text).slice(0, 200) } });
+        });
+        reply(id, { content: [{ type: "text", text: String(r.text ?? "") }], isError: !r.ok });
+      } catch (e) {
+        if (link && /closed the connection/.test(e.message)) link = null;
+        reply(id, { content: [{ type: "text", text: e.message }], isError: true });
+      } finally {
+        inflight.delete(id);
+      }
+      return;
+    }
+    if (id != null) error(id, -32601, `Method not found: ${method}`);
+  };
+}
+
+function runMcp() {
+  const send = (m) => process.stdout.write(JSON.stringify(m) + "\n");
+  const handle = mcpServer(send);
+  process.stdin.on("data", lineReader((m) => void handle(m)));
+  process.stdin.on("end", () => process.exit(0));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Install: register the host with Chrome / Edge for this user
+// ---------------------------------------------------------------------------------------------
+
+/** The native messaging host manifest Chrome reads. */
+export function hostManifest(launcher, extensionIds) {
+  return {
+    name: HOST_NAME,
+    description: "FastAgent bridge: lets other agents use FastAgent in this browser (MCP)",
+    path: launcher,
+    type: "stdio",
+    allowed_origins: extensionIds.map((x) => `chrome-extension://${x}/`),
+  };
+}
+
+const BROWSERS = WIN
+  ? [
+      { name: "Chrome", reg: "HKCU\\Software\\Google\\Chrome\\NativeMessagingHosts" },
+      { name: "Edge", reg: "HKCU\\Software\\Microsoft\\Edge\\NativeMessagingHosts" },
+      { name: "Chromium", reg: "HKCU\\Software\\Chromium\\NativeMessagingHosts" },
+    ]
+  : process.platform === "darwin"
+    ? [
+        { name: "Chrome", dir: "Library/Application Support/Google/Chrome/NativeMessagingHosts" },
+        { name: "Edge", dir: "Library/Application Support/Microsoft Edge/NativeMessagingHosts" },
+        { name: "Chromium", dir: "Library/Application Support/Chromium/NativeMessagingHosts" },
+      ]
+    : [
+        { name: "Chrome", dir: ".config/google-chrome/NativeMessagingHosts" },
+        { name: "Edge", dir: ".config/microsoft-edge/NativeMessagingHosts" },
+        { name: "Chromium", dir: ".config/chromium/NativeMessagingHosts" },
+      ];
+
+function install(ids) {
+  if (!ids.length || ids.some((x) => !/^[a-p]{32}$/.test(x))) {
+    console.error('Usage: node fastagent-bridge.mjs install <extension-id> [more ids]\nThe id (32 letters a–p) is in FastAgent → Settings → Agents, or on chrome://extensions.');
+    process.exit(1);
+  }
+  const dir = ensureDir(stateDir());
+  // A copy in the private folder: what Chrome starts doesn't change when this checkout does.
+  const self = fileURLToPath(import.meta.url);
+  const target = path.join(dir, "fastagent-bridge.mjs");
+  if (path.resolve(self) !== path.resolve(target)) fs.copyFileSync(self, target);
+  // Chrome starts the host without the user's PATH: name this node binary by its full path.
+  const node = process.execPath;
+  let launcher;
+  if (WIN) {
+    launcher = path.join(dir, "fastagent-bridge.cmd");
+    fs.writeFileSync(launcher, `@echo off\r\n"${node}" "${target}" %*\r\n`);
+  } else {
+    launcher = path.join(dir, "fastagent-bridge.sh");
+    fs.writeFileSync(launcher, `#!/bin/sh\nexec "${node}" "${target}" "$@"\n`, { mode: 0o755 });
+  }
+  const manifestPath = path.join(dir, `${HOST_NAME}.json`);
+  fs.writeFileSync(manifestPath, JSON.stringify(hostManifest(launcher, ids), null, 2));
+  const done = [];
+  for (const b of BROWSERS) {
+    try {
+      if (WIN) {
+        execFileSync("reg", ["add", `${b.reg}\\${HOST_NAME}`, "/ve", "/t", "REG_SZ", "/d", manifestPath, "/f"], { stdio: "ignore" });
+      } else {
+        const d = path.join(os.homedir(), b.dir);
+        fs.mkdirSync(d, { recursive: true });
+        fs.copyFileSync(manifestPath, path.join(d, `${HOST_NAME}.json`));
+      }
+      done.push(b.name);
+    } catch {
+      /* that browser isn't there */
+    }
+  }
+  console.log(`FastAgent bridge installed for: ${done.join(", ") || "(no browser found)"}`);
+  console.log(`Files: ${dir}`);
+  console.log("\nAdd this MCP server to your agent:");
+  console.log(JSON.stringify({ mcpServers: { fastagent: { command: node, args: [target, "--mcp"] } } }, null, 2));
+  console.log(`\nClaude Code:  claude mcp add fastagent -- "${node}" "${target}" --mcp`);
+  console.log("\nThen in Chrome: FastAgent → Settings → Agents → turn on \"Let other agents use FastAgent\".");
+}
+
+function uninstall() {
+  for (const b of BROWSERS) {
+    try {
+      if (WIN) execFileSync("reg", ["delete", `${b.reg}\\${HOST_NAME}`, "/f"], { stdio: "ignore" });
+      else fs.rmSync(path.join(os.homedir(), b.dir, `${HOST_NAME}.json`), { force: true });
+    } catch {
+      /* not registered there */
+    }
+  }
+  fs.rmSync(stateDir(), { recursive: true, force: true });
+  console.log("FastAgent bridge removed.");
+}
+
+// ---------------------------------------------------------------------------------------------
+
+const isMain = (() => {
+  try {
+    return path.resolve(fileURLToPath(import.meta.url)) === path.resolve(process.argv[1] || "");
+  } catch {
+    return false;
+  }
+})();
+
+if (isMain) {
+  const [cmd, ...rest] = process.argv.slice(2);
+  if (cmd === "install") install(rest);
+  else if (cmd === "uninstall") uninstall();
+  else if (cmd === "--mcp" || cmd === "mcp") runMcp();
+  else if (cmd === "--version") console.log(VERSION);
+  // Chrome starts the host with the caller's origin as the first argument (and a window handle on Windows).
+  else runHost();
+}

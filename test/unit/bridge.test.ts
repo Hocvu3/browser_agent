@@ -1,0 +1,153 @@
+// The bridge for real: the host process (Chrome's side, native messaging on stdio) and the MCP
+// process (the agent's side, JSON-RPC on stdio), talking over the local pipe.
+import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import fs from "node:fs";
+import net from "node:net";
+import os from "node:os";
+import path from "node:path";
+// @ts-expect-error plain JS module
+import { encodeNative, hmac, hostManifest, lineReader, NativeReader, TOOLS } from "../../bridge/fastagent-bridge.mjs";
+
+const BRIDGE = path.resolve(__dirname, "../../bridge/fastagent-bridge.mjs");
+const kids: ChildProcessWithoutNullStreams[] = [];
+const run = (args: string[], dir: string) => {
+  const p = spawn(process.execPath, [BRIDGE, ...args], { env: { ...process.env, FASTAGENT_BRIDGE_DIR: dir } });
+  kids.push(p);
+  return p;
+};
+afterAll(() => kids.forEach((k) => k.kill()));
+
+/** Chrome's end of the host: frames in, frames out. */
+function chrome(host: ChildProcessWithoutNullStreams) {
+  const reader = new NativeReader();
+  const seen: any[] = [];
+  const waiters: { test: (m: any) => boolean; resolve: (m: any) => void }[] = [];
+  host.stdout.on("data", (c: Buffer) => {
+    for (const m of reader.push(c)) {
+      seen.push(m);
+      for (const w of [...waiters]) if (w.test(m)) waiters.splice(waiters.indexOf(w), 1), w.resolve(m);
+    }
+  });
+  return {
+    next: (test: (m: any) => boolean) => new Promise<any>((resolve) => {
+      const hit = seen.find(test);
+      if (hit) return resolve(hit);
+      waiters.push({ test, resolve });
+    }),
+    send: (m: unknown) => host.stdin.write(encodeNative(m)),
+  };
+}
+
+/** The agent's end: JSON-RPC lines. */
+function agent(mcp: ChildProcessWithoutNullStreams) {
+  const seen: any[] = [];
+  const waiters: { test: (m: any) => boolean; resolve: (m: any) => void }[] = [];
+  mcp.stdout.on("data", lineReader((m: any) => {
+    seen.push(m);
+    for (const w of [...waiters]) if (w.test(m)) waiters.splice(waiters.indexOf(w), 1), w.resolve(m);
+  }));
+  let id = 0;
+  return {
+    seen,
+    next: (test: (m: any) => boolean) => new Promise<any>((resolve) => {
+      const hit = seen.find(test);
+      if (hit) return resolve(hit);
+      waiters.push({ test, resolve });
+    }),
+    request(method: string, params?: unknown) {
+      const rid = ++id;
+      mcp.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: rid, method, params }) + "\n");
+      return this.next((m) => m.id === rid);
+    },
+  };
+}
+
+describe("bridge pieces", () => {
+  it("frames native messages the way Chrome does (4-byte little-endian length)", () => {
+    const f = encodeNative({ a: "é" });
+    expect(f.readUInt32LE(0)).toBe(f.length - 4);
+    const r = new NativeReader();
+    expect(r.push(f.subarray(0, 3))).toEqual([]);
+    expect(r.push(Buffer.concat([f.subarray(3), f]))).toEqual([{ a: "é" }, { a: "é" }]);
+  });
+
+  it("a host manifest only lets the given extension in", () => {
+    const m = hostManifest("C:\\x\\fastagent-bridge.cmd", ["abcdefghijklmnopabcdefghijklmnop"]);
+    expect(m).toMatchObject({ name: "com.fastagent.bridge", type: "stdio", allowed_origins: ["chrome-extension://abcdefghijklmnopabcdefghijklmnop/"] });
+  });
+
+  it("offers the four tools", () => {
+    expect(TOOLS.map((t: { name: string }) => t.name)).toEqual(["fastagent_run", "fastagent_quiz", "page_state", "act"]);
+  });
+});
+
+describe("bridge end to end", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fa-bridge-"));
+
+  it("says FastAgent isn't connected when Chrome hasn't started the host", async () => {
+    const empty = fs.mkdtempSync(path.join(os.tmpdir(), "fa-bridge-none-"));
+    const a = agent(run(["--mcp"], empty));
+    await a.request("initialize", { protocolVersion: "2025-06-18", clientInfo: { name: "test-agent", version: "1" } });
+    const r = await a.request("tools/call", { name: "page_state", arguments: {} });
+    expect(r.result.isError).toBe(true);
+    expect(r.result.content[0].text).toMatch(/not connected/);
+  });
+
+  it("agent ↔ MCP ↔ pipe ↔ host ↔ Chrome: lists tools, calls one, streams progress, gets the answer", async () => {
+    const c = chrome(run([], dir));
+    expect(await c.next((m) => m.type === "hello")).toMatchObject({ protocol: 1 });
+
+    const a = agent(run(["--mcp"], dir));
+    const init = await a.request("initialize", { protocolVersion: "2025-06-18", clientInfo: { name: "claude-code", version: "2.1" } });
+    expect(init.result.serverInfo.name).toBe("fastagent");
+    const list = await a.request("tools/list");
+    expect(list.result.tools.map((t: { name: string }) => t.name)).toContain("fastagent_run");
+
+    const call = a.request("tools/call", { name: "fastagent_run", arguments: { task: "fill the form" }, _meta: { progressToken: "p1" } });
+    // Chrome hears who is asking, then the call.
+    expect(await c.next((m) => m.type === "connect")).toMatchObject({ client: { name: "claude-code", version: "2.1" } });
+    const got = await c.next((m) => m.type === "call");
+    expect(got).toMatchObject({ tool: "fastagent_run", args: { task: "fill the form" } });
+    c.send({ type: "progress", conn: got.conn, id: got.id, text: "Typing the name" });
+    c.send({ type: "result", conn: got.conn, id: got.id, ok: true, text: "Filled 2 fields. 2 model calls." });
+
+    const progress = await a.next((m) => m.method === "notifications/progress");
+    expect(progress.params).toMatchObject({ progressToken: "p1", message: "Typing the name" });
+    const r = await call;
+    expect(r.result).toEqual({ content: [{ type: "text", text: "Filled 2 fields. 2 model calls." }], isError: false });
+  });
+
+  it("an agent the user declines gets a clear answer", async () => {
+    const d = fs.mkdtempSync(path.join(os.tmpdir(), "fa-bridge-deny-"));
+    const c = chrome(run([], d));
+    await c.next((m) => m.type === "hello");
+    const a = agent(run(["--mcp"], d));
+    await a.request("initialize", { protocolVersion: "2025-06-18", clientInfo: { name: "unknown-tool" } });
+    const call = a.request("tools/call", { name: "page_state", arguments: {} });
+    const got = await c.next((m) => m.type === "call");
+    c.send({ type: "denied", conn: got.conn });
+    const r = await call;
+    expect(r.result.isError).toBe(true);
+    expect(r.result.content[0].text).toMatch(/did not allow/);
+  });
+
+  it("refuses a client without the token, before Chrome hears of it", async () => {
+    const d = fs.mkdtempSync(path.join(os.tmpdir(), "fa-bridge-auth-"));
+    const c = chrome(run([], d));
+    await c.next((m) => m.type === "hello");
+    const { pipe } = JSON.parse(fs.readFileSync(path.join(d, "bridge.json"), "utf8"));
+    const closed = await new Promise<boolean>((resolve) => {
+      const sock = net.connect(pipe);
+      sock.on("data", lineReader((m: any) => {
+        if (m.type === "challenge") sock.write(JSON.stringify({ type: "auth", hmac: hmac("wrong-token", m.nonce), cnonce: "x" }) + "\n");
+        if (m.type === "authed") resolve(false);
+      }));
+      sock.on("close", () => resolve(true));
+    });
+    expect(closed).toBe(true);
+    let heard = false;
+    void c.next((m) => m.type === "connect").then(() => (heard = true));
+    await new Promise((r) => setTimeout(r, 200));
+    expect(heard).toBe(false);
+  });
+});
