@@ -1,0 +1,137 @@
+# FastAgent qua MCP: cho agent khác dùng FastAgent
+
+Claude Code, Cursor, Codex, Claude Desktop, Windsurf… gọi FastAgent qua **MCP** để làm việc trên **Chrome thật của bạn** (đã đăng nhập sẵn các site), bằng **model của bạn** trong FastAgent. Agent bên ngoài giao cả việc (`fastagent_run`) nên gần như không tốn token đọc trang.
+
+```
+Agent (Claude Code…) ──MCP stdio──▶ bridge --mcp ──pipe cục bộ──▶ bridge (host) ──native messaging──▶ FastAgent (panel)
+```
+
+Không cần server nào trên mạng: bridge là một file Node chạy trên máy bạn. Chrome tự khởi động nó khi panel FastAgent bật kết nối, và tắt khi panel đóng.
+
+## 0. Cần có
+
+- **Node.js 18+**: kiểm tra bằng `node -v`.
+- **FastAgent** đã build và nạp vào Chrome / Edge (`npm run build` rồi *Load unpacked* thư mục `.output/chrome-mv3`, hoặc `npm run dev`), có ít nhất một model chạy được.
+- Sau khi cập nhật code: vào `chrome://extensions` bấm **↻ Reload** FastAgent (bản này thêm quyền tuỳ chọn `nativeMessaging`).
+
+## 1. Lấy ID của FastAgent
+
+Mở panel FastAgent → ⚙ **Cài đặt** → **Agents**: ID nằm ở bước 1 của khung *Cài đặt (một lần)* (32 chữ cái a–p), lệnh cài đã điền sẵn ID, bấm nút copy.
+
+Hoặc `chrome://extensions` → bật **Developer mode** → thẻ FastAgent → dòng **ID**.
+
+> ID của bản *Load unpacked* phụ thuộc thư mục đã nạp; `npm run dev` (profile riêng trong `.wxt/chrome-data`) có thể ra ID khác Chrome thường của bạn. Dùng cả hai thì cài một lần với nhiều ID: `install <id1> <id2>`.
+
+## 2. Cài bridge (một lần)
+
+Mở terminal **ở thư mục dự án** và chạy (thay `<id>`):
+
+```powershell
+node bridge/fastagent-bridge.mjs install <id>
+```
+
+Lệnh này:
+- chép bridge vào thư mục riêng của bạn: Windows `%LOCALAPPDATA%\FastAgent\` (macOS / Linux: `~/.fastagent/`); sau này `git pull` không làm đổi file Chrome đang chạy;
+- tạo file khởi động (`fastagent-bridge.cmd` / `.sh`) gọi đúng `node` bạn đang dùng (Chrome không đọc PATH của bạn);
+- đăng ký host `com.fastagent.bridge` cho **Chrome, Edge, Chromium** (Windows: registry `HKCU\Software\<trình duyệt>\NativeMessagingHosts`; macOS / Linux: thư mục `NativeMessagingHosts` của từng trình duyệt), chỉ cho đúng ID ở trên;
+- in ra **đường dẫn** và **cấu hình MCP** dùng ở bước 4 — giữ lại đoạn này.
+
+## 3. Bật trong FastAgent
+
+1. Mở panel FastAgent **ở tab bạn muốn agent làm việc** (nút trên thanh công cụ hoặc **Alt+Shift+F**).
+2. ⚙ **Cài đặt** → **Agents** → bật **Cho agent khác dùng FastAgent**.
+3. Chrome hỏi quyền *giao tiếp với ứng dụng gốc hợp tác* → **Cho phép**.
+4. Dòng trạng thái phải **xanh**: *Đã kết nối với bridge v0.1.0*.
+
+| Trạng thái | Nghĩa | Làm gì |
+|---|---|---|
+| 🟡 Chưa cài bridge trên máy này | Chưa làm bước 2, hoặc cài cho trình duyệt khác | Làm bước 2 rồi bấm **Thử lại** |
+| 🔴 Bridge đã cài nhưng cho một extension id khác | ID lúc cài khác ID hiện tại | Chạy lại lệnh bước 2 với ID đang hiện, **Thử lại** |
+| 🟡 Đã cấp quyền. Đóng rồi mở lại panel | Chrome cần nạp lại panel sau khi cấp quyền | Đóng panel, mở lại |
+| 🔴 Bridge dừng: … | Bridge lỗi (vd. `node` đã gỡ / đổi chỗ) | Chạy lại bước 2; tự thử lại sau 10 giây |
+| ⚪ Panel ở tab khác đang giữ kết nối | Panel mở ở nhiều tab: chỉ một panel kết nối | Dùng panel kia, hoặc đóng nó |
+
+**Giữ panel mở** trong lúc agent làm việc: đóng panel là bridge tắt (agent nhận lỗi *FastAgent is not connected*). Agent làm việc trên **tab của panel đang giữ kết nối**.
+
+## 4. Thêm FastAgent vào agent của bạn
+
+Dùng đúng đường dẫn bước 2 in ra (ví dụ dưới là Windows; `<bạn>` là tên user Windows).
+
+**Claude Code**
+
+```powershell
+claude mcp add fastagent -- "C:\Program Files\nodejs\node.exe" "C:\Users\<bạn>\AppData\Local\FastAgent\fastagent-bridge.mjs" --mcp
+```
+
+Kiểm tra: `claude mcp list` (fastagent ✓ Connected), hoặc gõ `/mcp` trong Claude Code. Thêm `--scope user` để dùng ở mọi dự án.
+
+**Cursor** — `%USERPROFILE%\.cursor\mcp.json` (hoặc `.cursor/mcp.json` trong dự án), **Claude Desktop** — `%APPDATA%\Claude\claude_desktop_config.json`, **Windsurf**, … — dán khối mà bước 2 in ra:
+
+```json
+{
+  "mcpServers": {
+    "fastagent": {
+      "command": "C:\\Program Files\\nodejs\\node.exe",
+      "args": ["C:\\Users\\<bạn>\\AppData\\Local\\FastAgent\\fastagent-bridge.mjs", "--mcp"]
+    }
+  }
+}
+```
+
+**Codex CLI** — `%USERPROFILE%\.codex\config.toml`:
+
+```toml
+[mcp_servers.fastagent]
+command = 'C:\Program Files\nodejs\node.exe'
+args = ['C:\Users\<bạn>\AppData\Local\FastAgent\fastagent-bridge.mjs', '--mcp']
+```
+
+Khởi động lại agent (Cursor / Claude Desktop) sau khi sửa cấu hình.
+
+## 5. Thử
+
+Trong Claude Code (panel FastAgent đang mở ở một trang bất kỳ):
+
+```
+Dùng fastagent_run: cho tôi biết tiêu đề và 3 ý chính của trang đang mở.
+```
+
+1. Lần gọi đầu, trong chat FastAgent hiện thẻ **🔌 claude-code … muốn dùng FastAgent trên tab này. Cho phép lần kết nối này?** → **Đồng ý**. (Mỗi lần agent khởi động lại là một kết nối mới, hỏi lại; không lưu "luôn cho phép".)
+2. FastAgent làm việc: khung viền cam ghi *claude-code đang điều khiển qua FastAgent…*, con trỏ ảo chạy trên trang, các bước hiện trong chat có nhãn 🔌.
+3. Claude Code nhận câu trả lời kèm chi phí, vd. `(2 lượt gọi model, 3120→85 tokens, 2.4s)`.
+
+Lịch sử các lần gọi: ⚙ **Cài đặt** → **Agents** (cuối trang).
+
+## 6. Các tool
+
+| Tool | Làm gì | Tốn model của FastAgent? |
+|---|---|---|
+| `fastagent_run` `{task, url?}` | Giao cả việc: FastAgent tự làm bằng model của bạn, trả tóm tắt + số lượt gọi / token. `url`: mở trang đó trước | Có (ít) |
+| `fastagent_quiz` `{note?}` | Giải câu hỏi đang hiện trên màn hình (không bấm Next / Nộp) | Có (1 lượt) |
+| `page_state` `{}` | Trạng thái trang dạng chữ gọn, có ref (`[12] button "Next"`) | Không |
+| `act` `{actions:[…]}` | Chạy một loạt thao tác theo ref (click, type, select, check, press, scroll, hover, navigate, back, wait), trả về phần trang thay đổi | Không |
+
+Gợi ý cho agent ngoài: việc trọn gói → `fastagent_run` (rẻ nhất cho agent ngoài); muốn tự lái từng bước → `page_state` rồi `act`.
+
+## 7. An toàn
+
+- **Tắt mặc định**; bật là cấp quyền `nativeMessaging` (tắt công tắc là ngừng kết nối).
+- Bridge chỉ nhận chương trình **cùng user trên máy này** có token (lưu trong thư mục riêng, xác thực HMAC); trang web không gọi được.
+- **Mỗi agent kết nối phải được bạn cho phép**, mỗi lần kết nối.
+- Lời của agent ngoài **không được coi là lời bạn**: bấm gửi / nộp / thanh toán / xoá **luôn hỏi bạn** (thẻ ghi rõ agent nào muốn bấm), không gõ mật khẩu / số thẻ.
+- Việc của agent ngoài không vào lịch sử hội thoại của bạn với model.
+- Khi FastAgent dùng thao tác thật (CDP), Chrome hiện thanh *"FastAgent đã bắt đầu gỡ lỗi trình duyệt"*: đó là cơ chế bảo vệ của Chrome, không ẩn được.
+
+## 8. Sự cố
+
+| Lỗi agent nhận | Cách xử lý |
+|---|---|
+| `FastAgent is not connected…` | Mở panel FastAgent, bật **Agents**; trạng thái phải xanh |
+| `The user did not allow this agent…` | Bạn đã bấm Từ chối: khởi động lại kết nối MCP của agent (Claude Code: `/mcp` → reconnect) rồi gọi lại, bấm Đồng ý |
+| `FastAgent is busy with another task.` | Đang có task khác (của bạn hoặc agent khác); gọi lại khi xong |
+| `This bridge (protocol …) doesn't match…` | Bridge cài cũ: chạy lại bước 2 |
+| Agent báo hết thời gian chờ với task dài | Tăng thời gian chờ tool MCP của agent (Claude Code: biến môi trường `MCP_TOOL_TIMEOUT`, tính bằng ms) hoặc chia task nhỏ hơn |
+
+**Cập nhật bridge** sau khi `git pull`: chạy lại bước 2 (file Chrome chạy là bản đã chép).
+
+**Gỡ:** `node bridge/fastagent-bridge.mjs uninstall` (xoá đăng ký ở mọi trình duyệt và thư mục `%LOCALAPPDATA%\FastAgent`), rồi xoá `fastagent` khỏi cấu hình agent (`claude mcp remove fastagent`).

@@ -244,6 +244,8 @@ Cho agent khác (Claude Code khi đăng nhập bằng API key / Bedrock, Cursor,
 
 **Lộ trình:** (1) bridge + `fastagent_run` + `page_state` / `act`, ghép đôi, công tắc; (2) đủ tool, tab riêng, thẻ xác nhận, log; (3) plugin Claude Code (cấu hình MCP + skill), Claude Desktop extension, gói npm `fastagent-mcp`.
 
+**Trạng thái (2026-12-20):** bước (1) xong, thêm `fastagent_quiz` và log các lần gọi: `bridge/fastagent-bridge.mjs`, `src/core/mcp/host-link.ts`, Cài đặt → Agents; hướng dẫn cài ở `docs/MCP.md`. Còn lại: tab / cửa sổ riêng cho agent ngoài, `read_text` / `screenshot` / `tabs`, chạy khi panel đóng (offscreen), phát hành npm + plugin.
+
 ### 16.4 FastAgent dùng MCP server khác (Hướng B — sau)
 
 Agent gọi thêm tool từ MCP server từ xa (Notion, Calendar, hệ thống nội bộ…) — vd. "lấy dữ liệu Notion rồi điền form".

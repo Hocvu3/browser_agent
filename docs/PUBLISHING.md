@@ -67,6 +67,7 @@ An AI assistant that reads and operates the web page the user is on (clicking, t
 | `activeTab` | Acts on the tab the user is currently looking at. |
 | `webNavigation` | Lists the frames of the page so the agent can also read content inside embedded iframes (e.g. an exercise embedded in a learning platform). |
 | `debugger` | Some pages ignore synthetic events. Only while a task the user started is running, the extension uses the debugger protocol to send real mouse/keyboard input to that tab and detaches when the task ends. Chrome shows its standard debugging banner meanwhile. |
+| `nativeMessaging` (optional) | Only requested when the user turns on Settings → Agents. It connects to a small bridge program the user installs on their own computer, so other AI agents they run locally (e.g. Claude Code, Cursor) can ask FastAgent to work in the browser. Every agent that connects must be approved by the user, and submit / send / pay / delete steps always ask the user. Nothing goes to a remote server. |
 | Host permissions `<all_urls>` | The agent must read and operate whichever website the user asks it to work on, and call the AI endpoint the user configures (which may be any URL, including a local server such as http://localhost:20128). |
 
 **Remote code:** chọn **"No, I am not using remote code"**. Mọi logic đều nằm trong gói; model chỉ trả về dữ liệu và lệnh được kiểm tra trước khi chạy, extension không chạy JavaScript do model sinh ra.

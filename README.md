@@ -37,6 +37,7 @@ Hướng dẫn sử dụng chi tiết: [docs/GUIDE.md](docs/GUIDE.md)
 ## Tài liệu
 
 - [docs/GUIDE.md](docs/GUIDE.md): cài đặt, cấu hình 9router, cách dùng, xử lý sự cố.
+- [docs/MCP.md](docs/MCP.md): cho Claude Code, Cursor, Codex… dùng FastAgent trên Chrome của bạn qua MCP.
 - [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md): kiến trúc, design pattern, cách mở rộng, test và eval.
 - [docs/PUBLISHING.md](docs/PUBLISHING.md): build và đưa lên Chrome Web Store từng bước, kèm sẵn text khai báo quyền.
 - [PLAN.md](PLAN.md): kế hoạch và các quyết định thiết kế.
