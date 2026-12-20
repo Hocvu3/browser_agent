@@ -1,0 +1,36 @@
+{
+  "manifest_version": "0.3",
+  "name": "fastagent",
+  "display_name": "FastAgent",
+  "version": "0.2.0",
+  "description": "Use your own Chrome through the FastAgent extension: hand it a whole web task, read a page, or click and type in it.",
+  "long_description": "FastAgent is a Chrome extension that runs browser tasks with your own model, in your own Chrome where you are already signed in. This extension connects Claude to it over MCP.\n\nBefore using it: install the FastAgent extension, run the bridge install once in a terminal (node fastagent-bridge.mjs install <extension-id>, see the setup guide), then in FastAgent → Settings → Agents turn on \"Let other agents use FastAgent\". FastAgent asks you before an agent connects, and before anything that submits, sends, pays or deletes.",
+  "author": { "name": "Hocvu3", "url": "https://github.com/Hocvu3" },
+  "repository": { "type": "git", "url": "https://github.com/Hocvu3/browser_agent" },
+  "homepage": "https://github.com/Hocvu3/browser_agent/blob/main/docs/MCP.md",
+  "documentation": "https://github.com/Hocvu3/browser_agent/blob/main/docs/MCP.md",
+  "support": "https://github.com/Hocvu3/browser_agent/issues",
+  "icon": "icon.png",
+  "server": {
+    "type": "node",
+    "entry_point": "server/fastagent-bridge.mjs",
+    "mcp_config": {
+      "command": "node",
+      "args": ["${__dirname}/server/fastagent-bridge.mjs", "--mcp"]
+    }
+  },
+  "tools": [
+    { "name": "fastagent_run", "description": "Hand a whole browser task to FastAgent; it runs in your Chrome with your model and returns what it did." },
+    { "name": "fastagent_quiz", "description": "Answer the quiz or form questions on the current screen (never presses Next or Submit)." },
+    { "name": "page_state", "description": "The page as compact text, with refs for act." },
+    { "name": "read_text", "description": "The readable text of the page." },
+    { "name": "act", "description": "Click, type, select, scroll, navigate… on the page." }
+  ],
+  "tools_generated": true,
+  "keywords": ["browser", "chrome", "automation", "web"],
+  "license": "MIT",
+  "compatibility": {
+    "platforms": ["win32", "darwin", "linux"],
+    "runtimes": { "node": ">=18.0.0" }
+  }
+}

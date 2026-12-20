@@ -36,6 +36,8 @@ Lệnh này:
 - đăng ký host `com.fastagent.bridge` cho **Chrome, Edge, Chromium** (Windows: registry `HKCU\Software\<trình duyệt>\NativeMessagingHosts`; macOS / Linux: thư mục `NativeMessagingHosts` của từng trình duyệt), chỉ cho đúng ID ở trên;
 - in ra **đường dẫn** và **cấu hình MCP** dùng ở bước 4 — giữ lại đoạn này.
 
+Không có repo trên máy? Khi gói npm `fastagent-mcp` đã phát hành: `npx -y fastagent-mcp install <id>` (làm y như trên). Dùng plugin Claude Code thì gõ `/fastagent:setup`: Claude chạy lệnh này bằng bridge có sẵn trong plugin.
+
 ## 3. Bật trong FastAgent
 
 1. Mở panel FastAgent **ở tab bạn muốn agent làm việc** (nút trên thanh công cụ hoặc **Alt+Shift+F**).
@@ -78,6 +80,8 @@ claude mcp add fastagent -- "C:\Program Files\nodejs\node.exe" "C:\Users\<bạn>
 
 Kiểm tra: `claude mcp list` (fastagent ✓ Connected), hoặc gõ `/mcp` trong Claude Code. Thêm `--scope user` để dùng ở mọi dự án.
 
+**Claude Desktop — cách nhanh: extension `.mcpb`.** Ở thư mục dự án: `npm run mcpb` → ra `.output/fastagent-0.2.0.mcpb`. Mở file đó bằng Claude Desktop (nhấp đúp, hoặc kéo vào Settings → Extensions) → **Install**. Claude Desktop báo extension *chưa ký* (unsigned): bình thường với bản tự build. Extension dùng `node` trên máy (Node 18+). Vẫn cần bước 2 một lần. Đã cài extension thì đừng thêm `fastagent` vào `claude_desktop_config.json` nữa.
+
 **Cursor** — `%USERPROFILE%\.cursor\mcp.json` (hoặc `.cursor/mcp.json` trong dự án), **Claude Desktop** — `%APPDATA%\Claude\claude_desktop_config.json`, **Windsurf**, … — dán khối mà bước 2 in ra:
 
 ```json
@@ -115,6 +119,22 @@ args = ['C:\Users\<bạn>\AppData\Local\FastAgent\fastagent-bridge.mjs', '--mcp'
 `command` là một mảng gồm cả đường dẫn node lẫn các tham số (không có `args` riêng). Tuỳ chọn: trong mục `permission` có sẵn, thêm `"fastagent_*": "allow"` để Kilo không hỏi mỗi lần gọi (FastAgent vẫn hỏi bạn trước khi gửi / nộp / thanh toán). Kilo bản cũ (file `mcp_settings.json`, `.kilocode/mcp.json`) dùng định dạng `mcpServers` như Cursor ở trên. Sau khi sửa: VS Code → Command Palette → **Developer: Reload Window**, rồi xem Kilo → Settings → **Agent Behaviour** → **MCP Servers**.
 
 Khởi động lại agent (Cursor / Claude Desktop) sau khi sửa cấu hình.
+
+**Agent chỉ nhận MCP qua URL** (remote / HTTP). Chạy bridge ở chế độ HTTP trong một cửa sổ terminal và để mở:
+
+```powershell
+node "$env:LOCALAPPDATA\FastAgent\fastagent-bridge.mjs" --http            # cổng 3939; đổi bằng --port 4000
+```
+
+Nó in ra URL `http://127.0.0.1:3939/mcp` và một dòng `Authorization: Bearer <token>`. Khai báo trong agent, ví dụ:
+
+```json
+{ "mcpServers": { "fastagent": { "url": "http://127.0.0.1:3939/mcp", "headers": { "Authorization": "Bearer <token>" } } } }
+```
+
+- Chỉ nghe trên `127.0.0.1`. Thiếu token hoặc sai token → 401. Lời gọi từ trang web (header `Origin` không phải localhost) → 403.
+- Token nằm ở file `http-token` trong thư mục bridge, giữ nguyên qua các lần chạy. Xoá file đó để đổi token.
+- Transport là Streamable HTTP, trả JSON (không stream SSE): mỗi client có một phiên (`Mcp-Session-Id`). Lần đầu agent kết nối, FastAgent vẫn hiện thẻ hỏi cho phép như bình thường.
 
 ## 5. Thử
 

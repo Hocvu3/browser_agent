@@ -10,7 +10,8 @@ const src = path.join(root, "bridge", "fastagent-bridge.mjs");
 const version = JSON.parse(fs.readFileSync(path.join(root, "bridge", "package.json"), "utf8")).version;
 
 export const COPIES = ["integrations/claude-code/server/fastagent-bridge.mjs"];
-export const MANIFESTS = ["integrations/claude-code/.claude-plugin/plugin.json"];
+// The Claude Desktop extension takes the bridge straight from bridge/ when packed (npm run mcpb).
+export const MANIFESTS = ["integrations/claude-code/.claude-plugin/plugin.json", "integrations/claude-desktop/manifest.json"];
 
 for (const rel of COPIES) {
   const dst = path.join(root, rel);

@@ -101,3 +101,24 @@ git tag v0.1.1 && git push origin v0.1.1
 ```
 
 Lần nộp **đầu tiên** phải làm tay trên Dashboard (để có extension ID và điền listing). Các bản sau mới tự động được.
+
+# Phát hành bridge MCP (npm, plugin Claude Code, Claude Desktop)
+
+Đổi `bridge/fastagent-bridge.mjs` thì làm theo thứ tự:
+
+1. Tăng `version` trong `bridge/package.json` **và** hằng `VERSION` đầu file bridge (đổi giao thức pipe thì tăng cả `PROTOCOL`, và `BRIDGE_PROTOCOL` trong `src/core/mcp/host-link.ts`).
+2. `npm run bridge:sync`: chép bridge vào plugin Claude Code, ghi version vào `plugin.json` và manifest Claude Desktop. `npm test` báo lỗi nếu quên bước này.
+3. Commit, push. Plugin Claude Code cập nhật theo repo: người dùng chạy `/plugin marketplace update fastagent`.
+
+**npm** (`fastagent-mcp`, để `npx -y fastagent-mcp install <id>` chạy không cần repo):
+
+```powershell
+cd bridge
+npm login            # một lần
+npm publish --dry-run   # xem gói chỉ có fastagent-bridge.mjs, README.md, package.json
+npm publish
+```
+
+**Claude Desktop** (`.mcpb`): `npm run mcpb` → `.output/fastagent-<version>.mcpb`. Kiểm tra: `npx -y @anthropic-ai/mcpb validate integrations/claude-desktop/manifest.json`. Đưa file lên một GitHub Release để người khác tải (repo còn private thì chỉ người có quyền tải được). Muốn bỏ cảnh báo *unsigned*: `npx -y @anthropic-ai/mcpb sign <file>` với chứng chỉ của bạn.
+
+**Plugin Claude Code:** kiểm tra bằng `claude plugin validate .` (marketplace) và `claude plugin validate integrations/claude-code`. Muốn ai cũng cài được thì repo phải public.

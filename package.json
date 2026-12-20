@@ -15,6 +15,7 @@
     "fixtures": "node test/fixtures/serve.mjs",
     "assets": "node scripts/assets.mjs",
     "bridge:sync": "node scripts/sync-bridge.mjs",
+    "mcpb": "node scripts/pack-mcpb.mjs",
     "test:all": "npm run compile && npm test && npm run build && npm run test:e2e",
     "shots": "node test/e2e/ui-shots.mjs"
   },

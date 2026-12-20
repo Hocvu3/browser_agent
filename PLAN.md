@@ -260,6 +260,8 @@ Cho agent khác (Claude Code khi đăng nhập bằng API key / Bedrock, Cursor,
 - Kịch bản ghi lại / chạy lại (16.1) thành tool `run_macro`: agent ngoài chạy lại việc lặp lại với 0 request.
 - Hướng B (16.4): FastAgent dùng MCP server khác.
 
+*Đã làm (2026-12-20):* gói npm `fastagent-mcp` sẵn sàng phát hành (`bridge/package.json`, README; chưa publish), `install` in cấu hình cho từng agent; plugin Claude Code + marketplace (`.claude-plugin/`, `integrations/claude-code`: MCP server + skill `browser` / `setup`); Claude Desktop extension (`integrations/claude-desktop`, `npm run mcpb`); transport Streamable HTTP (`--http`, token, chặn Origin lạ); lỗi "not installed" chỉ đúng lệnh cài. Còn: publish npm và GitHub Release cho `.mcpb` (cần tài khoản của chủ repo), nút "Add to Cursor" (định dạng deeplink chưa kiểm chứng), tự điền ID khi có bản Chrome Web Store, `run_macro` (chờ 16.1), Hướng B.
+
 **Trạng thái (2026-12-20):** bước (1) xong, thêm `fastagent_quiz` và log các lần gọi: `bridge/fastagent-bridge.mjs`, `src/core/mcp/host-link.ts`, Cài đặt → Agents; hướng dẫn cài ở `docs/MCP.md`. Còn lại: tab / cửa sổ riêng cho agent ngoài, `read_text` / `screenshot` / `tabs`, chạy khi panel đóng (offscreen), phát hành npm + plugin.
 
 ### 16.4 FastAgent dùng MCP server khác (Hướng B — sau)
