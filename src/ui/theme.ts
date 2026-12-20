@@ -22,7 +22,13 @@ async function siteTheme(): Promise<Theme> {
   try {
     const tab = pinned ? await chrome.tabs.get(pinned) : (await chrome.tabs.query({ active: true, currentWindow: true }))[0];
     if (!tab?.id || !/^https?:|^file:/.test(tab.url || "")) return osTheme();
-    const r = (await chrome.tabs.sendMessage(tab.id, envelope("theme", {}), { frameId: 0 })) as { ok: boolean; res?: { theme: Theme } } | undefined;
+    const ask = () => chrome.tabs.sendMessage(tab.id!, envelope("theme", {}), { frameId: 0 }) as Promise<{ ok: boolean; res?: { theme: Theme } } | undefined>;
+    let r = await ask().catch(() => undefined);
+    // FastAgent's script is put into a page only when it is used there: the panel's own tab gets it now.
+    if (!r && pinned) {
+      await chrome.scripting.executeScript({ target: { tabId: tab.id, frameIds: [0] }, files: ["content-scripts/content.js"] }).catch(() => {});
+      r = await ask().catch(() => undefined);
+    }
     return r?.ok && r.res ? r.res.theme : osTheme();
   } catch {
     return osTheme();

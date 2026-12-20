@@ -14,6 +14,9 @@ type Handlers = { [M in ContentMethod]: (req: ContentRpc[M]["req"]) => ContentRp
 
 export default defineContentScript({
   matches: ["<all_urls>"],
+  // Not put into every page: the panel injects it (chrome.scripting) into the tab it works on,
+  // when it is used there. A page you never use FastAgent on carries none of it (no observer).
+  registration: "runtime",
   allFrames: true,
   matchAboutBlank: true,
   runAt: "document_idle",
