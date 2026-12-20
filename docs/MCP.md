@@ -36,7 +36,7 @@ Lệnh này:
 - đăng ký host `com.fastagent.bridge` cho **Chrome, Edge, Chromium** (Windows: registry `HKCU\Software\<trình duyệt>\NativeMessagingHosts`; macOS / Linux: thư mục `NativeMessagingHosts` của từng trình duyệt), chỉ cho đúng ID ở trên;
 - in ra **đường dẫn** và **cấu hình MCP** dùng ở bước 4 — giữ lại đoạn này.
 
-Không có repo trên máy? Khi gói npm `fastagent-mcp` đã phát hành: `npx -y fastagent-mcp install <id>` (làm y như trên). Dùng plugin Claude Code thì gõ `/fastagent:setup`: Claude chạy lệnh này bằng bridge có sẵn trong plugin.
+Không có repo trên máy: `npx -y fastagent-mcp install <id>` (gói npm [fastagent-mcp](https://www.npmjs.com/package/fastagent-mcp), làm y như trên). Dùng plugin Claude Code thì gõ `/fastagent:setup`: Claude chạy lệnh này bằng bridge có sẵn trong plugin.
 
 ## 3. Bật trong FastAgent
 
@@ -123,6 +123,14 @@ args = ['C:\Users\<bạn>\AppData\Local\FastAgent\fastagent-bridge.mjs', '--mcp'
 `command` là một mảng gồm cả đường dẫn node lẫn các tham số (không có `args` riêng). Tuỳ chọn: trong mục `permission` có sẵn, thêm `"fastagent_*": "allow"` để Kilo không hỏi mỗi lần gọi (FastAgent vẫn hỏi bạn trước khi gửi / nộp / thanh toán). Kilo bản cũ (file `mcp_settings.json`, `.kilocode/mcp.json`) dùng định dạng `mcpServers` như Cursor ở trên. Sau khi sửa: VS Code → Command Palette → **Developer: Reload Window**, rồi xem Kilo → Settings → **Agent Behaviour** → **MCP Servers**.
 
 Khởi động lại agent (Cursor / Claude Desktop) sau khi sửa cấu hình.
+
+**Cấu hình không cần đường dẫn (npx).** Dùng được trên mọi máy đã làm bước 2, tiện để chia sẻ hoặc đồng bộ cấu hình:
+
+```json
+{ "mcpServers": { "fastagent": { "command": "npx", "args": ["-y", "fastagent-mcp", "--mcp"] } } }
+```
+
+Trên Windows, một số agent (Claude Code chẳng hạn) cần bọc qua `cmd`: `"command": "cmd", "args": ["/c", "npx", "-y", "fastagent-mcp", "--mcp"]`. Claude Code: `claude mcp add --scope user fastagent -- cmd /c npx -y fastagent-mcp --mcp`. Đổi lại, mỗi lần agent khởi động thì npx phải kiểm tra npm nên chậm hơn một chút. Khi npm có bản bridge mới đổi protocol, cần chạy lại bước 2. Trên máy của mình, cấu hình có đường dẫn (bước 2 in ra) nhanh và ổn định hơn.
 
 **Agent chỉ nhận MCP qua URL** (remote / HTTP). Chạy bridge ở chế độ HTTP trong một cửa sổ terminal và để mở:
 
