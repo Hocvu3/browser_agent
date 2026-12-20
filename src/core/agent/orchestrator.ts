@@ -112,10 +112,11 @@ export class AgentOrchestrator {
     if (this.ctrl) throw new Error(tr("FastAgent đang chạy một task khác.", "FastAgent is busy with another task."));
     const ctrl = (this.ctrl = new AbortController());
     opts.signal?.addEventListener("abort", () => ctrl.abort(), { once: true });
+    // Quiz mode sends its reference files with every press: keep one copy of each. Before the
+    // context: an upload in this very message must find the files attached to it.
+    this.files = [...this.files.filter((f) => !attachments.some((a) => a.id === f.id)), ...attachments].slice(-MAX_FILES);
     const { bridge, exec, ctx } = this.context(tabId, ctrl, attachments, opts.external);
     if (!opts.external) this.userMessages.push(text);
-    // Quiz mode sends its reference files with every press: keep one copy of each.
-    this.files = [...this.files.filter((f) => !attachments.some((a) => a.id === f.id)), ...attachments].slice(-MAX_FILES);
     this.llm.cacheKey = this.cacheKey;
     const statsFrom = this.llm.stats.length;
     const t0 = performance.now();
