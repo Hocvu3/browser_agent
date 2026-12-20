@@ -20,6 +20,8 @@ Mục tiêu thiết kế là **ít lượt gọi LLM nhất có thể** mà vẫ
 
 ## Bắt đầu nhanh
 
+**Cài trên máy khác, không cần build (có ảnh minh hoạ): [docs/INSTALL.md](docs/INSTALL.md).** Phần dưới đây là cho người build từ mã nguồn.
+
 ```bash
 npm install
 npm run build          # → .output/chrome-mv3
@@ -36,6 +38,7 @@ Hướng dẫn sử dụng chi tiết: [docs/GUIDE.md](docs/GUIDE.md)
 
 ## Tài liệu
 
+- [docs/INSTALL.md](docs/INSTALL.md): cài trên máy khác từ bản build sẵn, thêm model, nối Claude Code / Cursor / Claude Desktop (có ảnh).
 - [docs/GUIDE.md](docs/GUIDE.md): cài đặt, cấu hình 9router, cách dùng, xử lý sự cố.
 - [docs/MCP.md](docs/MCP.md): cho Claude Code, Cursor, Codex… dùng FastAgent trên Chrome của bạn qua MCP.
   Claude Code cài plugin một bước: `/plugin install fastagent --marketplace Hocvu3/browser_agent`.

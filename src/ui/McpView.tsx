@@ -166,7 +166,7 @@ export function McpView({ enabled, onEnabled, trusted, onTrusted, workspace, onW
                   <div class="name">{name}</div>
                   <div class="sub">{tr("Tin cậy: kết nối không cần hỏi (gửi, nộp, thanh toán vẫn hỏi)", "Trusted: connects without asking (submitting, sending, paying still ask)")}</div>
                 </div>
-                <div class="acts" style="opacity:1">
+                <div class="acts keep">
                   <button class="add-btn" onClick={() => onTrusted(trusted.filter((x) => x !== name))}>{tr("Bỏ tin cậy", "Untrust")}</button>
                 </div>
               </div>

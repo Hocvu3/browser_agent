@@ -187,6 +187,8 @@ label.row:hover { background: color-mix(in srgb, var(--hover) 60%, transparent);
 /* The row's buttons show over its right end on hover, so they take no room from the name when hidden. */
 .group.list .li .acts { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); padding: 1px; border-radius: 8px; background: var(--hover); pointer-events: none; }
 .group.list .li:hover .acts, .group.list .li.open .acts, .group.list .li:focus-within .acts { pointer-events: auto; }
+/* Always shown, beside the text instead of over it (e.g. Untrust in Settings → MCP). */
+.group.list .li .acts.keep { position: static; transform: none; background: none; opacity: 1; pointer-events: auto; flex: none; }
 .group.list .gi:first-child .li { border-radius: 9px 9px 0 0; }
 .group.list .gi:last-child .li:not(.open) { border-radius: 0 0 9px 9px; }
 .group.list .gi:only-child .li:not(.open) { border-radius: 9px; }
