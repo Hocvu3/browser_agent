@@ -1,66 +1,74 @@
 # ⚡ FastAgent
 
-Browser agent cho Chrome (MV3), dùng model của chính bạn (BYOK). Mặc định cắm vào **9router**. Ngoài ra hỗ trợ OpenAI, Anthropic, OpenRouter, Groq, Gemini, DeepSeek, Ollama, LM Studio và mọi endpoint OpenAI-compatible.
+[![Release](https://img.shields.io/github/v/release/Hocvu3/browser_agent)](https://github.com/Hocvu3/browser_agent/releases/latest) [![npm](https://img.shields.io/npm/v/fastagent-mcp?label=fastagent-mcp)](https://www.npmjs.com/package/fastagent-mcp) [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-Agent làm việc ngay trên tab đang mở: click (trái, phải, nháy đúp, kèm Ctrl/Shift), rê chuột, gõ, chọn, cuộn trang hoặc trong khung, kéo thả, tải file lên, click theo toạ độ trên canvas, mở và chuyển tab, đọc và tóm tắt nội dung, tra cứu trên nhiều site, điền form. Riêng với quiz, bài kiểm tra và khảo sát có **chế độ Quiz**: bạn tự chuyển câu, bấm **Giải câu này** thì agent giải các câu đang hiện trong **1 lượt gọi model** rồi dừng, không bao giờ tự bấm Next hay Nộp bài.
+Agent trình duyệt cho Chrome / Edge, chạy bằng **model của chính bạn** (BYOK). FastAgent làm việc ngay trên tab đang mở, với các site bạn đã đăng nhập, và dùng **ít lượt gọi model nhất có thể**.
 
-Mục tiêu thiết kế là **ít lượt gọi LLM nhất có thể** mà vẫn thấy đủ những gì đang xảy ra trên trang:
+- **Chế độ Agent:** click, gõ, chọn, kéo thả, tải file lên, cuộn, mở và chuyển tab, đọc và tóm tắt trang, tra cứu nhiều site, điền form. Trước khi gửi, nộp, thanh toán hay xoá, agent luôn hỏi bạn.
+- **Chế độ Quiz:** giải mọi câu đang hiện trên màn hình trong **1 lượt gọi model**, không bao giờ tự bấm Next hay Nộp bài.
+- **Model nào cũng được:** OpenRouter, OpenAI, Anthropic, Gemini, Groq, DeepSeek, Ollama, LM Studio, 9router và mọi endpoint OpenAI-compatible. Key nằm trong trình duyệt của bạn, không qua server nào khác.
+- **Cho agent khác dùng (MCP):** Claude Code, Cursor, Claude Desktop… giao việc trình duyệt cho FastAgent, làm bằng model của bạn.
+- Đính kèm ảnh, PDF, Word, Excel, PowerPoint; hàng đợi prompt; panel riêng cho từng tab; giao diện Tiếng Việt / English; theme theo site.
 
-| Kỹ thuật | Hiệu quả |
-|---|---|
-| Gửi sẵn trạng thái trang dạng text gọn, không có tool `read_page` | Lượt gọi đầu tiên đã hành động được ngay |
-| Sau mỗi hành động chỉ gửi **diff** (+ thêm, ~ đổi, − mất) kèm sự kiện (dialog, toast, URL đổi) | Ít token hơn, TTFT thấp hơn |
-| Một lượt gọi trả về **cả lô hành động**; tool chạy ngay khi JSON của nó stream xong | Bớt nhiều vòng gọi qua lại |
-| Quiz: model đọc màn hình như người đọc (chữ theo thứ tự, đáp án ngay trong câu), không phụ thuộc kiểu trang hay ngôn ngữ; **mọi câu đang hiện được trả lời trong 1 lượt gọi**; câu nào stream xong đáp án thì điền ngay | Mỗi lần bấm Giải tốn 1 lượt gọi |
-| CDP (trusted input) tự bật khi trang bỏ qua sự kiện giả lập | Chạy được cả site chống bot |
-| **Bạn tự chọn model** ở ô dưới khung chat (như chọn Opus hay Sonnet); không tự động đổi model | Biết chắc model nào đang chạy |
-| Theme Auto lấy theo site đang mở, hoặc cố định Dark/Light | Panel hợp màu với trang |
-| Đính kèm ảnh, PDF, Word, Excel, PowerPoint, file chữ/code: bấm 📎, kéo thả hoặc dán | Đưa tài liệu cho agent như với Claude |
-| Giao diện Tiếng Việt / English (mặc định theo ngôn ngữ Chrome) | Dùng được cho người không đọc tiếng Việt |
+## Cài đặt
 
-## Bắt đầu nhanh
+**Dùng ngay:** tải `fastagent-<phiên bản>-chrome.zip` ở [Releases](https://github.com/Hocvu3/browser_agent/releases/latest), giải nén vào một thư mục cố định, mở `chrome://extensions` → bật **Developer mode** → **Load unpacked** → chọn thư mục đó. Hướng dẫn từng bước có ảnh: **[docs/INSTALL.md](docs/INSTALL.md)**.
 
-**Cài trên máy khác, không cần build (có ảnh minh hoạ): [docs/INSTALL.md](docs/INSTALL.md).** Phần dưới đây là cho người build từ mã nguồn.
+**Từ mã nguồn** (Node.js 18+):
 
 ```bash
 npm install
-npm run build          # → .output/chrome-mv3
+npm run build        # rồi Load unpacked thư mục .output/chrome-mv3
 ```
 
-1. Mở `chrome://extensions` và bật **Developer mode**.
-2. Bấm **Load unpacked**, chọn thư mục `.output/chrome-mv3`.
-3. Bấm icon ⚡ (hoặc **Alt+Shift+F**) để mở side panel.
-4. Bấm icon ⚙ (Cài đặt): thêm provider (**OpenAI-compatible**, URL `http://localhost:20128/v1` và API key 9router), rồi thêm model (vd. `9Router_Turbo`). Bấm icon đo tốc độ để kiểm tra. Cài đặt tự lưu. Có nhiều profile thì dùng **Chuyển cấu hình** để copy sang.
-5. Chọn model ở ô dưới khung chat. Icon **+** mở chat mới, icon 🕘 xem lại lịch sử các phiên.
-6. Mở một trang bất kỳ, gõ yêu cầu vào chat, ví dụ "làm bài quiz này", "tóm tắt trang này", "điền form với tên …".
+Sau khi cài: bấm ⚡ (hoặc **Alt+Shift+F**) mở panel → ⚙ **Cài đặt** → **Providers**: thêm key → **Models**: thêm model → quay lại chat, gõ việc cần làm.
 
-Hướng dẫn sử dụng chi tiết: [docs/GUIDE.md](docs/GUIDE.md)
+## Dùng với Claude Code, Cursor, Claude Desktop
+
+```bash
+npx -y fastagent-mcp install <extension-id>     # một lần mỗi máy; ID ở Cài đặt → MCP
+```
+
+Rồi bật **Cho agent khác dùng FastAgent** ở Cài đặt → MCP, và thêm vào agent:
+
+| Agent | Cách thêm |
+|---|---|
+| Claude Code | `/plugin install fastagent --marketplace Hocvu3/browser_agent` |
+| Cursor | Nút **Thêm vào Cursor** ở Cài đặt → MCP |
+| Claude Desktop | Mở file `fastagent-<phiên bản>.mcpb` ở [Releases](https://github.com/Hocvu3/browser_agent/releases/latest) |
+| Khác | Copy khối JSON ở Cài đặt → MCP |
+
+Tool: `fastagent_run` (giao cả việc), `fastagent_quiz`, `page_state`, `read_text`, `act`. Chi tiết: [docs/MCP.md](docs/MCP.md).
+
+## Vì sao ít lượt gọi
+
+| Kỹ thuật | Hiệu quả |
+|---|---|
+| Gửi sẵn trạng thái trang dạng chữ gọn; sau mỗi bước chỉ gửi phần **thay đổi** | Lượt đầu đã hành động được, ít token |
+| Một lượt gọi trả về **cả lô hành động**, chạy ngay khi stream xong từng cái | Bớt vòng gọi qua lại |
+| Lịch sử chỉ nối thêm, có checkpoint; khoá cache theo phiên chat | Prompt cache trúng cao |
+| Tự bật thao tác thật (CDP) khi trang bỏ qua sự kiện giả lập | Chạy được site chống bot |
 
 ## Tài liệu
 
-- [docs/INSTALL.md](docs/INSTALL.md): cài trên máy khác từ bản build sẵn, thêm model, nối Claude Code / Cursor / Claude Desktop (có ảnh).
-- [docs/GUIDE.md](docs/GUIDE.md): cài đặt, cấu hình 9router, cách dùng, xử lý sự cố.
-- [docs/MCP.md](docs/MCP.md): cho Claude Code, Cursor, Codex… dùng FastAgent trên Chrome của bạn qua MCP.
-  Claude Code cài plugin một bước: `/plugin install fastagent --marketplace Hocvu3/browser_agent`.
-- [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md): kiến trúc, design pattern, cách mở rộng, test và eval.
-- [docs/PUBLISHING.md](docs/PUBLISHING.md): build và đưa lên Chrome Web Store từng bước, kèm sẵn text khai báo quyền.
-- [PLAN.md](PLAN.md): kế hoạch và các quyết định thiết kế.
-- [PRIVACY.md](PRIVACY.md): chính sách quyền riêng tư (dùng cho store).
+- [docs/INSTALL.md](docs/INSTALL.md): cài trên máy khác, có ảnh.
+- [docs/GUIDE.md](docs/GUIDE.md): cách dùng Agent, Quiz, đính kèm file; xử lý sự cố.
+- [docs/MCP.md](docs/MCP.md): MCP cho Claude Code, Cursor, Claude Desktop, Codex, Kilo; HTTP.
+- [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md): kiến trúc, cách mở rộng, test và eval.
+- [docs/PUBLISHING.md](docs/PUBLISHING.md): phát hành lên Chrome Web Store, npm, Releases.
+- [PLAN.md](PLAN.md): kế hoạch và quyết định thiết kế. [PRIVACY.md](PRIVACY.md): quyền riêng tư.
 
-## Lệnh
+## Phát triển
 
 | Lệnh | Việc |
 |---|---|
-| `npm run dev` | Chạy dev có HMR (mở Chrome kèm extension) |
-| `npm run build` / `npm run zip` | Build / đóng gói zip để nộp store |
-| `npm run compile` | Type-check |
-| `npm test` | Unit test (Vitest) |
-| `npm run test:e2e` | E2E: Chromium chạy extension thật trên 7 site giả lập, dùng mock LLM |
-| `LLM=9router ROUTER_KEY=… npm run test:e2e` | Eval với model thật qua 9router |
-| `npm run fixtures` | Mở các site giả lập tại http://localhost:5173 để thử tay |
-| `npm run assets` | Render icon và ảnh cho Chrome Web Store |
+| `npm run dev` | Chạy dev có HMR |
+| `npm run build` / `npm run zip` | Build / đóng gói zip |
+| `npm run compile` · `npm test` | Type-check · unit test (Vitest) |
+| `npm run test:e2e` | E2E trên các site giả lập với mock LLM (`LLM=9router ROUTER_KEY=…` để chạy model thật) |
+| `npm run fixtures` | Mở các site giả lập ở http://localhost:5173 |
+| `npm run bridge:sync` · `npm run mcpb` | Đồng bộ bridge vào plugin · đóng gói Claude Desktop extension |
 
-## Ghi công
+## Giấy phép và ghi công
 
-- Logo các provider lấy từ [@lobehub/icons](https://github.com/lobehub/lobe-icons) (MIT). Logo và tên thương hiệu thuộc về chủ sở hữu tương ứng, chỉ dùng để nhận diện provider.
-- Đọc PDF bằng [pdf.js](https://github.com/mozilla/pdf.js) (Apache-2.0), đọc file Office bằng [fflate](https://github.com/101arrowz/fflate) (MIT).
+[MIT](LICENSE). Logo provider từ [@lobehub/icons](https://github.com/lobehub/lobe-icons) (MIT); logo và tên thương hiệu thuộc chủ sở hữu, chỉ dùng để nhận diện. Đọc PDF bằng [pdf.js](https://github.com/mozilla/pdf.js) (Apache-2.0), file Office bằng [fflate](https://github.com/101arrowz/fflate) (MIT).

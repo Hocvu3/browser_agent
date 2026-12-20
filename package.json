@@ -2,6 +2,7 @@
   "name": "fastagent",
   "description": "AI browser agent with your own model. Fast, with few requests.",
   "private": true,
+  "license": "MIT",
   "version": "0.1.0",
   "type": "module",
   "scripts": {
