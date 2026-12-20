@@ -221,3 +221,32 @@ Mục tiêu: việc lặp lại giống nhau (form báo cáo ngày, chấm công
 - Bộ nhớ đáp án Quiz: câu giống hệt câu đã giải (cùng site, cùng nội dung) điền ngay từ bộ nhớ, 0 request.
 - Quiz thành công cụ học: lưu đáp án + giải thích, xuất flashcard (Anki / CSV) hoặc PDF ôn tập.
 - Tối ưu cho nền tảng học / thi ở Việt Nam (Azota, OLM, VioEdu, K12Online, Google Forms tiếng Việt).
+
+### 16.3 FastAgent làm MCP server (Hướng A — ưu tiên)
+
+Cho agent khác (Claude Code khi đăng nhập bằng API key / Bedrock, Cursor, Codex, Windsurf, Gemini CLI…) dùng Chrome thật của người dùng qua FastAgent.
+
+**Đã có ai làm (nghiên cứu 2026-12-20):** rất nhiều bridge kiểu "MCP server + extension", gần như tất cả chỉ đưa **tool thao tác** cho agent ngoài tự lái:
+- BrowserMCP (extension đóng nguồn), hangwin/mcp-chrome (native messaging + Streamable HTTP cổng 12306), Real Browser MCP, Browser Controller, chrome-control-mcp, chrome-browser-mcp, OpenSidekick bridge (native messaging, ghép đôi bằng HMAC, thẻ xác nhận theo site / hành động).
+- Chrome DevTools MCP (auto-connect qua chrome://inspect), Playwright MCP: đi bằng CDP; Chrome 136+ chặn remote debugging trên profile mặc định.
+- mcp-browser-use (browser-use): có tool **giao cả task** cho LLM riêng, nhưng qua CDP / trình duyệt riêng.
+- Claude Code có Claude in Chrome (`--chrome`), nhưng chỉ khi đăng nhập claude.ai: tắt với API key, `setup-token`, Bedrock / Vertex / Foundry, WSL.
+
+**Chỗ đứng của FastAgent:** extension trong profile thật (có sẵn đăng nhập) + **tầng giao việc cho model BYOK rẻ** (`fastagent_run`, `fastagent_quiz`): agent ngoài (model đắt) gần như không tốn token đọc trang; + tầng tool trực tiếp tiết kiệm token (state gọn, diff, gom lô `act`).
+
+**Kiến trúc:** native messaging (như OpenSidekick / mcp-chrome): Chrome khởi động host `fastagent-bridge`; agent chạy `fastagent-bridge --mcp` (stdio). Pipe cục bộ + token trong thư mục riêng của user, xác thực HMAC. Lưu ý: mỗi tên host một bản đăng ký (đặt tên riêng `com.fastagent.bridge`).
+
+**Tool:**
+- Giao việc: `fastagent_run(task)` → chạy GeneralAgentSkill bằng model đang chọn, trả tóm tắt + số lượt gọi / token; `fastagent_quiz(note)`.
+- Trực tiếp: `page_state` (snapshot / diff), `act` (lô thao tác), `read_text`, `find`, `screenshot`, `tabs` (list / open / switch).
+
+**An toàn:** tắt mặc định (Cài đặt + quyền `nativeMessaging`); thẻ ghép đôi mỗi kết nối; khung viền ghi rõ ai đang điều khiển + nút Dừng; agent ngoài làm trong tab / cửa sổ riêng; gửi / nộp / thanh toán luôn hỏi; log mọi lệnh trong panel; quét injection. Bản đầu: cần panel đang mở (vòng lặp chạy trong panel); sau: offscreen document.
+
+**Lộ trình:** (1) bridge + `fastagent_run` + `page_state` / `act`, ghép đôi, công tắc; (2) đủ tool, tab riêng, thẻ xác nhận, log; (3) plugin Claude Code (cấu hình MCP + skill), Claude Desktop extension, gói npm `fastagent-mcp`.
+
+### 16.4 FastAgent dùng MCP server khác (Hướng B — sau)
+
+Agent gọi thêm tool từ MCP server từ xa (Notion, Calendar, hệ thống nội bộ…) — vd. "lấy dữ liệu Notion rồi điền form".
+- Extension không chạy được server stdio → chỉ Streamable HTTP (JSON-RPC POST, header `Mcp-Session-Id`); OpenSidekick có client ~140 dòng làm mẫu. Server stdio có thể đi qua bridge của 16.3.
+- Cài đặt: mục "MCP servers" (URL, header xác thực, bật / tắt từng tool); tool đặt tên theo server.
+- Đánh đổi: định nghĩa tool làm request dài thêm (đứng đầu nên được cache) → người dùng tự bật, mặc định không có.
