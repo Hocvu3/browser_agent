@@ -74,3 +74,26 @@ describe("agent: screenshots in the history", () => {
     expect(out[2].content).toBe("(older screenshot omitted)");
   });
 });
+
+describe("agent: another agent's actions (over MCP)", () => {
+  it("a submit asks the user, whatever the other agent's words say, and names the agent", async () => {
+    const snapWithSubmit = { ...snap, nodes: [{ g: 1, ref: 1, frameId: 0, kind: "el", tag: "button", role: "button", name: "Submit order" }] };
+    const asked: string[] = [];
+    const clicked: number[] = [];
+    const ctx = {
+      bridge: { tabId: 1, snapshot: async () => snapWithSubmit, events: async () => [], settle: async () => 0, rpc: async () => ({ name: "" }) },
+      exec: { run: async (c: { ref: number }) => (clicked.push(c.ref), { ok: true }) },
+      settings: () => DEFAULT_SETTINGS,
+      emit: () => {},
+      confirm: async (q: string) => (asked.push(q), false),
+      signal: new AbortController().signal,
+      userMessages: [],
+      external: "claude-code",
+    } as unknown as AgentContext;
+    const o = await new GeneralAgentSkill().act(ctx, { actions: [{ do: "click", ref: 1 }] }, () => snapWithSubmit as never, () => {});
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toContain("claude-code");
+    expect(clicked).toEqual([]);
+    expect(o.content).toMatch(/declined by the user/);
+  });
+});

@@ -356,7 +356,8 @@ export class GeneralAgentSkill implements Skill {
     return out;
   }
 
-  private async act(ctx: AgentContext, args: Record<string, unknown>, getSnap: () => MergedSnapshot, setSnap: (s: MergedSnapshot) => void): Promise<Outcome> {
+  /** Run a batch of actions and answer with their results and what changed (also used by the direct MCP tool). */
+  async act(ctx: AgentContext, args: Record<string, unknown>, getSnap: () => MergedSnapshot, setSnap: (s: MergedSnapshot) => void): Promise<Outcome> {
     const s = ctx.settings();
     const raw = Array.isArray(args.actions) ? args.actions : args.do ? [args] : [];
     if (!raw.length) return { content: "Error: act needs a non-empty actions array." };
@@ -377,8 +378,12 @@ export class GeneralAgentSkill implements Skill {
       // Pay / delete / send: do it if the user asked, skip it if they said not to, otherwise ask.
       const kind = cmd.do === "click" || cmd.do === "dblclick" || (cmd.do === "press" && /enter/i.test(cmd.keys)) ? actionKind(target?.name) : null;
       if (kind) {
-        const consent = consentFor(kind, ctx.userMessages.at(-1) || "");
-        const ok = consent === "yes" || (consent === "ask" && (await ctx.confirm(tr(`Bấm "${target?.name}"? Bạn chưa yêu cầu bước ${kindName(kind)} này.`, `Click "${target?.name}"? You did not ask for this ${kindName(kind)} step.`))));
+        // Another agent's words are not the user's: it always asks.
+        const consent = ctx.external ? "ask" : consentFor(kind, ctx.userMessages.at(-1) || "");
+        const question = ctx.external
+          ? tr(`${ctx.external} muốn bấm "${target?.name}" (bước ${kindName(kind)}). Cho phép?`, `${ctx.external} wants to click "${target?.name}" (a ${kindName(kind)} step). Allow it?`)
+          : tr(`Bấm "${target?.name}"? Bạn chưa yêu cầu bước ${kindName(kind)} này.`, `Click "${target?.name}"? You did not ask for this ${kindName(kind)} step.`);
+        const ok = consent === "yes" || (consent === "ask" && (await ctx.confirm(question)));
         if (!ok) {
           lines.push(`${i + 1}. ${cmd.do} [${(cmd as { ref?: number }).ref}] "${target?.name}": ${consent === "no" ? "the user's request says not to do this" : "declined by the user"}. Don't retry it.`);
           ctx.emit({ type: "step", text: tr(`Không bấm "${target?.name}" (${consent === "no" ? "theo yêu cầu của bạn" : "bạn từ chối"})`, `Did not click "${target?.name}" (${consent === "no" ? "as you asked" : "you declined"})`), ok: false, icon: "warn" });
@@ -397,7 +402,7 @@ export class GeneralAgentSkill implements Skill {
         }
         cmd.files = await Promise.all(picked.map(async (f) => ({ name: f.name, type: f.mime, data: await blobToDataUrl(f.file!) })));
       }
-      const secretOk = cmd.do === "type" && node?.secret ? userGaveSecret(ctx.userMessages, cmd.text) : false;
+      const secretOk = cmd.do === "type" && node?.secret && !ctx.external ? userGaveSecret(ctx.userMessages, cmd.text) : false;
       // Clicks that change nothing are redone with real input; not for links (a second click opens a second tab).
       const verify = !(node?.role === "link" || node?.href);
       const r = await ctx.exec.run(cmd, { secretOk, verify });

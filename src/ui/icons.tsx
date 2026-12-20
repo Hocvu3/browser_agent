@@ -98,3 +98,6 @@ export const IconGlobe = (p: P) => (
 export const IconArrows = (p: P) => (
   <Svg {...p}><path d="M8 3 4 7l4 4" /><path d="M4 7h16" /><path d="m16 21 4-4-4-4" /><path d="M20 17H4" /></Svg>
 );
+export const IconPlug = (p: P) => (
+  <Svg {...p}><path d="M12 22v-5" /><path d="M9 8V2" /><path d="M15 8V2" /><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z" /></Svg>
+);

@@ -1,0 +1,158 @@
+// Settings → Agents: let other agents (Claude Code, Cursor, Codex…) use FastAgent over MCP,
+// through the local bridge (bridge/fastagent-bridge.mjs). Shows the state of the connection, the
+// commands to set it up (with this extension's id filled in), who is connected and their calls.
+
+import { useEffect, useState } from "preact/hooks";
+import { askPermission, hostLink, type LinkState } from "../core/mcp/host-link";
+import { tr } from "../shared/i18n";
+import { IconCheck, IconCopy, IconRefresh } from "./icons";
+
+const inPanel = () => !location.pathname.includes("options");
+
+function Copy({ text, label }: { text: string; label?: string }) {
+  const [done, setDone] = useState(false);
+  return (
+    <div class="copy-line">
+      <code>{text}</code>
+      <button
+        class="icon ghost"
+        title={tr("Copy", "Copy")}
+        onClick={() => {
+          void navigator.clipboard.writeText(text).then(() => {
+            setDone(true);
+            setTimeout(() => setDone(false), 1500);
+          });
+        }}
+      >
+        {done ? <IconCheck size={14} /> : <IconCopy size={14} />}
+      </button>
+      {label && <span class="copy-l">{label}</span>}
+    </div>
+  );
+}
+
+function statusLine(st: LinkState): { kind: "ok" | "warn" | "bad" | "idle"; text: string } {
+  switch (st.status) {
+    case "connected":
+      return { kind: "ok", text: tr(`Đã kết nối với bridge${st.bridgeVersion ? ` v${st.bridgeVersion}` : ""}. Agent có thể gọi FastAgent.`, `Connected to the bridge${st.bridgeVersion ? ` v${st.bridgeVersion}` : ""}. Agents can call FastAgent.`) };
+    case "connecting":
+      return { kind: "idle", text: tr("Đang khởi động bridge…", "Starting the bridge…") };
+    case "waiting":
+      return { kind: "idle", text: tr("Panel ở tab khác đang giữ kết nối; tab này sẽ nhận khi panel kia đóng.", "A panel on another tab holds the connection; this one takes over when that panel closes.") };
+    case "not-installed":
+      return { kind: "warn", text: tr("Chưa cài bridge trên máy này. Làm bước 1 bên dưới rồi bấm Thử lại.", "The bridge isn't installed on this computer. Do step 1 below, then press Retry.") };
+    case "forbidden":
+      return { kind: "bad", text: tr("Bridge đã cài nhưng cho một extension id khác. Chạy lại lệnh ở bước 1 (id đã điền sẵn) rồi bấm Thử lại.", "The bridge is installed for another extension id. Run the step 1 command again (the id is filled in), then press Retry.") };
+    case "no-permission":
+      return st.detail === "reload"
+        ? { kind: "warn", text: tr("Đã cấp quyền. Đóng rồi mở lại panel để bắt đầu.", "Permission granted. Close and reopen the panel to start.") }
+        : { kind: "warn", text: tr("Cần quyền nói chuyện với chương trình trên máy (nativeMessaging): bật lại công tắc ở trên.", "Needs permission to talk to a program on this computer (nativeMessaging): turn the switch above on again.") };
+    case "error":
+      return { kind: "bad", text: `${tr("Bridge dừng", "The bridge stopped")}: ${st.detail || ""}` };
+    default:
+      return { kind: "idle", text: tr("Đang tắt.", "Off.") };
+  }
+}
+
+export function AgentsView({ enabled, onEnabled }: { enabled: boolean; onEnabled: (on: boolean) => void }) {
+  const [st, setSt] = useState<LinkState>(hostLink.get());
+  useEffect(() => hostLink.subscribe(setSt), []);
+  const id = chrome.runtime?.id || "<extension-id>";
+  const line = statusLine(st);
+  const panel = inPanel();
+
+  return (
+    <>
+      <div class="group">
+        <label class="row">
+          <span class="r-t">
+            <span class="r-l">{tr("Cho agent khác dùng FastAgent", "Let other agents use FastAgent")}</span>
+            <span class="r-h">{tr("Claude Code, Cursor, Codex… gọi FastAgent qua MCP để làm việc trên Chrome này bằng model của bạn. Mỗi agent kết nối đều phải được bạn cho phép; gửi, nộp, thanh toán luôn hỏi bạn.", "Claude Code, Cursor, Codex… call FastAgent over MCP to work in this Chrome with your model. Each agent that connects needs your OK; submitting, sending and paying always ask you.")}</span>
+          </span>
+          <span class="r-c">
+            <input
+              type="checkbox"
+              class="switch"
+              data-set="externalAgents"
+              checked={enabled}
+              onChange={async (e) => {
+                const on = (e.target as HTMLInputElement).checked;
+                if (on && !(await askPermission())) {
+                  (e.target as HTMLInputElement).checked = false;
+                  return;
+                }
+                onEnabled(on);
+              }}
+            />
+          </span>
+        </label>
+        {enabled && (
+          <div class="row">
+            <span class="r-t">
+              <span class={`link-st ${line.kind}`} data-link={st.status}>
+                <span class="dot" />
+                {panel ? line.text : tr("Kết nối chạy trong panel FastAgent: mở panel (nút trên thanh công cụ hoặc Alt+Shift+F) để agent dùng được.", "The connection runs in the FastAgent panel: open the panel (toolbar button or Alt+Shift+F) for agents to use it.")}
+              </span>
+            </span>
+            {panel && (st.status === "not-installed" || st.status === "forbidden" || st.status === "error") && (
+              <span class="r-c">
+                <button class="add-btn" onClick={() => void hostLink.reconnect()}>
+                  <IconRefresh size={13} /> {tr("Thử lại", "Retry")}
+                </button>
+              </span>
+            )}
+          </div>
+        )}
+      </div>
+
+      {enabled && !!st.clients.length && (
+        <div class="group list">
+          {st.clients.map((c) => (
+            <div class="gi" key={c.conn}>
+              <div class="li">
+                <div class="main">
+                  <div class="name">{c.version ? `${c.name} ${c.version}` : c.name}</div>
+                  <div class="sub">{c.state === "allowed" ? tr("Đang kết nối", "Connected") : c.state === "asking" ? tr("Chờ bạn cho phép (thẻ trong chat)", "Waiting for your OK (card in the chat)") : tr("Bạn đã từ chối", "You declined")}</div>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <div class="group pad setup">
+        <div class="r-l">{tr("Cài đặt (một lần)", "Setup (once)")}</div>
+        <ol>
+          <li>
+            {tr("Cài bridge: mở terminal ở thư mục dự án FastAgent và chạy (cần Node 18+):", "Install the bridge: open a terminal in the FastAgent project folder and run (Node 18+):")}
+            <Copy text={`node bridge/fastagent-bridge.mjs install ${id}`} />
+            <span class="hint">{tr("Lệnh in ra đường dẫn và cấu hình MCP cần dán ở bước 2. ID của FastAgent này:", "It prints the paths and the MCP config for step 2. This FastAgent's id:")} <code>{id}</code></span>
+          </li>
+          <li>
+            {tr("Thêm FastAgent vào agent của bạn, theo lệnh mà bước 1 in ra. Với Claude Code:", "Add FastAgent to your agent, as step 1 prints. For Claude Code:")}
+            <Copy text={`claude mcp add fastagent -- node "${tr("<thư mục bước 1 in ra>", "<folder step 1 prints>")}/fastagent-bridge.mjs" --mcp`} />
+          </li>
+          <li>{tr("Bật công tắc ở trên và giữ panel FastAgent mở. Lần đầu agent gọi, bấm Cho phép trên thẻ trong chat.", "Turn the switch above on and keep the FastAgent panel open. When an agent first calls, press Allow on the card in the chat.")}</li>
+        </ol>
+      </div>
+
+      {!!st.log.length && (
+        <div class="group list">
+          {st.log.map((l, i) => (
+            <div class="gi" key={i}>
+              <div class="li">
+                <div class="main">
+                  <div class="name">
+                    <span class={l.ok ? "ok" : "bad"}>{l.ok ? "✓" : "✕"}</span> {l.agent} · {l.tool}
+                    <span class="sub"> · {new Date(l.at).toLocaleTimeString()}</span>
+                  </div>
+                  <div class="sub">{l.text}</div>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}

@@ -13,6 +13,8 @@ export default defineConfig({
     minimum_chrome_version: "116",
     permissions: ["sidePanel", "storage", "unlimitedStorage", "scripting", "tabs", "activeTab", "webNavigation", "debugger"],
     host_permissions: ["<all_urls>"],
+    // Asked for only when the user turns on Settings → Agents (other agents over MCP).
+    optional_permissions: ["nativeMessaging"],
     action: { default_title: "FastAgent (Alt+Shift+F)" },
     commands: {
       _execute_action: { suggested_key: { default: "Alt+Shift+F" }, description: "Open FastAgent" },

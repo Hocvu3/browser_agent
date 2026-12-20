@@ -10,6 +10,7 @@ import { AttachError, readAttachment } from "./attach";
 import { sessions, type Session } from "./sessions";
 import { tr } from "../shared/i18n";
 import { ProviderLogo } from "./logos";
+import { hostLink, type AgentClient, type CallContext } from "../core/mcp/host-link";
 
 type Item =
   | { kind: "user"; text: string; files?: AttachmentChip[] }
@@ -31,6 +32,20 @@ async function targetTabId(): Promise<number> {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (!tab?.id) throw new Error("No active tab.");
   return tab.id;
+}
+
+/** Open a URL in the tab and wait until the new page has loaded (at most 20 s). */
+async function openAndWait(tabId: number, url: string): Promise<void> {
+  await chrome.tabs.update(tabId, { url });
+  const t0 = Date.now();
+  let seenLoading = false;
+  while (Date.now() - t0 < 20_000) {
+    const tab = await chrome.tabs.get(tabId).catch(() => null);
+    if (!tab) return;
+    if (tab.status === "loading") seenLoading = true;
+    else if (seenLoading || Date.now() - t0 > 1500) return;
+    await new Promise((r) => setTimeout(r, 100));
+  }
 }
 
 function revive(items: Session["items"]): Item[] {
@@ -201,7 +216,11 @@ export function Chat({ settings, session, onPickModel, onPatchSettings, onBusy, 
   }
   const pageUrl = useRef(session.url);
 
+  /** While another agent's call runs: where its steps go (as MCP progress). */
+  const external = useRef<((text: string) => void) | null>(null);
+
   function onEvent(e: AgentEvent) {
+    if ((e.type === "status" || e.type === "step") && e.text) external.current?.(e.text);
     // Quiz mode: a live line while it works; each step and the outcome go in the chat, as in Agent mode.
     if (modeRef.current === "quiz") {
       if (e.type === "status") setQuiz({ kind: "busy", text: e.text });
@@ -374,6 +393,67 @@ export function Chat({ settings, session, onPickModel, onPatchSettings, onBusy, 
       push({ kind: "quiz", result: "bad", text: String((e as Error).message) });
     } finally {
       setBusy(false);
+    }
+  }
+
+  // Other agents (over MCP, through the bridge): asked about first, then each call shows in this chat.
+  useEffect(() => {
+    if (!settings.externalAgents) {
+      void hostLink.setEnabled(false);
+      return;
+    }
+    hostLink.setHandlers({ approve: approveAgent, call: externalCall });
+    void hostLink.setEnabled(true);
+    return () => hostLink.setHandlers(null);
+  }, [settings.externalAgents]);
+
+  function approveAgent(c: AgentClient): Promise<boolean> {
+    const who = c.version ? `${c.name} ${c.version}` : c.name;
+    return new Promise<boolean>((resolve) =>
+      push({
+        kind: "confirm",
+        text: tr(`🔌 ${who} (một chương trình trên máy này, qua MCP) muốn dùng FastAgent trên tab này. Cho phép lần kết nối này?`, `🔌 ${who} (a program on this computer, over MCP) wants to use FastAgent on this tab. Allow this connection?`),
+        resolve,
+      }),
+    );
+  }
+
+  async function externalCall(tool: string, args: Record<string, unknown>, c: CallContext): Promise<{ ok: boolean; text: string }> {
+    // The orchestrator's own flag: this handler is set once, so the `busy` state it sees could be old.
+    if (orch.current!.running) return { ok: false, text: tr("FastAgent đang chạy một task khác. Thử lại khi nó xong.", "FastAgent is busy with another task. Try again when it is done.") };
+    const tabId = await targetTabId();
+    setBusy(true);
+    external.current = c.progress;
+    try {
+      if (tool === "fastagent_run" || tool === "fastagent_quiz") {
+        const quiz = tool === "fastagent_quiz";
+        const task = String((quiz ? args.note : args.task) ?? "").trim();
+        if (!quiz && !task) return { ok: false, text: "task is empty." };
+        push({ kind: "user", text: `🔌 ${c.agent}: ${task || tr("Giải câu này", "Solve")}` });
+        const url = typeof args.url === "string" ? args.url : "";
+        if (url) {
+          if (!/^https?:\/\//i.test(url)) return { ok: false, text: "url must be http(s)." };
+          await openAndWait(tabId, url);
+        }
+        const r = await orch.current!.run(task, quiz ? "quiz" : "agent", tabId, [], { external: c.agent, signal: c.signal });
+        const cost = `(${r.llmCalls} ${tr("lượt gọi model", "model calls")}, ${r.tokensIn}→${r.tokensOut} tokens, ${(r.ms / 1000).toFixed(1)}s)`;
+        const text = r.askedUser ? `FastAgent stopped to ask the user: ${r.summary}` : r.summary || (r.ok ? "Done." : "Failed.");
+        return { ok: r.ok, text: `${text}\n${cost}` };
+      }
+      if (tool === "page_state" || tool === "act") {
+        const n = Array.isArray(args.actions) ? args.actions.length : 0;
+        push({ kind: "step", text: tool === "page_state" ? `🔌 ${c.agent}: ${tr("đọc trang", "read the page")}` : `🔌 ${c.agent}: ${tr(`${n} thao tác`, `${n} action(s)`)}`, icon: "read" });
+        return { ok: true, text: await orch.current!.direct(tool, args, tabId, c.agent, c.signal) };
+      }
+      return { ok: false, text: `Unknown tool ${tool}.` };
+    } catch (e) {
+      return { ok: false, text: String((e as Error).message || e) };
+    } finally {
+      external.current = null;
+      // The call's questions can't be answered any more; a pending "allow this agent?" card can.
+      setItems((xs) => xs.map((it) => ((it.kind === "choice" || (it.kind === "confirm" && !it.text.startsWith("🔌"))) && !it.answered ? { ...it, answered: true } : it)));
+      setBusy(false);
+      setStatus("");
     }
   }
 

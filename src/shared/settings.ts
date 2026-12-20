@@ -30,6 +30,8 @@ export interface Settings {
   settleMs: number;
   /** Quiz mode: send short notes of the earlier screens, for questions that refer back. */
   quizMemory: boolean;
+  /** Other agents (Claude Code, Cursor…) may use FastAgent through the local bridge (MCP). */
+  externalAgents: boolean;
   /** Quiz mode: the how-to card was dismissed. */
   quizGuideSeen: boolean;
   /** Last chosen mode in the chat. */
@@ -49,6 +51,7 @@ export const DEFAULT_SETTINGS: Settings = {
   vision: true,
   settleMs: 200,
   quizMemory: true,
+  externalAgents: false,
   quizGuideSeen: false,
   mode: "agent",
   temperature: 0.2,

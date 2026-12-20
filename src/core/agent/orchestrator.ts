@@ -10,7 +10,8 @@ import { ProfileRepository } from "../memory/profiles";
 import { StopError, type AgentContext, type AgentEvent, type ChoiceRequest, type QuizLog } from "./context";
 import { FormQuizSkill } from "./skills/formquiz";
 import { GeneralAgentSkill } from "./skills/general";
-import { TabBridge } from "./tab-bridge";
+import { TabBridge, type MergedSnapshot } from "./tab-bridge";
+import { serialize } from "./observe";
 import { tr } from "../../shared/i18n";
 import { MAX_FILES, type Attachment } from "../../shared/attachments";
 
@@ -103,32 +104,18 @@ export class AgentOrchestrator {
     this.userMessages = history.filter((m) => m.role === "user").map((m) => m.content);
   }
 
-  async run(text: string, mode: Mode, tabId: number, attachments: Attachment[] = []): Promise<void> {
-    if (this.ctrl) throw new Error("A task is already running.");
+  /**
+   * Run a task. `external`: the name of another agent that asked for it (over MCP); its `signal`
+   * stops the run like the Stop button. Resolves with what came of it (for that agent).
+   */
+  async run(text: string, mode: Mode, tabId: number, attachments: Attachment[] = [], opts: { external?: string; signal?: AbortSignal } = {}): Promise<RunResult> {
+    if (this.ctrl) throw new Error(tr("FastAgent đang chạy một task khác.", "FastAgent is busy with another task."));
     const ctrl = (this.ctrl = new AbortController());
-    if (!this.bridge) this.bridge = new TabBridge(tabId);
-    else this.bridge.setTab(tabId);
-    const bridge = this.bridge;
-    const exec = new ActionExecutor(bridge, () => this.settings);
-    this.userMessages.push(text);
+    opts.signal?.addEventListener("abort", () => ctrl.abort(), { once: true });
+    const { bridge, exec, ctx } = this.context(tabId, ctrl, attachments, opts.external);
+    if (!opts.external) this.userMessages.push(text);
     // Quiz mode sends its reference files with every press: keep one copy of each.
     this.files = [...this.files.filter((f) => !attachments.some((a) => a.id === f.id)), ...attachments].slice(-MAX_FILES);
-    const ctx: AgentContext = {
-      bridge,
-      exec,
-      llm: this.llm,
-      profiles: this.profiles,
-      settings: () => this.settings,
-      emit: this.emit,
-      // Questions to the user end with StopError when Stop is pressed while they are open.
-      confirm: (t) => untilStop(this.confirm(t), ctrl.signal),
-      choose: (r) => untilStop(this.choose(r), ctrl.signal),
-      signal: ctrl.signal,
-      userMessages: this.userMessages,
-      attachments,
-      chatFiles: this.files,
-      quizLog: this.quizLog,
-    };
     this.llm.cacheKey = this.cacheKey;
     const statsFrom = this.llm.stats.length;
     const t0 = performance.now();
@@ -141,44 +128,136 @@ export class AgentOrchestrator {
       });
     };
     this.llm.waitListeners.add(onWait);
-    let summary = "";
+    const out: RunResult = { ok: true, summary: "", llmCalls: 0, tokensIn: 0, tokensOut: 0, ms: 0 };
     try {
       this.llm.warm();
       await bridge.ensureInjected();
-      const shown = bridge.overlay("show", tr("FastAgent đang làm việc…", "FastAgent is working…"), tr("Dừng", "Stop"));
+      const shown = bridge.overlay("show", workingLabel(opts.external), tr("Dừng", "Stop"));
       // Quiz is against the clock: read the questions while the frame appears.
       if (mode !== "quiz") await shown;
       if (mode === "quiz") {
         // Quiz runs against timers: the cursor still shows each click, but barely waits.
         exec.cursorMs = 60;
         const res = await new FormQuizSkill().run(ctx, text);
-        summary = res.summary;
-        this.emit({ type: "done", summary, empty: res.empty });
+        out.summary = res.summary;
+        out.empty = res.empty;
+        this.emit({ type: "done", summary: res.summary, empty: res.empty });
       } else {
-        const skill = new GeneralAgentSkill({ history: this.history, quiz: (instr) => new FormQuizSkill().run(ctx, instr || text) });
+        const skill = new GeneralAgentSkill({ history: opts.external ? [] : this.history, quiz: (instr) => new FormQuizSkill().run(ctx, instr || text) });
         const res = await skill.run(ctx, text);
-        summary = res.summary;
-        this.emit({ type: "done", summary: res.askedUser ? summary : "" });
-        this.history.push(...skill.transcript);
-        this.history = this.history.slice(-20);
+        out.summary = res.summary;
+        out.askedUser = res.askedUser;
+        this.emit({ type: "done", summary: res.askedUser ? res.summary : "" });
+        // Another agent's task stays out of the user's own conversation with the model.
+        if (!opts.external) {
+          this.history.push(...skill.transcript);
+          this.history = this.history.slice(-20);
+        }
       }
     } catch (e) {
-      if (e instanceof StopError || ctrl.signal.aborted) this.emit({ type: "done", summary: tr("Đã dừng.", "Stopped.") });
-      else this.emit({ type: "error", text: String((e as Error).message || e) });
+      out.ok = false;
+      if (e instanceof StopError || ctrl.signal.aborted) {
+        out.summary = tr("Đã dừng.", "Stopped.");
+        this.emit({ type: "done", summary: out.summary });
+      } else {
+        out.summary = String((e as Error).message || e);
+        this.emit({ type: "error", text: out.summary });
+      }
     } finally {
       this.llm.waitListeners.delete(onWait);
       await bridge.overlay("hide");
       await exec.end();
       const calls = this.llm.stats.slice(statsFrom);
+      out.llmCalls = calls.length;
+      out.ms = Math.round(performance.now() - t0);
+      out.tokensIn = calls.reduce((a, c) => a + c.input, 0);
+      out.tokensOut = calls.reduce((a, c) => a + c.output, 0);
       this.emit({
         type: "metrics",
-        llmCalls: calls.length,
-        ms: Math.round(performance.now() - t0),
-        tokensIn: calls.reduce((a, c) => a + c.input, 0),
-        tokensOut: calls.reduce((a, c) => a + c.output, 0),
+        llmCalls: out.llmCalls,
+        ms: out.ms,
+        tokensIn: out.tokensIn,
+        tokensOut: out.tokensOut,
         ttftAvg: calls.length ? Math.round(calls.reduce((a, c) => a + c.ttft, 0) / calls.length) : 0,
       });
       this.ctrl = null;
     }
+    return out;
   }
+
+  /** The tab's bridge, an executor and the context skills work with. */
+  private context(tabId: number, ctrl: AbortController, attachments: Attachment[], external?: string) {
+    if (!this.bridge) this.bridge = new TabBridge(tabId);
+    else this.bridge.setTab(tabId);
+    const bridge = this.bridge;
+    const exec = new ActionExecutor(bridge, () => this.settings);
+    const ctx: AgentContext = {
+      bridge,
+      exec,
+      llm: this.llm,
+      profiles: this.profiles,
+      settings: () => this.settings,
+      emit: this.emit,
+      // Questions to the user end with StopError when Stop is pressed while they are open.
+      confirm: (t) => untilStop(this.confirm(t), ctrl.signal),
+      choose: (r) => untilStop(this.choose(r), ctrl.signal),
+      signal: ctrl.signal,
+      // Another agent's words are not the user's: they don't count as the user asking for a submit.
+      userMessages: external ? [] : this.userMessages,
+      attachments,
+      chatFiles: this.files,
+      quizLog: this.quizLog,
+      external,
+    };
+    return { bridge, exec, ctx };
+  }
+
+  /** The page state the direct tools' last call saw, so act answers with what changed. */
+  private directSnap: MergedSnapshot | null = null;
+
+  /**
+   * Another agent drives the page itself (over MCP): page_state reads it, act runs actions and
+   * answers with what changed. No model call. Same guards as the agent (submit / pay ask the user).
+   */
+  async direct(tool: "page_state" | "act", args: Record<string, unknown>, tabId: number, agent: string, signal?: AbortSignal): Promise<string> {
+    if (this.ctrl) throw new Error(tr("FastAgent đang chạy một task khác.", "FastAgent is busy with another task."));
+    const ctrl = (this.ctrl = new AbortController());
+    signal?.addEventListener("abort", () => ctrl.abort(), { once: true });
+    const { bridge, exec, ctx } = this.context(tabId, ctrl, [], agent);
+    try {
+      await bridge.ensureInjected();
+      if (tool === "page_state") {
+        const snap = await bridge.snapshot();
+        this.directSnap = snap;
+        return serialize(snap);
+      }
+      await bridge.overlay("show", workingLabel(agent), tr("Dừng", "Stop"));
+      if (!this.directSnap || this.directSnap.url !== (await bridge.url())) this.directSnap = await bridge.snapshot();
+      const skill = new GeneralAgentSkill();
+      const o = await skill.act(ctx, args, () => this.directSnap!, (n) => (this.directSnap = n));
+      return o.content;
+    } finally {
+      await bridge.overlay("hide");
+      await exec.end();
+      this.ctrl = null;
+    }
+  }
+}
+
+export interface RunResult {
+  ok: boolean;
+  summary: string;
+  /** The agent stopped to ask the user something (the summary is the question). */
+  askedUser?: boolean;
+  /** Quiz: no question on the screen. */
+  empty?: boolean;
+  llmCalls: number;
+  tokensIn: number;
+  tokensOut: number;
+  ms: number;
+}
+
+/** The frame's label: who is working on the page. */
+function workingLabel(external?: string): string {
+  return external ? tr(`${external} đang điều khiển qua FastAgent…`, `${external} is working through FastAgent…`) : tr("FastAgent đang làm việc…", "FastAgent is working…");
 }

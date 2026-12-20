@@ -45,6 +45,11 @@ export interface AgentContext {
   chatFiles: Attachment[];
   /** The quiz screens answered so far in this chat (Quiz mode and answer_quiz). */
   quizLog?: QuizLog;
+  /**
+   * Another agent asked for this (over MCP; its name). Its words are not the user's: every
+   * submit / send / pay / delete step asks the user, and no secret may be typed.
+   */
+  external?: string;
 }
 
 /**
