@@ -478,7 +478,7 @@ export function SettingsView({ settings, onSave }: { settings: Settings; onSave:
           </div>
         )}
 
-        {pane === "agents" && <AgentsView enabled={!!s.externalAgents} onEnabled={(on) => upd({ externalAgents: on })} trusted={s.trustedAgents || []} onTrusted={(names) => upd({ trustedAgents: names })} />}
+        {pane === "agents" && <AgentsView enabled={!!s.externalAgents} onEnabled={(on) => upd({ externalAgents: on })} trusted={s.trustedAgents || []} onTrusted={(names) => upd({ trustedAgents: names })} workspace={s.agentWorkspace || "window"} onWorkspace={(w) => upd({ agentWorkspace: w })} />}
 
         {pane === "sites" && <ProfilesView />}
 

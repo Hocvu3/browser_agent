@@ -34,6 +34,8 @@ export interface Settings {
   externalAgents: boolean;
   /** Agents (by the name they give) the user allowed for good: no card when they connect. */
   trustedAgents: string[];
+  /** Where other agents work: a FastAgent window of their own, or the user's own tab (to watch it). */
+  agentWorkspace: "window" | "tab";
   /** Quiz mode: the how-to card was dismissed. */
   quizGuideSeen: boolean;
   /** Last chosen mode in the chat. */
@@ -55,6 +57,7 @@ export const DEFAULT_SETTINGS: Settings = {
   quizMemory: true,
   externalAgents: false,
   trustedAgents: [],
+  agentWorkspace: "window",
   quizGuideSeen: false,
   mode: "agent",
   temperature: 0.2,

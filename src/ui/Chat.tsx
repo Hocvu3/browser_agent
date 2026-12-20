@@ -16,7 +16,7 @@ import { hostLink, type AgentClient, type CallContext } from "../core/mcp/host-l
 type Item =
   | { kind: "user"; text: string; files?: AttachmentChip[] }
   | { kind: "assistant"; text: string }
-  | { kind: "step"; text: string; ok?: boolean; icon?: string; image?: string }
+  | { kind: "step"; text: string; ok?: boolean; icon?: string; image?: string; /** A window to show (an agent's own window): a "Show" button. */ windowId?: number }
   | { kind: "question"; text: string }
   | { kind: "error"; text: string }
   | { kind: "metrics"; text: string }
@@ -426,7 +426,18 @@ export function Chat({ settings, session, onPickModel, onPatchSettings, onBusy, 
     return () => hostLink.setHandlers(null);
   }, [settings.externalAgents]);
 
+  /** Cards waiting for an answer, by agent name: an agent that opens several connections at once gets one card. */
+  const asking = useRef(new Map<string, Promise<boolean>>());
+
   function approveAgent(c: AgentClient): Promise<boolean> {
+    const pending = asking.current.get(c.name);
+    if (pending) return pending;
+    const p = askAgent(c).finally(() => asking.current.delete(c.name));
+    asking.current.set(c.name, p);
+    return p;
+  }
+
+  function askAgent(c: AgentClient): Promise<boolean> {
     const who = c.version ? `${c.name} ${c.version}` : c.name;
     // Allowed for good earlier: in, without a card (revoke in Settings → Agents).
     if (settingsRef.current.trustedAgents?.includes(c.name)) {
@@ -451,7 +462,7 @@ export function Chat({ settings, session, onPickModel, onPatchSettings, onBusy, 
    * agent's window — opened (unfocused) on `url` or on the page the user is on.
    */
   async function tabForCall(tool: string, args: Record<string, unknown>, agent: string, url: string): Promise<number> {
-    if (tool === "fastagent_quiz" || args.use_current_tab === true) return targetTabId();
+    if (tool === "fastagent_quiz" || args.use_current_tab === true || settingsRef.current.agentWorkspace === "tab") return targetTabId();
     const known = agentTabs.current.get(agent);
     if (known != null && (await chrome.tabs.get(known).then(() => true, () => false))) return known;
     const mine = await chrome.tabs.get(await targetTabId()).catch(() => null);
@@ -475,6 +486,11 @@ export function Chat({ settings, session, onPickModel, onPatchSettings, onBusy, 
       if (url && !/^https?:\/\//i.test(url)) return { ok: false, text: "url must be http(s)." };
       const fresh = !agentTabs.current.has(c.agent);
       tabId = await tabForCall(tool, args, c.agent, url);
+      // Working in its own window, out of sight: say so, with a way to look.
+      if (agentTabs.current.get(c.agent) === tabId && (fresh || tool === "fastagent_run")) {
+        const win = await chrome.tabs.get(tabId).then((t) => t.windowId, () => undefined);
+        push({ kind: "step", text: `🔌 ${tr(`${c.agent} làm trong cửa sổ FastAgent riêng (phía sau)`, `${c.agent} works in a FastAgent window of its own (behind this one)`)}`, icon: "read", windowId: win });
+      }
       // A window opened just now already starts on the url; one reused goes there.
       if (url && !(fresh && agentTabs.current.get(c.agent) === tabId)) await openAndWait(tabId, url);
       if (tool === "fastagent_run" || tool === "fastagent_quiz") {
@@ -658,6 +674,11 @@ export function Chat({ settings, session, onPickModel, onPatchSettings, onBusy, 
               <div key={i} class={`step ${it.ok === false ? "bad" : ""}`}>
                 <span class="i">{ICON[it.icon || "act"]}</span>
                 {it.text}
+                {it.windowId != null && (
+                  <button class="link show-win" onClick={() => void chrome.windows.update(it.windowId!, { focused: true }).catch(() => alert(tr("Cửa sổ đó đã đóng.", "That window is closed.")))}>
+                    {tr("Xem", "Show")}
+                  </button>
+                )}
                 {it.image && <img class="shot" src={it.image} alt={tr("Ảnh chụp màn hình", "Screenshot")} title={tr("Bấm để phóng to", "Click to zoom")} onClick={(e) => (e.target as HTMLElement).classList.toggle("big")} />}
               </div>
             );

@@ -7,6 +7,7 @@ import { askPermission, hostLink, type LinkState } from "../core/mcp/host-link";
 import { tr } from "../shared/i18n";
 import { IconCheck, IconCopy, IconRefresh } from "./icons";
 import { reloadPanel } from "./reopen";
+import { Segmented } from "./Dropdown";
 
 const inPanel = () => !location.pathname.includes("options");
 
@@ -55,7 +56,7 @@ function statusLine(st: LinkState): { kind: "ok" | "warn" | "bad" | "idle"; text
   }
 }
 
-export function AgentsView({ enabled, onEnabled, trusted, onTrusted }: { enabled: boolean; onEnabled: (on: boolean) => void; trusted: string[]; onTrusted: (names: string[]) => void }) {
+export function AgentsView({ enabled, onEnabled, trusted, onTrusted, workspace, onWorkspace }: { enabled: boolean; onEnabled: (on: boolean) => void; trusted: string[]; onTrusted: (names: string[]) => void; workspace: "window" | "tab"; onWorkspace: (w: "window" | "tab") => void }) {
   const [st, setSt] = useState<LinkState>(hostLink.get());
   useEffect(() => hostLink.subscribe(setSt), []);
   const id = chrome.runtime?.id || "<extension-id>";
@@ -90,6 +91,17 @@ export function AgentsView({ enabled, onEnabled, trusted, onTrusted }: { enabled
             />
           </span>
         </label>
+        {enabled && (
+          <div class="row stack">
+            <span class="r-t">
+              <span class="r-l">{tr("Agent làm việc ở", "Where agents work")}</span>
+              <span class="r-h">{tr("Cửa sổ riêng: một cửa sổ FastAgent cho mỗi agent, mở phía sau, không đụng tab của bạn (bấm Xem trong chat để xem). Tab của bạn: làm ngay trên tab đang mở panel, để bạn xem trực tiếp.", "Own window: a FastAgent window per agent, opened behind, your tabs untouched (press Show in the chat to watch). Your tab: right on the tab with the panel, to watch it live.")}</span>
+            </span>
+            <span class="r-c">
+              <Segmented value={workspace} options={[{ value: "window", label: tr("Cửa sổ riêng", "Own window") }, { value: "tab", label: tr("Tab của bạn", "Your tab") }]} onChange={(v) => onWorkspace(v)} />
+            </span>
+          </div>
+        )}
         {enabled && (
           <div class="row">
             <span class="r-t">

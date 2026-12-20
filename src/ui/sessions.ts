@@ -6,7 +6,7 @@ import type { AttachmentChip } from "../shared/attachments";
 export type StoredItem =
   | { kind: "user"; text: string; files?: AttachmentChip[] }
   | { kind: "assistant" | "question" | "error" | "metrics"; text: string }
-  | { kind: "step"; text: string; ok?: boolean; icon?: string }
+  | { kind: "step"; text: string; ok?: boolean; icon?: string; /** A window to show (an agent's own window): a "Show" button. */ windowId?: number }
   | { kind: "quiz"; result: "ok" | "empty" | "bad"; text: string }
   | { kind: "confirm"; text: string; answered?: boolean }
   | { kind: "choice"; question: string; options: string[]; multi?: boolean; answer?: string[] | null; answered?: boolean };
