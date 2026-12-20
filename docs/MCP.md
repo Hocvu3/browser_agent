@@ -86,6 +86,21 @@ command = 'C:\Program Files\nodejs\node.exe'
 args = ['C:\Users\<bạn>\AppData\Local\FastAgent\fastagent-bridge.mjs', '--mcp']
 ```
 
+**Kilo Code** (VS Code, bản mới dùng `kilo.jsonc`) — thêm mục `mcp` ở cấp ngoài cùng của `%USERPROFILE%\.config\kilo\kilo.jsonc` (mọi dự án; hoặc `kilo.jsonc` / `.kilo/kilo.jsonc` trong một dự án). Kilo để mỗi lần gọi tool tối đa **30 giây**: đặt `timeout` lớn, vì `fastagent_run` làm cả một việc và lần đầu còn chờ bạn bấm cho phép.
+
+```jsonc
+"mcp": {
+  "fastagent": {
+    "type": "local",
+    "command": ["C:\\Program Files\\nodejs\\node.exe", "C:\\Users\\<bạn>\\AppData\\Local\\FastAgent\\fastagent-bridge.mjs", "--mcp"],
+    "enabled": true,
+    "timeout": 600000
+  }
+},
+```
+
+`command` là một mảng gồm cả đường dẫn node lẫn các tham số (không có `args` riêng). Tuỳ chọn: trong mục `permission` có sẵn, thêm `"fastagent_*": "allow"` để Kilo không hỏi mỗi lần gọi (FastAgent vẫn hỏi bạn trước khi gửi / nộp / thanh toán). Kilo bản cũ (file `mcp_settings.json`, `.kilocode/mcp.json`) dùng định dạng `mcpServers` như Cursor ở trên. Sau khi sửa: VS Code → Command Palette → **Developer: Reload Window**, rồi xem Kilo → Settings → **Agent Behaviour** → **MCP Servers**.
+
 Khởi động lại agent (Cursor / Claude Desktop) sau khi sửa cấu hình.
 
 ## 5. Thử
