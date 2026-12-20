@@ -6,12 +6,12 @@ import type { ProviderConfig } from "../core/llm/types";
 import type { ModelEntry, Settings } from "../shared/settings";
 import { ComboInput, Dropdown, Segmented } from "./Dropdown";
 import type { ComponentChildren } from "preact";
-import { IconArrows, IconPlug, IconCpu, IconEye, IconEyeOff, IconCheck, IconGauge, IconGlobe, IconListChecks, IconPalette, IconPencil, IconPlus, IconRefresh, IconServer, IconSignalHigh, IconSignalLow, IconSliders, IconTrash, IconWrench, IconX, IconZap } from "./icons";
+import { IconArrows, IconNetwork, IconCpu, IconEye, IconEyeOff, IconCheck, IconGauge, IconGlobe, IconListChecks, IconPalette, IconPencil, IconPlus, IconRefresh, IconServer, IconSignalHigh, IconSignalLow, IconSliders, IconTrash, IconWrench, IconX, IconZap } from "./icons";
 import { LLMError } from "../core/llm/types";
 import { ProviderLogo } from "./logos";
 import { ProfilesView } from "./ProfilesView";
 import { TransferView } from "./TransferView";
-import { AgentsView } from "./AgentsView";
+import { McpView } from "./McpView";
 import { setLang, tr } from "../shared/i18n";
 
 const uid = (p: string) => `${p}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
@@ -77,13 +77,14 @@ function shortUrl(u: string): string {
   return u.replace(/^https?:\/\//, "").replace(/\/v1\/?$/, "");
 }
 
-type Pane = "general" | "providers" | "models" | "quiz" | "agents" | "advanced" | "sites" | "transfer";
-const PANES: Pane[] = ["general", "providers", "models", "quiz", "agents", "advanced", "sites", "transfer"];
+type Pane = "general" | "providers" | "models" | "quiz" | "mcp" | "advanced" | "sites" | "transfer";
+const PANES: Pane[] = ["general", "providers", "models", "quiz", "mcp", "advanced", "sites", "transfer"];
 const PANE_KEY = "fa_settings_pane";
 
 function lastPane(): Pane {
   try {
-    const v = localStorage.getItem(PANE_KEY) as Pane | null;
+    let v = localStorage.getItem(PANE_KEY) as Pane | null;
+    if ((v as string) === "agents") v = "mcp"; // the tab's old name
     return v && PANES.includes(v) ? v : "general";
   } catch {
     return "general";
@@ -249,7 +250,7 @@ export function SettingsView({ settings, onSave }: { settings: Settings; onSave:
     { id: "providers", icon: <IconServer size={16} />, short: "Providers", title: "Providers", sub: tr("Nơi gọi model: API của OpenAI, OpenRouter, Anthropic…, hoặc server trên máy (Ollama, 9router).", "Where models are called: OpenAI, OpenRouter, Anthropic… APIs, or a server on this machine (Ollama, 9router)."), count: s.providers.length, warn: !s.providers.length },
     { id: "models", icon: <IconCpu size={16} />, short: "Models", title: "Models", sub: tr("Model chọn được dưới khung chat. Bấm ⏱ để thử và đo tốc độ.", "The models you pick under the chat box. Press ⏱ to test one and time it."), count: s.models.length, warn: !!s.providers.length && !s.models.length },
     { id: "quiz", icon: <IconListChecks size={16} />, short: "Quiz", title: tr("Chế độ Quiz", "Quiz mode"), sub: tr("Cách Quiz nhớ các câu đã giải.", "How Quiz remembers the questions it solved.") },
-    { id: "agents", icon: <IconPlug size={16} />, short: "Agents", title: tr("Agent khác (MCP)", "Other agents (MCP)"), sub: tr("Cho Claude Code, Cursor, Codex… dùng FastAgent trên Chrome này, qua một bridge chạy trên máy.", "Let Claude Code, Cursor, Codex… use FastAgent in this Chrome, through a bridge on this computer.") },
+    { id: "mcp", icon: <IconNetwork size={16} />, short: "MCP", title: "MCP", sub: tr("Cho Claude Code, Cursor, Codex… dùng FastAgent trên Chrome này, qua một bridge chạy trên máy.", "Let Claude Code, Cursor, Codex… use FastAgent in this Chrome, through a bridge on this computer.") },
     { id: "advanced", icon: <IconWrench size={16} />, short: tr("Nâng cao", "Advanced"), title: tr("Nâng cao", "Advanced"), sub: tr("Cách agent thao tác trên trang.", "How the agent works on the page.") },
     { id: "sites", icon: <IconGlobe size={16} />, short: tr("Site", "Sites"), title: tr("Site đã ghi nhớ", "Remembered sites"), sub: tr("Site chỉ nhận thao tác thật (CDP): lần sau dùng thao tác thật ngay.", "Sites that only take real input (CDP): real input from the start next time.") },
     { id: "transfer", icon: <IconArrows size={16} />, short: tr("Chuyển", "Transfer"), title: tr("Chuyển cấu hình", "Transfer settings"), sub: tr("Mang provider, key và model sang profile hay máy khác, bằng một chuỗi mã hoá.", "Take providers, keys and models to another profile or machine, as one encrypted string.") },
@@ -478,7 +479,7 @@ export function SettingsView({ settings, onSave }: { settings: Settings; onSave:
           </div>
         )}
 
-        {pane === "agents" && <AgentsView enabled={!!s.externalAgents} onEnabled={(on) => upd({ externalAgents: on })} trusted={s.trustedAgents || []} onTrusted={(names) => upd({ trustedAgents: names })} workspace={s.agentWorkspace || "window"} onWorkspace={(w) => upd({ agentWorkspace: w })} />}
+        {pane === "mcp" && <McpView enabled={!!s.externalAgents} onEnabled={(on) => upd({ externalAgents: on })} trusted={s.trustedAgents || []} onTrusted={(names) => upd({ trustedAgents: names })} workspace={s.agentWorkspace || "window"} onWorkspace={(w) => upd({ agentWorkspace: w })} />}
 
         {pane === "sites" && <ProfilesView />}
 

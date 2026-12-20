@@ -439,7 +439,7 @@ export function Chat({ settings, session, onPickModel, onPatchSettings, onBusy, 
 
   function askAgent(c: AgentClient): Promise<boolean> {
     const who = c.version ? `${c.name} ${c.version}` : c.name;
-    // Allowed for good earlier: in, without a card (revoke in Settings → Agents).
+    // Allowed for good earlier: in, without a card (revoke in Settings → MCP).
     if (settingsRef.current.trustedAgents?.includes(c.name)) {
       push({ kind: "step", text: `🔌 ${tr(`${who} đã kết nối (tin cậy)`, `${who} connected (trusted)`)}`, icon: "read" });
       return Promise.resolve(true);

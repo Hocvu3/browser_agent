@@ -1,4 +1,4 @@
-// Settings → Agents: let other agents (Claude Code, Cursor, Codex…) use FastAgent over MCP,
+// Settings → MCP: let other agents (Claude Code, Cursor, Codex…) use FastAgent over MCP,
 // through the local bridge (bridge/fastagent-bridge.mjs). Shows the state of the connection, the
 // commands to set it up (with this extension's id filled in), who is connected and their calls.
 
@@ -56,7 +56,7 @@ function statusLine(st: LinkState): { kind: "ok" | "warn" | "bad" | "idle"; text
   }
 }
 
-export function AgentsView({ enabled, onEnabled, trusted, onTrusted, workspace, onWorkspace }: { enabled: boolean; onEnabled: (on: boolean) => void; trusted: string[]; onTrusted: (names: string[]) => void; workspace: "window" | "tab"; onWorkspace: (w: "window" | "tab") => void }) {
+export function McpView({ enabled, onEnabled, trusted, onTrusted, workspace, onWorkspace }: { enabled: boolean; onEnabled: (on: boolean) => void; trusted: string[]; onTrusted: (names: string[]) => void; workspace: "window" | "tab"; onWorkspace: (w: "window" | "tab") => void }) {
   const [st, setSt] = useState<LinkState>(hostLink.get());
   useEffect(() => hostLink.subscribe(setSt), []);
   const id = chrome.runtime?.id || "<extension-id>";

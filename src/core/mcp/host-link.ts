@@ -1,7 +1,7 @@
 // The panel's end of the FastAgent bridge (bridge/fastagent-bridge.mjs): other agents (Claude
 // Code, Cursor, Codex…) reach FastAgent through it over MCP.
 //
-// - Off until the user turns on Settings → Agents (which also grants the nativeMessaging
+// - Off until the user turns on Settings → MCP (which also grants the nativeMessaging
 //   permission). Then the panel starts the bridge with chrome.runtime.connectNative; closing the
 //   panel stops it, so nothing runs without a panel on screen.
 // - One panel holds the bridge (a Web Lock): with panels open on several tabs, one connects and
@@ -99,7 +99,7 @@ class HostLink {
     this.handlers = h;
   }
 
-  /** Turn the connection on or off (Settings → Agents, and the panel being open). */
+  /** Turn the connection on or off (Settings → MCP, and the panel being open). */
   async setEnabled(on: boolean): Promise<void> {
     this.wanted = on;
     clearTimeout(this.retry);

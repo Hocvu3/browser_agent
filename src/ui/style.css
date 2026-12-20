@@ -358,7 +358,7 @@ button.on-outline { border-color: var(--accent); color: var(--accent); }
 button.solve { display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 12px; border-radius: 999px; font-size: 12.5px; font-weight: 600; white-space: nowrap; }
 button.solve:disabled { cursor: default; }
 
-/* Settings → Agents */
+/* Settings → MCP */
 .link-st { display: inline-flex; align-items: flex-start; gap: 8px; font-size: 12px; line-height: 1.45; color: var(--muted); }
 .link-st .dot { flex: none; width: 8px; height: 8px; margin-top: 4px; border-radius: 50%; background: var(--line); }
 .link-st.ok { color: var(--text); }

@@ -12,7 +12,7 @@ Nothing runs on a server: this is one file, no dependencies, Node 18+.
 
 ## Set up
 
-1. Install the FastAgent extension and open its panel → ⚙ Settings → **Agents**. Copy the extension id shown there.
+1. Install the FastAgent extension and open its panel → ⚙ Settings → **MCP**. Copy the extension id shown there.
 2. Register the bridge with Chrome / Edge (once):
 
    ```sh
@@ -20,7 +20,7 @@ Nothing runs on a server: this is one file, no dependencies, Node 18+.
    ```
 
    It copies the bridge to a folder of your own (`%LOCALAPPDATA%\FastAgent` or `~/.fastagent`), registers it for Chrome, Edge and Chromium, and **prints the config for each agent** with your paths filled in.
-3. In FastAgent → Settings → **Agents**, turn on *Let other agents use FastAgent* (Chrome asks for one permission). Keep the panel open.
+3. In FastAgent → Settings → **MCP**, turn on *Let other agents use FastAgent* (Chrome asks for one permission). Keep the panel open.
 4. Add the printed config to your agent. For Claude Code:
 
    ```sh

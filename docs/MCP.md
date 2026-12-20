@@ -16,7 +16,7 @@ Không cần server nào trên mạng: bridge là một file Node chạy trên m
 
 ## 1. Lấy ID của FastAgent
 
-Mở panel FastAgent → ⚙ **Cài đặt** → **Agents**: ID nằm ở bước 1 của khung *Cài đặt (một lần)* (32 chữ cái a–p), lệnh cài đã điền sẵn ID, bấm nút copy.
+Mở panel FastAgent → ⚙ **Cài đặt** → **MCP**: ID nằm ở bước 1 của khung *Cài đặt (một lần)* (32 chữ cái a–p), lệnh cài đã điền sẵn ID, bấm nút copy.
 
 Hoặc `chrome://extensions` → bật **Developer mode** → thẻ FastAgent → dòng **ID**.
 
@@ -41,7 +41,7 @@ Không có repo trên máy? Khi gói npm `fastagent-mcp` đã phát hành: `npx 
 ## 3. Bật trong FastAgent
 
 1. Mở panel FastAgent **ở tab bạn muốn agent làm việc** (nút trên thanh công cụ hoặc **Alt+Shift+F**).
-2. ⚙ **Cài đặt** → **Agents** → bật **Cho agent khác dùng FastAgent**.
+2. ⚙ **Cài đặt** → **MCP** → bật **Cho agent khác dùng FastAgent**.
 3. Chrome hỏi quyền *giao tiếp với ứng dụng gốc hợp tác* → **Cho phép**.
 4. Dòng trạng thái phải **xanh**: *Đã kết nối với bridge v0.1.0*.
 
@@ -144,11 +144,11 @@ Trong Claude Code (panel FastAgent đang mở ở một trang bất kỳ):
 Dùng fastagent_run: cho tôi biết tiêu đề và 3 ý chính của trang đang mở.
 ```
 
-1. Khi agent kết nối, trong chat FastAgent hiện thẻ **🔌 claude-code … muốn dùng FastAgent… Cho phép?** với ba nút: **Đồng ý** (lần kết nối này), **Luôn cho phép** (không hỏi lại agent này nữa; xem và bỏ ở Cài đặt → Agents), **Từ chối**.
+1. Khi agent kết nối, trong chat FastAgent hiện thẻ **🔌 claude-code … muốn dùng FastAgent… Cho phép?** với ba nút: **Đồng ý** (lần kết nối này), **Luôn cho phép** (không hỏi lại agent này nữa; xem và bỏ ở Cài đặt → MCP), **Từ chối**.
 2. FastAgent làm việc trong **một cửa sổ Chrome riêng** của agent đó (mở sau cửa sổ của bạn, không giành focus), bắt đầu từ trang bạn đang xem hoặc từ `url` agent đưa. Tab của bạn không bị đụng. Khung viền cam ghi *claude-code đang điều khiển qua FastAgent…*, con trỏ ảo chạy trên trang, các bước hiện trong chat có nhãn 🔌. Gọi lần sau dùng lại cửa sổ đó (đóng nó thì lần sau mở cửa sổ mới).
 3. Claude Code nhận câu trả lời kèm chi phí, vd. `(2 lượt gọi model, 3120→85 tokens, 2.4s)`.
 
-Lịch sử các lần gọi: ⚙ **Cài đặt** → **Agents** (cuối trang).
+Lịch sử các lần gọi: ⚙ **Cài đặt** → **MCP** (cuối trang).
 
 ## 6. Các tool
 
@@ -170,7 +170,7 @@ Danh sách tool do FastAgent gửi cho agent (tools/list), nên bản FastAgent 
 
 - **Tắt mặc định**; bật là cấp quyền `nativeMessaging` (tắt công tắc là ngừng kết nối).
 - Bridge chỉ nhận chương trình **cùng user trên máy này** có token (lưu trong thư mục riêng, xác thực HMAC); trang web không gọi được.
-- **Mỗi agent kết nối phải được bạn cho phép**: mỗi lần kết nối, hoặc **Luôn cho phép** cho agent bạn tin (theo tên agent tự xưng; chỉ chương trình chạy dưới user Windows của bạn mới tới được bridge). Bỏ tin cậy ở Cài đặt → Agents.
+- **Mỗi agent kết nối phải được bạn cho phép**: mỗi lần kết nối, hoặc **Luôn cho phép** cho agent bạn tin (theo tên agent tự xưng; chỉ chương trình chạy dưới user Windows của bạn mới tới được bridge). Bỏ tin cậy ở Cài đặt → MCP.
 - Agent ngoài làm trong **cửa sổ riêng**, không đụng tab của bạn (trừ khi gọi với `use_current_tab`, hoặc `fastagent_quiz`).
 - Lời của agent ngoài **không được coi là lời bạn**: bấm gửi / nộp / thanh toán / xoá **luôn hỏi bạn** (thẻ ghi rõ agent nào muốn bấm), không gõ mật khẩu / số thẻ.
 - Việc của agent ngoài không vào lịch sử hội thoại của bạn với model.
@@ -180,7 +180,7 @@ Danh sách tool do FastAgent gửi cho agent (tools/list), nên bản FastAgent 
 
 | Lỗi agent nhận | Cách xử lý |
 |---|---|
-| `FastAgent is not connected…` | Mở panel FastAgent, bật **Agents**; trạng thái phải xanh |
+| `FastAgent is not connected…` | Mở panel FastAgent, bật **Cài đặt → MCP**; trạng thái phải xanh |
 | `The user did not allow this agent…` | Bạn đã bấm Từ chối: khởi động lại kết nối MCP của agent (Claude Code: `/mcp` → reconnect) rồi gọi lại, bấm Đồng ý |
 | `FastAgent is busy with another task.` | Đang có task khác (của bạn hoặc agent khác); gọi lại khi xong |
 | `This bridge (protocol …) doesn't match…` | Bridge cài cũ: chạy lại bước 2 |
@@ -191,12 +191,12 @@ Danh sách tool do FastAgent gửi cho agent (tools/list), nên bản FastAgent 
 | Tình huống | Cần làm lại gì? |
 |---|---|
 | Lên **bridge 0.2** (bản có cửa sổ riêng, `read_text`, Luôn cho phép; panel báo *"…protocol 1… protocol 2…: run the install command again"*) | Chạy lại bước 2 **một lần** |
-| Build FastAgent bản mới, nạp **cùng thư mục** (`.output/chrome-mv3`) rồi ↻ Reload | **Không gì cả**: ID giữ nguyên, quyền và công tắc Agents giữ nguyên, bridge và cấu hình agent giữ nguyên |
+| Build FastAgent bản mới, nạp **cùng thư mục** (`.output/chrome-mv3`) rồi ↻ Reload | **Không gì cả**: ID giữ nguyên, quyền và công tắc MCP giữ nguyên, bridge và cấu hình agent giữ nguyên |
 | Bản mới có đổi **bridge** (`bridge/fastagent-bridge.mjs`; panel báo *"…protocol…: run the install command again"*) | Chạy lại bước 2 (Chrome chạy bản bridge đã chép, không tự cập nhật theo repo) |
 | Nạp FastAgent từ **thư mục khác**, dùng `npm run dev`, hoặc cài bản trên **Chrome Web Store** | ID đổi → panel báo *"đã cài cho extension id khác"* → chạy lại bước 2 với ID mới (dùng nhiều bản thì cài một lần nhiều ID: `install <id1> <id2>`) |
 | Đổi phiên bản Node bằng nvm | Không (nvm giữ đường dẫn `C:\nvm4w\nodejs\node.exe`); gỡ hẳn Node hoặc cài vào chỗ khác → chạy lại bước 2 |
-| **Profile Chrome khác cùng máy** | Bridge đăng ký cho cả user Windows nên dùng chung; chỉ cần bật Agents trong profile đó (cấp quyền) |
-| **Nhập cấu hình** (Cài đặt → Chuyển → Nhập) ở profile / máy khác | Công tắc Agents đi theo, nhưng **quyền thì không** (quyền là của từng profile): bấm **Cấp quyền** ở Cài đặt → Agents. Máy khác còn phải cài bridge (bước 2, cần Node) và thêm FastAgent vào agent ở máy đó (bước 4) |
+| **Profile Chrome khác cùng máy** | Bridge đăng ký cho cả user Windows nên dùng chung; chỉ cần bật Cài đặt → MCP trong profile đó (cấp quyền) |
+| **Nhập cấu hình** (Cài đặt → Chuyển → Nhập) ở profile / máy khác | Công tắc MCP đi theo, nhưng **quyền thì không** (quyền là của từng profile): bấm **Cấp quyền** ở Cài đặt → MCP. Máy khác còn phải cài bridge (bước 2, cần Node) và thêm FastAgent vào agent ở máy đó (bước 4) |
 | Cấu hình agent (Kilo, Claude Code…) | Không đổi khi cập nhật FastAgent; chỉ sửa nếu đường dẫn ở bước 2 đổi |
 
 **Cập nhật bridge** sau khi `git pull`: chạy lại bước 2 (file Chrome chạy là bản đã chép).

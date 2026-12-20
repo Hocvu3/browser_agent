@@ -284,10 +284,10 @@ export function connectHost(client, dir = stateDir()) {
 }
 
 const NOT_RUNNING =
-  "FastAgent is not connected. In Chrome: open the FastAgent panel (toolbar button or Alt+Shift+F), then Settings → Agents → turn on \"Let other agents use FastAgent\". Then call the tool again.";
+  "FastAgent is not connected. In Chrome: open the FastAgent panel (toolbar button or Alt+Shift+F), then Settings → MCP → turn on \"Let other agents use FastAgent\". Then call the tool again.";
 
 // "node" rather than process.execPath: an app may run this file with a Node of its own that Chrome can't start.
-const NOT_INSTALLED = `The FastAgent bridge is not installed on this computer yet. Ask the user to run this once in a terminal (Node.js 18+):  node "${fileURLToPath(import.meta.url)}" install <extension-id>  (the id is in FastAgent → Settings → Agents), then turn on "Let other agents use FastAgent" on that page, and call the tool again.`;
+const NOT_INSTALLED = `The FastAgent bridge is not installed on this computer yet. Ask the user to run this once in a terminal (Node.js 18+):  node "${fileURLToPath(import.meta.url)}" install <extension-id>  (the id is in FastAgent → Settings → MCP), then turn on "Let other agents use FastAgent" on that page, and call the tool again.`;
 
 /** Handles MCP JSON-RPC messages; `send` writes one message. Exported so the tests can drive it. */
 export function mcpServer(send, { dir = stateDir() } = {}) {
@@ -509,7 +509,7 @@ const BROWSERS = WIN
 
 function install(ids) {
   if (!ids.length || ids.some((x) => !/^[a-p]{32}$/.test(x))) {
-    console.error('Usage: node fastagent-bridge.mjs install <extension-id> [more ids]\nThe id (32 letters a–p) is in FastAgent → Settings → Agents, or on chrome://extensions.');
+    console.error('Usage: node fastagent-bridge.mjs install <extension-id> [more ids]\nThe id (32 letters a–p) is in FastAgent → Settings → MCP, or on chrome://extensions.');
     process.exit(1);
   }
   const dir = ensureDir(stateDir());
@@ -547,7 +547,7 @@ function install(ids) {
   console.log(`FastAgent bridge ${VERSION} installed for: ${done.join(", ") || "(no browser found)"}`);
   console.log(`Files: ${dir}`);
   console.log(`\n${agentConfigs(node, target)}`);
-  console.log("\nThen in Chrome: FastAgent → Settings → Agents → turn on \"Let other agents use FastAgent\".");
+  console.log("\nThen in Chrome: FastAgent → Settings → MCP → turn on \"Let other agents use FastAgent\".");
 }
 
 /** How to add FastAgent to each agent, with this computer's paths filled in. */
