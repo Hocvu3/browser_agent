@@ -147,6 +147,18 @@ Gợi ý cho agent ngoài: việc trọn gói → `fastagent_run` (rẻ nhất c
 | `This bridge (protocol …) doesn't match…` | Bridge cài cũ: chạy lại bước 2 |
 | Agent báo hết thời gian chờ với task dài | Tăng thời gian chờ tool MCP của agent (Claude Code: biến môi trường `MCP_TOOL_TIMEOUT`, tính bằng ms) hoặc chia task nhỏ hơn |
 
+## 9. Cập nhật, chuyển máy, nhập cấu hình
+
+| Tình huống | Cần làm lại gì? |
+|---|---|
+| Build FastAgent bản mới, nạp **cùng thư mục** (`.output/chrome-mv3`) rồi ↻ Reload | **Không gì cả**: ID giữ nguyên, quyền và công tắc Agents giữ nguyên, bridge và cấu hình agent giữ nguyên |
+| Bản mới có đổi **bridge** (`bridge/fastagent-bridge.mjs`; panel báo *"…protocol…: run the install command again"*) | Chạy lại bước 2 (Chrome chạy bản bridge đã chép, không tự cập nhật theo repo) |
+| Nạp FastAgent từ **thư mục khác**, dùng `npm run dev`, hoặc cài bản trên **Chrome Web Store** | ID đổi → panel báo *"đã cài cho extension id khác"* → chạy lại bước 2 với ID mới (dùng nhiều bản thì cài một lần nhiều ID: `install <id1> <id2>`) |
+| Đổi phiên bản Node bằng nvm | Không (nvm giữ đường dẫn `C:\nvm4w\nodejs\node.exe`); gỡ hẳn Node hoặc cài vào chỗ khác → chạy lại bước 2 |
+| **Profile Chrome khác cùng máy** | Bridge đăng ký cho cả user Windows nên dùng chung; chỉ cần bật Agents trong profile đó (cấp quyền) |
+| **Nhập cấu hình** (Cài đặt → Chuyển → Nhập) ở profile / máy khác | Công tắc Agents đi theo, nhưng **quyền thì không** (quyền là của từng profile): bấm **Cấp quyền** ở Cài đặt → Agents. Máy khác còn phải cài bridge (bước 2, cần Node) và thêm FastAgent vào agent ở máy đó (bước 4) |
+| Cấu hình agent (Kilo, Claude Code…) | Không đổi khi cập nhật FastAgent; chỉ sửa nếu đường dẫn ở bước 2 đổi |
+
 **Cập nhật bridge** sau khi `git pull`: chạy lại bước 2 (file Chrome chạy là bản đã chép).
 
 **Gỡ:** `node bridge/fastagent-bridge.mjs uninstall` (xoá đăng ký ở mọi trình duyệt và thư mục `%LOCALAPPDATA%\FastAgent`), rồi xoá `fastagent` khỏi cấu hình agent (`claude mcp remove fastagent`).

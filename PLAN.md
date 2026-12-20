@@ -244,6 +244,20 @@ Cho agent khác (Claude Code khi đăng nhập bằng API key / Bedrock, Cursor,
 
 **Lộ trình:** (1) bridge + `fastagent_run` + `page_state` / `act`, ghép đôi, công tắc; (2) đủ tool, tab riêng, thẻ xác nhận, log; (3) plugin Claude Code (cấu hình MCP + skill), Claude Desktop extension, gói npm `fastagent-mcp`.
 
+**v2 — chắc chắn và an toàn hơn:**
+- Agent ngoài làm trong **tab / nhóm tab riêng** ("FastAgent · claude-code"), không đụng tab của người dùng.
+- Thêm tool: `read_text`, `find`, `screenshot` (trả ảnh cho agent có vision), `tabs` (list / open / switch / close), `navigate`.
+- **Chạy khi panel đóng:** chuyển vòng lặp sang offscreen document (khung viền + con trỏ vẫn hiện trên trang).
+- **"Luôn cho phép agent này"** (danh sách tin cậy theo tên client, thu hồi được trong Cài đặt) để không hỏi lại mỗi lần agent khởi động; quyền theo site cho agent ngoài.
+- `fastagent_run` trả về có cấu trúc (kết quả + các bước + chi phí) và chế độ `dry_run` (chỉ nói sẽ làm gì).
+
+**v3 — phân phối và hệ sinh thái:**
+- Gói npm `fastagent-mcp`: `npx fastagent-mcp install` (không cần repo; bản Chrome Web Store có ID cố định nên tự điền ID).
+- Plugin Claude Code (`/plugin install`: cấu hình MCP + skill "việc trình duyệt giao cho FastAgent"), Claude Desktop extension, nút "Add to Cursor".
+- Transport Streamable HTTP trên localhost (có token) cho agent chỉ hỗ trợ MCP từ xa.
+- Kịch bản ghi lại / chạy lại (16.1) thành tool `run_macro`: agent ngoài chạy lại việc lặp lại với 0 request.
+- Hướng B (16.4): FastAgent dùng MCP server khác.
+
 **Trạng thái (2026-12-20):** bước (1) xong, thêm `fastagent_quiz` và log các lần gọi: `bridge/fastagent-bridge.mjs`, `src/core/mcp/host-link.ts`, Cài đặt → Agents; hướng dẫn cài ở `docs/MCP.md`. Còn lại: tab / cửa sổ riêng cho agent ngoài, `read_text` / `screenshot` / `tabs`, chạy khi panel đóng (offscreen), phát hành npm + plugin.
 
 ### 16.4 FastAgent dùng MCP server khác (Hướng B — sau)

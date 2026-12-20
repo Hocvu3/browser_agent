@@ -47,7 +47,7 @@ function statusLine(st: LinkState): { kind: "ok" | "warn" | "bad" | "idle"; text
     case "no-permission":
       return st.detail === "reload"
         ? { kind: "warn", text: tr("Đã cấp quyền. Panel cần nạp lại một lần để bắt đầu.", "Permission granted. The panel needs to reload once to start.") }
-        : { kind: "warn", text: tr("Cần quyền nói chuyện với chương trình trên máy (nativeMessaging): bật lại công tắc ở trên.", "Needs permission to talk to a program on this computer (nativeMessaging): turn the switch above on again.") };
+        : { kind: "warn", text: tr("Chưa có quyền nói chuyện với chương trình trên máy (nativeMessaging) ở profile Chrome này (vd. cấu hình vừa nhập từ nơi khác). Bấm Cấp quyền.", "No permission to talk to a program on this computer (nativeMessaging) in this Chrome profile (e.g. settings just imported from elsewhere). Press Grant.") };
     case "error":
       return { kind: "bad", text: `${tr("Bridge dừng", "The bridge stopped")}: ${st.detail || ""}` };
     default:
@@ -98,6 +98,13 @@ export function AgentsView({ enabled, onEnabled }: { enabled: boolean; onEnabled
                 {panel ? line.text : tr("Kết nối chạy trong panel FastAgent: mở panel (nút trên thanh công cụ hoặc Alt+Shift+F) để agent dùng được.", "The connection runs in the FastAgent panel: open the panel (toolbar button or Alt+Shift+F) for agents to use it.")}
               </span>
             </span>
+            {panel && st.status === "no-permission" && st.detail !== "reload" && (
+              <span class="r-c">
+                <button class="add-btn" onClick={async () => (await askPermission()) && reloadPanel("settings")}>
+                  {tr("Cấp quyền", "Grant")}
+                </button>
+              </span>
+            )}
             {panel && st.status === "no-permission" && st.detail === "reload" && (
               <span class="r-c">
                 <button class="add-btn" onClick={() => reloadPanel("settings") || alert(tr("Đang chạy một task: dừng nó trước rồi nạp lại.", "A task is running: stop it first, then reload."))}>
