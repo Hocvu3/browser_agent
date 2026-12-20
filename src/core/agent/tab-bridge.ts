@@ -36,6 +36,13 @@ export interface QuizScreen {
 
 const CONTENT_FILE = "content-scripts/content.js";
 
+/** The tab shows a page extensions may not touch (new tab, chrome://, the Web Store…). */
+export class RestrictedPageError extends Error {}
+
+/** What the model reads on such a page: nothing to act on, but it can still open a site there. */
+export const RESTRICTED_NOTE =
+  "This tab shows a browser page (new tab, chrome://, Web Store…) that extensions cannot read or act on. To work on a website, act with navigate to its URL (it opens in this tab), or open_tab.";
+
 export class TabBridge {
   private g2l = new Map<number, { frameId: number; ref: number }>();
   private l2g = new Map<string, number>();
@@ -110,7 +117,7 @@ export class TabBridge {
       await chrome.scripting.executeScript({ target: { tabId: this.tabId, frameIds: [frameId] }, files: [CONTENT_FILE] });
       if (frameId === 0 && this.shown) void this.overlay("show", this.shown.label, this.shown.stop);
     } catch (e) {
-      throw new Error(`Can't access this page (${(e as Error).message}). Browser pages (chrome://, Web Store) are off-limits to extensions.`);
+      throw new RestrictedPageError(`Can't access this page (${(e as Error).message}). Browser pages (new tab, chrome://, Web Store) are off-limits to extensions: open a website first, or ask the agent to open one.`);
     }
   }
 
@@ -144,6 +151,17 @@ export class TabBridge {
   }
 
   async snapshot(maxNodes = 450): Promise<MergedSnapshot> {
+    try {
+      return await this.readSnapshot(maxNodes);
+    } catch (e) {
+      if (!(e instanceof RestrictedPageError)) throw e;
+      // Nothing to read, but the agent can still go somewhere from here.
+      const tab = await chrome.tabs.get(this.tabId).catch(() => null);
+      return { url: tab?.url || tab?.pendingUrl || "", title: tab?.title || "", nodes: [], frames: [], alerts: [RESTRICTED_NOTE], truncated: false };
+    }
+  }
+
+  private async readSnapshot(maxNodes: number): Promise<MergedSnapshot> {
     await this.refreshFrames();
     const parts = await Promise.all(
       this.frames.map((f) =>

@@ -4,7 +4,7 @@
 
 import type { Command, CommandResult, Point } from "../../shared/types";
 import type { Settings } from "../../shared/settings";
-import type { TabBridge } from "../agent/tab-bridge";
+import { RestrictedPageError, type TabBridge } from "../agent/tab-bridge";
 import { CdpDriver } from "./cdp-driver";
 
 export interface ExecOptions {
@@ -120,7 +120,13 @@ export class ActionExecutor {
 
   private async afterLoad(detail: string): Promise<CommandResult> {
     await sleepUntilLoading(this.bridge.tabId);
-    await this.bridge.ensureInjected();
+    try {
+      await this.bridge.ensureInjected();
+    } catch (e) {
+      // Back to a new tab or a chrome:// page: that went fine, there is just nothing to read there.
+      if (!(e instanceof RestrictedPageError)) throw e;
+      return { ok: true, detail: `${detail}; it is a browser page the extension cannot read` };
+    }
     return { ok: true, detail };
   }
 

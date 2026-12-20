@@ -10,7 +10,7 @@ import { ProfileRepository } from "../memory/profiles";
 import { StopError, type AgentContext, type AgentEvent, type ChoiceRequest, type QuizLog } from "./context";
 import { FormQuizSkill } from "./skills/formquiz";
 import { GeneralAgentSkill } from "./skills/general";
-import { TabBridge, type MergedSnapshot } from "./tab-bridge";
+import { RestrictedPageError, TabBridge, type MergedSnapshot } from "./tab-bridge";
 import { serialize } from "./observe";
 import { tr } from "../../shared/i18n";
 import { MAX_FILES, type Attachment } from "../../shared/attachments";
@@ -132,7 +132,10 @@ export class AgentOrchestrator {
     const out: RunResult = { ok: true, summary: "", llmCalls: 0, tokensIn: 0, tokensOut: 0, ms: 0 };
     try {
       this.llm.warm();
-      await bridge.ensureInjected();
+      // A new tab or a chrome:// page: Quiz has nothing to answer there, but the agent can open a site.
+      await bridge.ensureInjected().catch((e) => {
+        if (mode === "quiz" || !(e instanceof RestrictedPageError)) throw e;
+      });
       const shown = bridge.overlay("show", workingLabel(opts.external), tr("Dừng", "Stop"));
       // Quiz is against the clock: read the questions while the frame appears.
       if (mode !== "quiz") await shown;
@@ -226,7 +229,10 @@ export class AgentOrchestrator {
     signal?.addEventListener("abort", () => ctrl.abort(), { once: true });
     const { bridge, exec, ctx } = this.context(tabId, ctrl, [], agent);
     try {
-      await bridge.ensureInjected();
+      // A browser page: page_state says so, and act can still navigate away from it.
+      await bridge.ensureInjected().catch((e) => {
+        if (!(e instanceof RestrictedPageError)) throw e;
+      });
       if (tool === "page_state") {
         const snap = await bridge.snapshot();
         this.directSnap = snap;

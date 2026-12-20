@@ -12,7 +12,7 @@ import { normalizeUrl } from "../../action/executor";
 import { checkAbort, type AgentContext, type Skill, type SkillResult } from "../context";
 import { diff, nodeLine, serialize } from "../observe";
 import { GENERAL_SYSTEM } from "../prompts";
-import type { MergedSnapshot } from "../tab-bridge";
+import { RestrictedPageError, type MergedSnapshot } from "../tab-bridge";
 import { tr } from "../../../shared/i18n";
 import { attachmentContext } from "../../../shared/attachments";
 
@@ -299,7 +299,9 @@ export class GeneralAgentSkill implements Skill {
           await chrome.tabs.update(tabId, { active: true });
         }
         ctx.bridge.setTab(tabId);
-        await ctx.bridge.ensureInjected();
+        await ctx.bridge.ensureInjected().catch((e) => {
+          if (!(e instanceof RestrictedPageError)) throw e;
+        });
         const snap = await ctx.bridge.snapshot();
         setSnap(snap);
         ctx.emit({ type: "step", text: `${call.name === "open_tab" ? tr("Mở tab", "Opened tab") : tr("Chuyển tab", "Switched to tab")}: ${snap.title}`, icon: "read", ok: true });

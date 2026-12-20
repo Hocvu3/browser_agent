@@ -94,6 +94,15 @@ const CASES = [
   { site: "native-paged.html", name: "agent: làm hết", task: "Làm hết bài này nhưng đừng nộp", mode: "agent", score: true, check: (r) => r?.score === 6 && !r.submitted },
   { site: "native-paged.html", name: "agent: trang này", task: "Làm trang này thôi", mode: "agent", score: true, check: (r) => r?.score === 3 },
   { site: "hello.html", task: "Điền form liên hệ: tên Nguyen Van A, email a@example.com rồi gửi", mode: "agent", check: (r) => r?.name === "Nguyen Van A" && r?.email === "a@example.com" },
+  // Started on a browser page the extension can't read: the agent opens the site in that tab.
+  {
+    site: "hello.html",
+    start: "chrome://version/",
+    name: "from a browser page",
+    task: "Mở http://localhost:5173/hello.html rồi điền form liên hệ: tên Nguyen Van A, email a@example.com và gửi",
+    mode: "agent",
+    check: (r) => r?.name === "Nguyen Van A" && r?.email === "a@example.com",
+  },
 ];
 
 if (!fs.existsSync(path.join(EXT, "manifest.json"))) {
@@ -143,10 +152,11 @@ const results = [];
 for (const c of CASES.filter((c) => !only || c.site.includes(only) || c.name?.includes(only))) {
   await panel.evaluate(() => chrome.storage.local.remove("fa_profiles"));
   const page = await ctx.newPage();
-  await page.goto(`${BASE}/${c.site}`);
+  await page.goto(c.start || `${BASE}/${c.site}`);
   await page.waitForLoadState("load");
   await page.waitForTimeout(300);
-  const tabId = await panel.evaluate(async (url) => (await chrome.tabs.query({ url })).at(0)?.id, page.url().split("?")[0] + "*");
+  // Match patterns can't name a chrome:// page: compare the URLs.
+  const tabId = await panel.evaluate(async (url) => (await chrome.tabs.query({})).find((t) => t.url?.split("?")[0] === url)?.id, page.url().split("?")[0]);
   const ui = await ctx.newPage();
   await ui.goto(`chrome-extension://${extId}/sidepanel.html?tabId=${tabId}`);
   await page.bringToFront();

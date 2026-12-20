@@ -124,7 +124,13 @@ function generalStep(messages) {
     }
     return { tool: { name: "finish", args: { summary: "Đã chọn gói." } } };
   }
-  if (last.role === "tool") return { tool: { name: "finish", args: { summary: "Đã gửi form liên hệ." } } };
+  // Started on a browser page: open the site the task names, then fill the form there.
+  const tools = messages.filter((m) => m.role === "tool").length;
+  if (/browser page \(new tab/.test(page) && tools === 0) {
+    const url = /https?:\/\/\S+/.exec(textOf(messages.find((m) => m.role === "user") || {}))?.[0];
+    return { tool: { name: "act", args: { actions: [{ do: "navigate", url }] } } };
+  }
+  if (last.role === "tool" && !(tools === 1 && /navigate: ok/.test(textOf(last)))) return { tool: { name: "finish", args: { summary: "Đã gửi form liên hệ." } } };
   const name = ref(/\[(\d+)\] textbox "Name"/);
   const email = ref(/\[(\d+)\] textbox "Email"/);
   const send = ref(/\[(\d+)\] button "Send message"/);
