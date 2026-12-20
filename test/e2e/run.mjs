@@ -111,8 +111,20 @@ const ctx = await chromium.launchPersistentContext(userData, {
 
 let sw = ctx.serviceWorkers()[0] || (await ctx.waitForEvent("serviceworker"));
 const extId = new URL(sw.url()).host;
+// A fresh install opens Settings by itself (onInstalled), sometimes in the page we are about to use:
+// let it open, close it, then open the panel (again if that navigation still gets cut off).
+await ctx.waitForEvent("page", { predicate: (p) => p.url().includes("options.html"), timeout: 3000 }).catch(() => null);
+for (const p of ctx.pages()) if (p.url().includes("options.html")) await p.close();
 const panel = await ctx.newPage();
-await panel.goto(`chrome-extension://${extId}/sidepanel.html`);
+for (let i = 0; ; i++) {
+  try {
+    await panel.goto(`chrome-extension://${extId}/sidepanel.html`);
+    break;
+  } catch (e) {
+    if (i >= 3 || !/interrupted by another navigation/.test(String(e))) throw e;
+    await panel.waitForTimeout(500);
+  }
+}
 const settings = REAL
   ? {
       providers: [{ id: "p_router", name: "9router", preset: "custom", protocol: "openai", baseUrl: process.env.ROUTER_URL || "http://localhost:20128/v1", apiKey: process.env.ROUTER_KEY || "" }],
