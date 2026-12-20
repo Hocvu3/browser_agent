@@ -32,7 +32,11 @@ const SKIP_ROLE = /^(navigation|contentinfo|banner|search)$/;
 const NATIVE = /^(input|textarea|select|button|a|summary)$/;
 const INNER_CONTROL = "input:not([type=hidden]),button,select,textarea,a[href],[role=radio],[role=checkbox],[role=option],[role=button],[role=textbox]";
 
-export function buildScreen(frameId: number, maxChars = 6000): FrameScreen {
+/**
+ * `wholePage`: every part of the page, not only the screen and a little around it (the agent
+ * answering a long form in one call: clicking an answer needs no scrolling to it first).
+ */
+export function buildScreen(frameId: number, maxChars = 6000, wholePage = false): FrameScreen {
   resetPointerBudget();
   const nodes: SnapNode[] = [];
   const radioGroups = new Set<string>();
@@ -43,6 +47,7 @@ export function buildScreen(frameId: number, maxChars = 6000): FrameScreen {
   const top = -innerHeight * 0.3;
   const bottom = innerHeight * 1.6;
   const near = (el: Element) => {
+    if (wholePage) return true;
     const r = rectOf(el);
     if (r.width === 0 && r.height === 0) return true; // display:contents: decide on its children
     return r.bottom > top && r.top < bottom;

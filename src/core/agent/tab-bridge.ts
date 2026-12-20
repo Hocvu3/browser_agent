@@ -170,9 +170,9 @@ export class TabBridge {
    * Quiz mode's view of the screen, all frames: text in reading order with the answer elements
    * inline as [ref …] (global refs), and those elements by ref.
    */
-  async screen(maxChars = 6000): Promise<QuizScreen> {
+  async screen(maxChars = 6000, wholePage = false): Promise<QuizScreen> {
     await this.refreshFrames();
-    const parts = await Promise.all(this.frames.map((f) => this.rpc("screen", { maxChars }, f, 6000).catch((e) => (f === 0 ? Promise.reject(e) : null))));
+    const parts = await Promise.all(this.frames.map((f) => this.rpc("screen", { maxChars, wholePage }, f, 8000).catch((e) => (f === 0 ? Promise.reject(e) : null))));
     const top = parts[0]!;
     const byRef = new Map<number, GlobalNode>();
     const texts: string[] = [];

@@ -53,7 +53,7 @@ export function generalTools(vision: boolean): ToolSpec[] {
     },
     {
       name: "answer_quiz",
-      description: "Answer / fill the questions of a quiz, test, survey or form shown on screen now, in one fast call. It never presses Next / Check / Submit: move on yourself, then call it again for the next screen.",
+      description: "Answer / fill every question of a quiz, test, survey or form on the page now (the whole page, also a long form of 100 questions; questions already answered are left as they are), in one fast call. It never presses Next / Check / Submit: move on yourself, then call it again for the next page.",
       parameters: { type: "object", properties: { instruction: { type: "string", description: "How to answer (e.g. user's personal data, 'answer correctly')" } } },
     },
     {

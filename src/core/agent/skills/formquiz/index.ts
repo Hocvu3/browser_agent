@@ -30,24 +30,42 @@ import { tr } from "../../../../shared/i18n";
 
 /** More answer slots than this on one screen is a long form: Agent mode does it better. */
 export const MAX_SLOTS = 5;
+/** The most of a page the agent's answer_quiz reads at once (a 100-question form fits). */
+export const WHOLE_PAGE_CHARS = 60_000;
 /** Extra model calls a press may make when the model asks to see the screen again. */
 export const MAX_LOOKS = 2;
 
 export class FormQuizSkill implements Skill {
   readonly name = "formquiz";
 
-  async run(ctx: AgentContext, instruction: string): Promise<SkillResult> {
+  /**
+   * `wholePage` (the agent's answer_quiz): read and answer every question on the page in one call,
+   * not just the screen — a long form on one page is one call, not one call (and a scroll up and
+   * down) per question. The answers are clicked in page order, so the page only scrolls down.
+   */
+  async run(ctx: AgentContext, instruction: string, opts: { wholePage?: boolean } = {}): Promise<SkillResult> {
     const run = await newRun(ctx, instruction);
+    run.wholePage = !!opts.wholePage;
     // The notes of earlier screens belong to this site's quiz.
     if (ctx.quizLog) logFor(ctx.quizLog, run.host);
     checkAbort(ctx);
     ctx.emit({ type: "status", text: tr("Đang đọc câu hỏi…", "Reading the questions…") });
     await ctx.bridge.settle(60, 500);
-    const screen = await ctx.bridge.screen();
-    if (screen.slots > MAX_SLOTS) return tooMany(screen.slots);
-    const res = await solve(run, screen);
+    const screen = await ctx.bridge.screen(run.wholePage ? WHOLE_PAGE_CHARS : 6000, run.wholePage);
+    if (!run.wholePage && screen.slots > MAX_SLOTS) return tooMany(screen.slots);
+    // Answering a long page is many quick clicks: the cursor barely glides between them.
+    const glide = ctx.exec.cursorMs;
+    if (run.wholePage) ctx.exec.cursorMs = 60;
+    let res: SkillResult | null;
+    try {
+      res = await solve(run, screen);
+    } finally {
+      ctx.exec.cursorMs = glide;
+    }
     if (res) {
       if (run.host) await ctx.profiles.recordSuccess(run.host);
+      // More of the page than fits in one call: the agent calls again for the rest.
+      if (run.wholePage && screen.truncated) res = { ...res, summary: `${res.summary}\n${tr("(Trang còn câu chưa đọc tới: gọi answer_quiz lần nữa cho phần còn lại.)", "(The page has more questions than fit in one call: call answer_quiz again for the rest.)")}` };
       return res;
     }
     return { summary: tr("Chưa thấy câu hỏi trên trang. Khi câu hỏi hiện ra, bấm Giải câu này lần nữa.", "No question on the page yet. When it shows up, press Solve again."), empty: true };
@@ -284,7 +302,8 @@ async function solve(run: QuizRun, first: QuizScreen): Promise<SkillResult | nul
     let res;
     try {
       // With a screenshot, a server error is not retried as is: it is retried without the picture below.
-      res = await ctx.llm.complete({ messages, maxTokens: 4096, temperature: 0, signal: ctx.signal, retryServer: !msg.shot }, { onText: (d) => parser.push(d).forEach(handle) });
+      // A whole page is many answer lines (and a reasoning model thinks first): more room.
+      res = await ctx.llm.complete({ messages, maxTokens: run.wholePage ? 12_000 : 4096, temperature: 0, signal: ctx.signal, retryServer: !msg.shot }, { onText: (d) => parser.push(d).forEach(handle) });
       if (dropped) ctx.llm.refuseImages();
     } catch (e) {
       // The request with the screenshot failed (a text-only model answers 400, some providers 503):

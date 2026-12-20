@@ -479,7 +479,7 @@ async function glide(target: Element, dx: number, dy: number, ms = 350): Promise
  * it is in the middle, then the page does; nothing when it is already on screen. Done when it
  * resolves, so the point measured next is where it will be clicked.
  */
-async function reveal(el: Element, always = false): Promise<void> {
+async function reveal(el: Element, always = false, ms = 350): Promise<void> {
   const onScreen = () => {
     const b = el.getBoundingClientRect();
     return b.top >= 0 && b.left >= 0 && b.bottom <= innerHeight && b.right <= innerWidth;
@@ -501,7 +501,7 @@ async function reveal(el: Element, always = false): Promise<void> {
     // Only as far as the box can go.
     const room = dy > 0 ? box.scrollHeight - box.clientHeight - box.scrollTop : -box.scrollTop;
     const by = dy > 0 ? Math.min(dy, room) : Math.max(dy, room);
-    if (Math.abs(by) > 1) await glide(box, 0, by);
+    if (Math.abs(by) > 1) await glide(box, 0, by, ms);
   }
   // Sideways, or anything the boxes above did not reach: the browser's own way, at once.
   if (!onScreen()) (el as HTMLElement).scrollIntoView?.({ block: "center", inline: "nearest", behavior: "instant" as ScrollBehavior });
@@ -529,12 +529,12 @@ export function verify(ref: number, expect: "checked" | "value", value?: string)
 }
 
 /** Centre of an element in top-level viewport coordinates (for CDP input). */
-export async function pointOf(ref: number, focus = false): Promise<{ ok: boolean; point?: Point; error?: string }> {
+export async function pointOf(ref: number, focus = false, fast = false): Promise<{ ok: boolean; point?: Point; error?: string }> {
   let el = refs.get(ref);
   if (!el) return { ok: false, error: "gone" };
   if (el instanceof HTMLInputElement && /^(radio|checkbox)$/.test(el.type) && !isVisible(el)) el = labelElOf(el) || el;
   // Scroll only when it is not fully on screen, as a person would, and visibly.
-  await reveal(el);
+  await reveal(el, false, fast ? 120 : 350);
   if (focus) (el as HTMLElement).focus?.({ preventScroll: true });
   const r = el.getBoundingClientRect();
   let x = r.left + r.width / 2;

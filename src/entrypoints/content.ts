@@ -31,13 +31,13 @@ export default defineContentScript({
     const handlers: Handlers = {
       ping: () => ({ ok: true, url: location.href, top: window === window.top, overlay: overlayShown() }),
       snapshot: (req) => buildSnapshot(frameId, req.maxNodes),
-      screen: (req) => buildScreen(frameId, req.maxChars),
+      screen: (req) => buildScreen(frameId, req.maxChars, req.wholePage),
       exec: (req) => {
         eventBuffer.markAction();
         return execCommand(req.cmd);
       },
       verify: (req) => verify(req.ref, req.expect, req.value),
-      point: (req) => pointOf(req.ref, req.focus),
+      point: (req) => pointOf(req.ref, req.focus, req.fast),
       settle: async (req) => ({ ok: true, ...(await eventBuffer.settle(req.quietMs, req.timeoutMs)) }),
       selectorOf: (req) => {
         const el = refs.get(req.ref);

@@ -131,3 +131,31 @@ describe("reading the model's answers", () => {
     expect(answerFromProse("Reichskanzler", [node(4, "textbox", "Your answer")])).toEqual({ ref: 4, t: "Reichskanzler" });
   });
 });
+
+describe("quiz screen: the whole page (the agent's answer_quiz)", () => {
+  // Elements sit at the y their data-y says (happy-dom has no layout).
+  let saved: typeof Element.prototype.getBoundingClientRect;
+  beforeAll(() => {
+    saved = Element.prototype.getBoundingClientRect;
+    Element.prototype.getBoundingClientRect = function () {
+      const y = Number((this.closest?.("[data-y]") as HTMLElement | null)?.dataset.y || 0);
+      return { x: 0, y, top: y, left: 0, right: 100, bottom: y + 20, width: 100, height: 20, toJSON() {} } as DOMRect;
+    };
+  });
+  afterAll(() => (Element.prototype.getBoundingClientRect = saved));
+  const page = `<div data-y="0"><p>Câu 1 gần</p><label><input type="radio" name="a"> A1</label></div><div data-y="9000"><p>Câu 110 xa</p><label><input type="radio" name="b"> B1</label></div>`;
+
+  it("the screen alone leaves out a question far down the page", () => {
+    document.body.innerHTML = page;
+    const s = buildScreen(0);
+    expect(s.text).toContain("Câu 1 gần");
+    expect(s.text).not.toContain("Câu 110 xa");
+  });
+
+  it("the whole page reads it too", () => {
+    document.body.innerHTML = page;
+    const s = buildScreen(0, 60_000, true);
+    expect(s.text).toContain("Câu 110 xa");
+    expect(s.slots).toBe(2);
+  });
+});

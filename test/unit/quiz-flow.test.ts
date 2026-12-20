@@ -22,6 +22,10 @@ interface PressOpts {
   log?: QuizLog;
   /** The screen's text the model reads. */
   text?: string;
+  /** Answer slots the screen has. */
+  slots?: number;
+  /** The agent's answer_quiz: the whole page. */
+  wholePage?: boolean;
 }
 
 /** Models the fake gateway was told refuse pictures (it lives as long as the panel, across presses). */
@@ -32,14 +36,15 @@ function press(nodes: GlobalNode[], replies: string | string[], o: PressOpts = {
   const done: Command[] = [];
   const sent: { images: number; text: string; retryServer?: boolean; total: number }[] = [];
   const list = Array.isArray(replies) ? replies : [replies];
-  const screens = (o.screens || [nodes]).map((ns, i): QuizScreen => ({ url: "https://quiz.test/", title: "Quiz", text: o.text ?? `screen ${i}`, byRef: new Map(ns.map((n) => [n.g, n])), slots: 1, visual: !!o.visual, truncated: false }));
+  const screens = (o.screens || [nodes]).map((ns, i): QuizScreen => ({ url: "https://quiz.test/", title: "Quiz", text: o.text ?? `screen ${i}`, byRef: new Map(ns.map((n) => [n.g, n])), slots: o.slots ?? 1, visual: !!o.visual, truncated: false }));
   let reads = 0;
+  const screenAsked: boolean[] = [];
   let calls = 0;
   const ctx = {
     bridge: {
       url: async () => "https://quiz.test/",
       settle: async () => 0,
-      screen: async () => screens[Math.min(reads++, screens.length - 1)],
+      screen: async (_max: number, whole: boolean) => ((screenAsked.push(!!whole)), screens[Math.min(reads++, screens.length - 1)]),
       // Sent at half the page's size: a point on it is twice as far on the page.
       screenshot: async () => ({ image: "data:image/jpeg;base64,AAAA", w: 800, h: 600, scale: 2 }),
       onRef: async () => ({ frameId: 0, res: { ok: true } }),
@@ -77,7 +82,7 @@ function press(nodes: GlobalNode[], replies: string | string[], o: PressOpts = {
     userMessages: [o.note || ""],
     quizLog: o.log,
   } as unknown as AgentContext;
-  return new FormQuizSkill().run(ctx, o.note || "").then((r) => ({ r, done, sent }));
+  return new FormQuizSkill().run(ctx, o.note || "", { wholePage: o.wholePage }).then((r) => ({ r, done, sent, screenAsked }));
 }
 
 const clicks = (done: Command[]) =>
@@ -220,6 +225,23 @@ describe("quiz press: earlier screens", () => {
     expect(t.indexOf("Earlier screens")).toBeLessThan(t.indexOf("<screen>"));
     // The note (in Agent mode the model writes it anew each call) comes after the steady notes.
     expect(t.indexOf("Earlier screens")).toBeLessThan(t.indexOf("User's note"));
+  });
+});
+
+describe("quiz press: a long form on one page", () => {
+  it("Quiz mode sends a long form to Agent mode without a model call", async () => {
+    const { sent, r } = await press([el(1, "radio", "A")], '{"pick":[1]}', { slots: 50 });
+    expect(sent).toHaveLength(0);
+    expect(r.summary).toMatch(/Agent/);
+  });
+
+  it("the agent's answer_quiz reads the whole page and answers it all in one call", async () => {
+    const nodes = Array.from({ length: 50 }, (_, i) => el(i + 1, "radio", `answer ${i + 1}`));
+    const reply = nodes.map((n) => `{"pick":[${n.g}]}`).join("\n");
+    const { sent, done, screenAsked } = await press(nodes, reply, { slots: 50, wholePage: true });
+    expect(screenAsked).toEqual([true]);
+    expect(sent).toHaveLength(1);
+    expect(done).toHaveLength(50);
   });
 });
 

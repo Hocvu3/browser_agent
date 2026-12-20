@@ -9,11 +9,12 @@ export interface ContentRpc {
   ping: { req: {}; res: { ok: true; url: string; top: boolean; overlay: boolean } };
   snapshot: { req: { maxNodes?: number }; res: FrameSnapshot };
   /** Quiz mode: the screen as a person reads it, answer elements inline. */
-  screen: { req: { maxChars?: number }; res: FrameScreen };
+  screen: { req: { maxChars?: number; wholePage?: boolean }; res: FrameScreen };
   exec: { req: { cmd: Command }; res: CommandResult };
   /** Verify that an option / field shows the expected state. */
   verify: { req: { ref: number; expect: "checked" | "value"; value?: string }; res: { ok: boolean; actual?: string } };
-  point: { req: { ref: number; focus?: boolean }; res: { ok: boolean; point?: Point; error?: string } };
+  /** fast: a short scroll to it (quiz answers in a row), not the usual glide. */
+  point: { req: { ref: number; focus?: boolean; fast?: boolean }; res: { ok: boolean; point?: Point; error?: string } };
   settle: { req: { quietMs?: number; timeoutMs?: number }; res: { ok: true; mutations: number; ms: number } };
   /** Selector for a ref, so a learnt profile can store it. */
   selectorOf: { req: { ref: number }; res: { selector?: string } };

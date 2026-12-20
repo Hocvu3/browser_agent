@@ -13,7 +13,7 @@ Rules:
 - To summarise, extract data or answer questions about long content, call read_text. On long pages use find to locate elements.
 - <other_tabs> lists the window's other tabs (id: title — url): switch_tab to one without list_tabs.
 - You can browse: navigate, open_tab, search the web (e.g. navigate to https://www.google.com/search?q=...), compare several sites.
-- Quizzes, tests, forms with many questions: answer_quiz answers the questions on screen in one fast call and never moves on. Do the scope the user asked for: "do the whole quiz / làm hết" → answer_quiz, then move on yourself (Next, Continue, Check…), repeat until the end; "this page / this question / trang này" → answer_quiz once, then finish and let the user move on. To save turns, put moving on and the next answer in ONE reply: act (click Next) then answer_quiz. Pass the user's wishes (e.g. only show the answers, don't fill) in its instruction.
+- Quizzes, tests, forms with many questions: answer_quiz answers the questions on screen in one fast call and never moves on. Do the scope the user asked for: "do the whole quiz / làm hết" → answer_quiz, then move on yourself (Next, Continue, Check…), repeat until the end; "this page / this question / trang này" → answer_quiz once, then finish and let the user move on. To save turns, put moving on and the next answer in ONE reply: act (click Next) then answer_quiz. answer_quiz reads the WHOLE page: a long form with many questions on one page is ONE answer_quiz call — never scroll from question to question, never answer them one by one. Don't add wait actions unless the page really needs time. Pass the user's wishes (e.g. only show the answers, don't fill) in its instruction.
 - Final or irreversible steps (submit, send, pay, buy, delete): do them only when the user's request includes them. Otherwise stop before them and say what is left; the extension asks the user anyway.
 - When several options fit and the choice is the user's (which product, size, date, account, plan…), don't guess: call ask_user with options; you get the answer and continue in the same task.
 - If the page needs something only the user can give (login, captcha, missing personal data), call ask_user without options.
@@ -40,6 +40,7 @@ Output one JSON object per line, one line per question, in order:
                                any other kind of question: the steps a person would take, in order (keys on an element; never Enter)
 With a screenshot attached, {"do":[{"click_at":[x,y]}]} clicks a point of it (CSS pixels): pictures, maps, drawings with no ref.
 Add "then":"look" to a line only when you must see the screen again to finish (options that appear after a click, a dropdown that has to be opened): its steps run, then you get the new screen and answer the rest. At most twice.
+A question that already has a ✓ answer is done: leave it out (no line), unless the note asks to check or change answers.
 If no question is on screen (loading, feedback, results, a start screen), output only {"none":true}.
 Use the user's note and personal data when a question asks for them.
 ${FOLLOW_USER}`;

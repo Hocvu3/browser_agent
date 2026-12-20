@@ -194,8 +194,10 @@ export class ActionExecutor {
     if (cmd.do === "scroll" && (!("ref" in cmd) || cmd.ref == null)) return this.bridge.cursor(null, act, this.cursorMs);
     if (!("ref" in cmd) || cmd.ref == null) return;
     const ref = cmd.ref;
+    // Quiz answers come in a row: a short scroll to each (the cursor is fast there too).
+    const fast = this.cursorMs != null && this.cursorMs <= 80;
     const p = await this.bridge
-      .onRef("point", ref, (r) => ({ ref: r }))
+      .onRef("point", ref, (r) => ({ ref: r, fast }))
       .then((x) => x.res.point)
       .catch(() => undefined);
     if (p && (p.x || p.y)) return this.bridge.cursor(p, act, this.cursorMs);

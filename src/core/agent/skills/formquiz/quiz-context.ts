@@ -9,6 +9,8 @@ export interface QuizRun {
   instruction: string;
   host: string;
   profile: SiteProfile | null;
+  /** The whole page, not just the screen (the agent's answer_quiz on a long form). */
+  wholePage?: boolean;
 }
 
 
