@@ -101,3 +101,7 @@ export const IconArrows = (p: P) => (
 export const IconPlug = (p: P) => (
   <Svg {...p}><path d="M12 22v-5" /><path d="M9 8V2" /><path d="M15 8V2" /><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z" /></Svg>
 );
+export const IconClock = (p: P) => (
+  <Svg {...p}><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></Svg>
+);
+export const IconPlay = (p: P) => <Svg {...p}><path d="M7 4.5v15l12-7.5z" /></Svg>;

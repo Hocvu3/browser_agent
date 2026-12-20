@@ -4,7 +4,8 @@ import { AgentOrchestrator, type Mode } from "../core/agent/orchestrator";
 import type { Settings } from "../shared/settings";
 import { ChoiceCard, type ChoiceItem } from "./ChoiceCard";
 import { Dropdown } from "./Dropdown";
-import { IconCheck, IconFile, IconListChecks, IconPaperclip, IconPlus, IconPointer, IconSend, IconSettings, IconStop, IconX, IconZap } from "./icons";
+import { IconCheck, IconClock, IconFile, IconListChecks, IconPaperclip, IconPencil, IconPlay, IconPlus, IconPointer, IconSend, IconSettings, IconStop, IconX, IconZap } from "./icons";
+import { nextAfter, queued, queuedLabel, type Queued } from "./queue";
 import { chip, FILES_ONLY_INSTRUCTION, formatSize, MAX_FILES, type Attachment, type AttachmentChip } from "../shared/attachments";
 import { AttachError, readAttachment } from "./attach";
 import { sessions, type Session } from "./sessions";
@@ -173,6 +174,11 @@ export function Chat({ settings, session, onPickModel, onPatchSettings, onBusy, 
   const fileRef = useRef<HTMLInputElement>(null);
   const logRef = useRef<HTMLDivElement>(null);
   const taRef = useRef<HTMLTextAreaElement>(null);
+  const [queue, setQueue] = useState<Queued[]>([]);
+  const queueRef = useRef<Queued[]>([]);
+  const [paused, setPaused] = useState(false);
+  /** The run under way was stopped by the user (the queue then waits). */
+  const stopped = useRef(false);
   // The box is one line high and grows with the text (up to a few lines, then it scrolls). Empty,
   // it keeps its one line: measured while the panel slides open (nearly no width), the
   // placeholder would wrap into many lines and leave the box tall. Measured again whenever the
@@ -358,7 +364,7 @@ export function Chat({ settings, session, onPickModel, onPatchSettings, onBusy, 
   }, [items, status, quiz]);
   useEffect(() => {
     const onMsg = (m: { __fa_event?: string }) => {
-      if (m?.__fa_event === "stop") orch.current?.stop();
+      if (m?.__fa_event === "stop") stop();
     };
     chrome.runtime.onMessage.addListener(onMsg);
     return () => chrome.runtime.onMessage.removeListener(onMsg);
@@ -367,6 +373,8 @@ export function Chat({ settings, session, onPickModel, onPatchSettings, onBusy, 
   const ready = atts.filter((p) => p.att).map((p) => p.att!);
   const reading = atts.some((p) => !p.att && !p.error);
   const canSend = !busy && !reading && (quizMode || !!input.trim() || ready.length > 0);
+  // While the agent works, what you send waits in the queue and runs after it (Agent mode).
+  const canQueue = busy && !quizMode && !reading && (!!input.trim() || ready.length > 0);
 
   /** A press of Solve is likely: connect to the model and ready the page before it comes. */
   function prepare() {
@@ -454,23 +462,81 @@ export function Chat({ settings, session, onPickModel, onPatchSettings, onBusy, 
       setItems((xs) => xs.map((it) => ((it.kind === "choice" || (it.kind === "confirm" && !it.text.startsWith("🔌"))) && !it.answered ? { ...it, answered: true } : it)));
       setBusy(false);
       setStatus("");
+      // What you queued meanwhile runs now.
+      const next = queueRef.current[0];
+      if (next) {
+        setTimeout(() => {
+          if (orch.current!.running || queueRef.current[0]?.id !== next.id) return;
+          dropQueued(next.id);
+          void runPrompt(next.text, next.files);
+        }, 0);
+      }
     }
   }
 
   async function send() {
     if (quizMode) return solve();
+    if (busy) return enqueue();
     const text = input.trim();
     if (!canSend) return;
     const files = ready;
     setInput("");
     setAtts([]);
+    await runPrompt(text, files);
+  }
+
+  /** Stop the run under way; the queue waits (it doesn't start the next prompt by itself). */
+  function stop() {
+    stopped.current = true;
+    orch.current?.stop();
+  }
+
+  function enqueue() {
+    if (!canQueue) return;
+    const q = queued(input.trim(), ready);
+    queueRef.current = [...queueRef.current, q];
+    setQueue(queueRef.current);
+    setInput("");
+    setAtts([]);
+  }
+
+  function dropQueued(id: string) {
+    queueRef.current = queueRef.current.filter((x) => x.id !== id);
+    setQueue(queueRef.current);
+    if (!queueRef.current.length) setPaused(false);
+  }
+
+  /** Back into the box to change it (its files too). */
+  function editQueued(q: Queued) {
+    dropQueued(q.id);
+    setInput((cur) => (cur.trim() ? `${cur}\n${q.text}` : q.text));
+    if (q.files.length) setAtts((xs) => [...xs, ...q.files.map((f) => ({ id: f.id, name: f.name, size: f.size, att: f }))]);
+    taRef.current?.focus();
+  }
+
+  /** Run the queue again after a Stop or an error. */
+  function resumeQueue() {
+    const next = queueRef.current[0];
+    setPaused(false);
+    if (next && !busy) {
+      dropQueued(next.id);
+      void runPrompt(next.text, next.files);
+    }
+  }
+
+  async function runPrompt(text: string, files: Attachment[]) {
     push({ kind: "user", text, files: files.length ? files.map(chip) : undefined });
     setBusy(true);
+    setPaused(false);
+    stopped.current = false;
     streaming.current = false;
+    let ok = false;
     try {
       const tabId = await targetTabId();
       pageUrl.current = (await chrome.tabs.get(tabId).catch(() => undefined))?.url || pageUrl.current;
-      await orch.current!.run(text || FILES_ONLY_INSTRUCTION, mode, tabId, files);
+      // The mode now (a queued prompt may run from a handler made earlier).
+      const r = await orch.current!.run(text || FILES_ONLY_INSTRUCTION, modeRef.current, tabId, files);
+      ok = r.ok && !stopped.current;
     } catch (e) {
       push({ kind: "error", text: String((e as Error).message) });
     } finally {
@@ -478,6 +544,13 @@ export function Chat({ settings, session, onPickModel, onPatchSettings, onBusy, 
       setItems((xs) => xs.map((it) => ((it.kind === "confirm" || it.kind === "choice") && !it.answered ? { ...it, answered: true } : it)));
       setBusy(false);
       setStatus("");
+    }
+    // The next prompt in the queue, if this one ended well; otherwise the queue waits for you.
+    const { next, paused: hold } = nextAfter(queueRef.current, ok);
+    setPaused(hold);
+    if (next) {
+      dropQueued(next.id);
+      await runPrompt(next.text, next.files);
     }
   }
 
@@ -597,6 +670,27 @@ export function Chat({ settings, session, onPickModel, onPatchSettings, onBusy, 
       {!quizMode && status && busy && !items.some((it) => (it.kind === "confirm" || it.kind === "choice") && !it.answered) && <div class="status">{status}</div>}
       <div class={`composer ${quizMode ? "quiz" : ""}`}>
         <div class="box">
+          {!quizMode && !!queue.length && (
+            <div class="queue" data-queue={queue.length}>
+              {paused && (
+                <div class="q-head">
+                  <span>{tr(`Đã dừng · còn ${queue.length} lời nhắn chờ`, `Stopped · ${queue.length} waiting`)}</span>
+                  <button class="add-btn" onClick={resumeQueue} disabled={busy}>
+                    <IconPlay size={12} /> {tr("Chạy tiếp", "Resume")}
+                  </button>
+                </div>
+              )}
+              {queue.map((q, i) => (
+                <div class="q-item" key={q.id}>
+                  <span class="q-n">{i + 1}</span>
+                  <span class="q-t" title={queuedLabel(q)}>{queuedLabel(q)}</span>
+                  {!!q.files.length && <span class="q-f"><IconPaperclip size={12} />{q.files.length}</span>}
+                  <button class="icon ghost" title={tr("Sửa", "Edit")} onClick={() => editQueued(q)}><IconPencil size={13} /></button>
+                  <button class="icon ghost" title={tr("Bỏ khỏi hàng đợi", "Remove from the queue")} onClick={() => dropQueued(q.id)}><IconX size={13} /></button>
+                </div>
+              ))}
+            </div>
+          )}
           {!!atts.length && (
             <FileChips
               files={atts.map((p) => (p.att ? { ...chip(p.att), id: p.id } : { id: p.id, name: p.name, size: p.size, kind: "text" as const, error: p.error, reading: !p.error }))}
@@ -609,7 +703,9 @@ export function Chat({ settings, session, onPickModel, onPatchSettings, onBusy, 
             placeholder={
               quizMode
                 ? tr("Ghi chú cho model (tuỳ chọn)…", "Note for the model (optional)…")
-                : tr("Bạn muốn làm gì trên trang này?", "What should I do on this page?")
+                : busy
+                  ? tr("Nhập để xếp hàng, chạy sau task này…", "Type to queue it, it runs after this task…")
+                  : tr("Bạn muốn làm gì trên trang này?", "What should I do on this page?")
             }
             title={quizMode ? tr("Enter để giải câu đang hiện", "Enter to solve the questions on screen") : tr("Enter để gửi, Shift+Enter xuống dòng", "Enter to send, Shift+Enter for a new line")}
             value={input}
@@ -665,14 +761,19 @@ export function Chat({ settings, session, onPickModel, onPatchSettings, onBusy, 
             )}
             {quizMode ? (
               busy ? (
-                <button class="danger solve" data-solve="stop" onClick={() => orch.current!.stop()}><IconStop size={16} /> {tr("Dừng", "Stop")}</button>
+                <button class="danger solve" data-solve="stop" onClick={stop}><IconStop size={16} /> {tr("Dừng", "Stop")}</button>
               ) : (
                 <button class="primary solve" data-solve="go" onClick={solve} onPointerEnter={prepare} disabled={!canSend} title={reading ? tr("Đang đọc file…", "Reading files…") : tr("Giải các câu hỏi đang hiện trên trang", "Solve the questions on screen")}>
                   <IconZap size={16} /> {tr("Giải câu này", "Solve")}
                 </button>
               )
             ) : busy ? (
-              <button class="danger icon round" onClick={() => orch.current!.stop()} title={tr("Dừng", "Stop")}><IconStop /></button>
+              <>
+                {canQueue && (
+                  <button class="icon ghost round" data-act="queue" onClick={enqueue} title={tr("Xếp hàng: chạy sau task này (Enter)", "Queue: runs after this task (Enter)")}><IconClock /></button>
+                )}
+                <button class="danger icon round" onClick={stop} title={tr("Dừng", "Stop")}><IconStop /></button>
+              </>
             ) : (
               <button class="primary icon round" onClick={send} disabled={!canSend} title={reading ? tr("Đang đọc file…", "Reading files…") : tr("Gửi", "Send")}><IconSend /></button>
             )}

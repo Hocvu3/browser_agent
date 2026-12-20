@@ -371,3 +371,14 @@ button.solve:disabled { cursor: default; }
 .copy-line { display: flex; align-items: center; gap: 4px; margin-top: 5px; padding: 5px 4px 5px 8px; border-radius: 8px; background: var(--hover); }
 .copy-line code { flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap; }
 .copy-line button.icon { padding: 4px; flex: none; }
+
+/* Prompts queued while the agent works */
+.queue { display: flex; flex-direction: column; gap: 2px; padding: 0 0 4px; margin-bottom: 2px; border-bottom: 1px solid var(--line); }
+.q-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 4px 4px; color: var(--warn); font-size: 11.5px; }
+.q-item { display: flex; align-items: center; gap: 6px; padding: 3px 2px 3px 4px; border-radius: 8px; color: var(--muted); font-size: 12px; }
+.q-item:hover { background: var(--hover); color: var(--text); }
+.q-n { flex: none; width: 16px; height: 16px; border-radius: 50%; display: grid; place-items: center; background: var(--hover); font-size: 10px; }
+.q-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.q-f { flex: none; display: inline-flex; align-items: center; gap: 2px; font-size: 11px; }
+.q-item button.icon { padding: 3px; opacity: .6; }
+.q-item:hover button.icon { opacity: 1; }
