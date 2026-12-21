@@ -15,29 +15,31 @@ import { GENERAL_SYSTEM } from "../prompts";
 import { RestrictedPageError, type MergedSnapshot } from "../tab-bridge";
 import { tr } from "../../../shared/i18n";
 import { attachmentContext } from "../../../shared/attachments";
+import { filesToUpload } from "../upload-files";
 
 const ACTION_SCHEMA = {
   type: "object",
   properties: {
     do: {
       type: "string",
-      enum: ["click", "dblclick", "right_click", "hover", "type", "select", "check", "press", "scroll", "drag", "upload", "wait", "navigate", "back", "forward", "reload"],
+      enum: ["click", "dblclick", "triple_click", "middle_click", "right_click", "hover", "type", "select", "check", "press", "scroll", "zoom", "drag", "upload", "dialog", "wait", "navigate", "back", "forward", "reload"],
     },
     ref: { type: "integer", description: "Element ref from the page state" },
     x: { type: "number", description: "Instead of ref, for canvas/maps/images: x in pixels of the latest screenshot" },
     y: { type: "number", description: "Instead of ref: y in pixels of the latest screenshot" },
     modifiers: { type: "array", items: { type: "string", enum: ["ctrl", "shift", "alt", "meta"] }, description: "click: keys held (multi-select, open in new tab)" },
-    text: { type: "string", description: "type: text to enter (empty clears the field)" },
+    text: { type: "string", description: "type: text to enter (empty clears the field); dialog: the answer to the next prompt" },
     submit: { type: "boolean", description: "type: press Enter after typing" },
     value: { type: "string", description: "select: option text" },
     on: { type: "boolean", description: "check: desired state" },
     keys: { type: "string", description: 'press: e.g. "Enter", "Escape", "Ctrl+A", "ArrowDown"' },
-    direction: { type: "string", enum: ["up", "down", "left", "right", "top", "bottom"], description: "scroll: with ref, scrolls that list/box; ref without direction brings it into view" },
-    amount: { type: "integer", description: "scroll: pixels (default: most of a screen)" },
+    direction: { type: "string", enum: ["up", "down", "left", "right", "top", "bottom", "in", "out"], description: "scroll: with ref, scrolls that list/box; ref without direction brings it into view. zoom: in / out" },
+    amount: { type: "integer", description: "scroll: pixels (default: most of a screen); zoom: wheel notches (default 1)" },
+    accept: { type: "boolean", description: "dialog: answer the page's next alert / confirm / prompt with OK (true) or Cancel (false)" },
     to_ref: { type: "integer", description: "drag: drop on this element" },
     to_x: { type: "number", description: "drag: drop point x (instead of to_ref)" },
     to_y: { type: "number", description: "drag: drop point y" },
-    files: { type: "array", items: { type: "string" }, description: "upload: names of files the user attached in this chat" },
+    files: { type: "array", items: { type: "string" }, description: "upload: names of files the user attached in this chat (into a file field, an upload button or a drop zone)" },
     ms: { type: "integer", description: "wait: milliseconds (max 10000)" },
     url: { type: "string", description: "navigate: http(s) URL" },
   },
@@ -109,7 +111,7 @@ export function generalTools(vision: boolean): ToolSpec[] {
 
 const JSON_PROTOCOL = `
 
-Your model has no native tool calling. Reply with ONLY one JSON object per turn: {"tool": "<name>", "args": {...}}. Tools: act {actions:[...]}, read_text {max_chars}, find {query}, answer_quiz {instruction}, open_tab {url}, switch_tab {tab_id}, list_tabs {}, ask_user {question, options?: [..], multi?: bool}, finish {summary}. Action objects: {"do":"click","ref":12} | {"do":"type","ref":5,"text":"…","submit":false} | {"do":"select","ref":7,"value":"…"} | {"do":"press","keys":"Enter"} | {"do":"scroll","direction":"down"} | {"do":"navigate","url":"…"} | {"do":"wait","ms":500}.`;
+Your model has no native tool calling. Reply with ONLY one JSON object per turn: {"tool": "<name>", "args": {...}}. Tools: act {actions:[...]}, read_text {max_chars}, find {query}, answer_quiz {instruction}, open_tab {url}, switch_tab {tab_id}, list_tabs {}, ask_user {question, options?: [..], multi?: bool}, finish {summary}. Action objects: {"do":"click","ref":12} | {"do":"type","ref":5,"text":"…","submit":false} | {"do":"select","ref":7,"value":"…"} | {"do":"press","keys":"Enter"} | {"do":"scroll","direction":"down"} | {"do":"drag","ref":3,"to_ref":7} | {"do":"upload","ref":9,"files":["cv.pdf"]} | {"do":"triple_click","ref":4} | {"do":"middle_click","ref":4} | {"do":"zoom","ref":6,"direction":"in"} | {"do":"dialog","accept":false} | {"do":"navigate","url":"…"} | {"do":"wait","ms":500}.`;
 
 export interface GeneralOptions {
   history?: Msg[];
@@ -132,6 +134,8 @@ export class GeneralAgentSkill implements Skill {
   transcript: Msg[] = [];
   /** Page pixels per pixel of the latest screenshot (it is sent smaller than the page). */
   private shotScale = 1;
+  /** What the page's last confirm / prompt asked (answered Cancel by default). */
+  private lastDialog = "";
 
   constructor(private opts: GeneralOptions = {}) {}
 
@@ -375,34 +379,37 @@ export class GeneralAgentSkill implements Skill {
       }
       const node = "ref" in cmd && cmd.ref != null ? byRef.get(cmd.ref) : undefined;
       // A click at a point: name the element there, so the consent check below still applies.
-      const pointName = !node && (cmd.do === "click" || cmd.do === "dblclick") && cmd.x != null && cmd.y != null ? await ctx.bridge.rpc("nameAt", { x: cmd.x, y: cmd.y }).then((r) => r.name, () => "") : "";
-      const target = node || (pointName ? { name: pointName } : undefined);
+      const pointName = !node && (cmd.do === "click" || cmd.do === "dblclick" || cmd.do === "triple_click") && cmd.x != null && cmd.y != null ? await ctx.bridge.rpc("nameAt", { x: cmd.x, y: cmd.y }).then((r) => r.name, () => "") : "";
+      // Answering OK to the page's "are you sure?" (the one it asked last) is a step like its button.
+      const dialog = cmd.do === "dialog" && cmd.accept && this.lastDialog ? { name: this.lastDialog } : undefined;
+      const target = dialog || node || (pointName ? { name: pointName } : undefined);
       // Pay / delete / send: do it if the user asked, skip it if they said not to, otherwise ask.
-      const kind = cmd.do === "click" || cmd.do === "dblclick" || (cmd.do === "press" && /enter/i.test(cmd.keys)) ? actionKind(target?.name) : null;
+      // (An upload may click its element to open the file chooser: a "Send" button is still a send.)
+      const kind = dialog || cmd.do === "click" || cmd.do === "dblclick" || cmd.do === "triple_click" || cmd.do === "upload" || (cmd.do === "press" && /enter/i.test(cmd.keys)) ? actionKind(target?.name) : null;
       if (kind) {
         // Another agent's words are not the user's: it always asks.
         const consent = ctx.external ? "ask" : consentFor(kind, ctx.userMessages.at(-1) || "");
+        const act = dialog ? tr(`trả lời OK cho hộp thoại "${target?.name}"`, `answer OK to the dialog "${target?.name}"`) : tr(`bấm "${target?.name}"`, `click "${target?.name}"`);
         const question = ctx.external
-          ? tr(`${ctx.external} muốn bấm "${target?.name}" (bước ${kindName(kind)}). Cho phép?`, `${ctx.external} wants to click "${target?.name}" (a ${kindName(kind)} step). Allow it?`)
-          : tr(`Bấm "${target?.name}"? Bạn chưa yêu cầu bước ${kindName(kind)} này.`, `Click "${target?.name}"? You did not ask for this ${kindName(kind)} step.`);
+          ? tr(`${ctx.external} muốn ${act} (bước ${kindName(kind)}). Cho phép?`, `${ctx.external} wants to ${act} (a ${kindName(kind)} step). Allow it?`)
+          : tr(`${act[0].toUpperCase()}${act.slice(1)}? Bạn chưa yêu cầu bước ${kindName(kind)} này.`, `${act[0].toUpperCase()}${act.slice(1)}? You did not ask for this ${kindName(kind)} step.`);
         const ok = consent === "yes" || (consent === "ask" && (await ctx.confirm(question)));
         if (!ok) {
           lines.push(`${i + 1}. ${cmd.do} [${(cmd as { ref?: number }).ref}] "${target?.name}": ${consent === "no" ? "the user's request says not to do this" : "declined by the user"}. Don't retry it.`);
-          ctx.emit({ type: "step", text: tr(`Không bấm "${target?.name}" (${consent === "no" ? "theo yêu cầu của bạn" : "bạn từ chối"})`, `Did not click "${target?.name}" (${consent === "no" ? "as you asked" : "you declined"})`), ok: false, icon: "warn" });
+          ctx.emit({ type: "step", text: tr(`Không ${act} (${consent === "no" ? "theo yêu cầu của bạn" : "bạn từ chối"})`, `Did not ${act} (${consent === "no" ? "as you asked" : "you declined"})`), ok: false, icon: "warn" });
           break;
         }
       }
       // Upload: the files come from what the user attached in this chat.
       if (cmd.do === "upload") {
         const names = (raw[i] as { files?: unknown }).files;
-        const wanted = Array.isArray(names) ? names.map(String) : [];
-        const pool = ctx.chatFiles.filter((f) => f.file);
-        const picked = wanted.length ? pool.filter((f) => wanted.some((w) => f.name === w || f.name.toLowerCase().includes(w.toLowerCase()))) : pool.slice(-1);
-        if (!picked.length) {
-          lines.push(`${i + 1}. upload: FAILED: no attached file matches ${JSON.stringify(wanted)}. Attached: ${pool.map((f) => f.name).join(", ") || "none — ask the user to attach the file (📎)"}.`);
+        const wanted = Array.isArray(names) ? names.map(String) : typeof names === "string" ? [names] : [];
+        const { files, pool } = await filesToUpload(ctx.chatFiles, wanted);
+        if (!files.length) {
+          lines.push(`${i + 1}. upload: FAILED: no attached file matches ${JSON.stringify(wanted)}. Attached: ${pool.join(", ") || "none — ask the user to attach the file (📎)"}.`);
           break;
         }
-        cmd.files = await Promise.all(picked.map(async (f) => ({ name: f.name, type: f.mime, data: await blobToDataUrl(f.file!) })));
+        cmd.files = files;
       }
       const secretOk = cmd.do === "type" && node?.secret && !ctx.external ? userGaveSecret(ctx.userMessages, cmd.text) : false;
       // Clicks that change nothing are redone with real input; not for links (a second click opens a second tab).
@@ -415,7 +422,7 @@ export class GeneralAgentSkill implements Skill {
         if (i < raw.length - 1) lines.push(`(remaining ${raw.length - i - 1} action(s) not run)`);
         break;
       }
-      if ((cmd.do === "click" || cmd.do === "press" || cmd.do === "right_click" || cmd.do === "hover" || cmd.do === "drag") && i < raw.length - 1) {
+      if ((cmd.do === "click" || cmd.do === "press" || cmd.do === "right_click" || cmd.do === "hover" || cmd.do === "drag" || cmd.do === "triple_click" || cmd.do === "middle_click" || cmd.do === "upload") && i < raw.length - 1) {
         const moved = (await ctx.bridge.settle(80, 1500)) < 0;
         // A new page: the refs the rest of the batch names belong to the old one.
         const rest = raw.slice(i + 1) as Record<string, unknown>[];
@@ -429,6 +436,9 @@ export class GeneralAgentSkill implements Skill {
     const snap = await ctx.bridge.snapshot();
     const d = diff(prev, snap, await ctx.bridge.events());
     setSnap(snap);
+    // The page's last "are you sure?": answering it OK next time gets the same consent check as a click.
+    const asked = [...d.text.matchAll(/page (?:confirm|prompt) dialog "([^"]*)"/g)].pop();
+    if (asked) this.lastDialog = asked[1];
     const warn = looksLikeInjection(d.text) ? `\n${INJECTION_NOTE}` : "";
     return { content: `${lines.join("\n")}\n\n${d.full ? "<page>\n" + d.text + "\n</page>" : "Page changes:\n" + d.text}${warn}` };
   }
@@ -444,10 +454,19 @@ function toCommand(a: Record<string, unknown>): Command | null {
   switch (a.do) {
     case "click":
     case "dblclick":
+    case "triple_click":
+    case "middle_click":
     case "right_click":
     case "hover":
       if (ref == null || Number.isNaN(ref)) return x != null && y != null ? { do: a.do, x, y, modifiers: mods } : null;
       return { do: a.do, ref, modifiers: mods };
+    case "zoom": {
+      const dir = String(a.direction ?? a.zoom ?? "in").toLowerCase() === "out" ? "out" : "in";
+      if (ref != null && !Number.isNaN(ref)) return { do: "zoom", direction: dir, ref, amount: num(a.amount) };
+      return x != null && y != null ? { do: "zoom", direction: dir, x, y, amount: num(a.amount) } : null;
+    }
+    case "dialog":
+      return { do: "dialog", accept: a.accept !== false, text: a.text != null ? String(a.text) : undefined };
     case "drag": {
       const to_ref = num(a.to_ref);
       const from = ref != null && !Number.isNaN(ref) ? { ref } : x != null && y != null ? { x, y } : null;
@@ -502,6 +521,14 @@ function describe(c: Command): string {
       return tr("Chuột phải", "Right-clicked");
     case "dblclick":
       return tr("Nháy đúp", "Double-clicked");
+    case "triple_click":
+      return tr("Nháy ba lần", "Triple-clicked");
+    case "middle_click":
+      return tr("Bấm chuột giữa", "Middle-clicked");
+    case "zoom":
+      return c.direction === "in" ? tr("Phóng to (Ctrl + cuộn)", "Zoomed in (Ctrl + wheel)") : tr("Thu nhỏ (Ctrl + cuộn)", "Zoomed out (Ctrl + wheel)");
+    case "dialog":
+      return c.accept ? tr(`Hộp thoại tiếp theo: OK${c.text != null ? ` "${c.text.slice(0, 30)}"` : ""}`, `Next dialog: OK${c.text != null ? ` "${c.text.slice(0, 30)}"` : ""}`) : tr("Hộp thoại tiếp theo: Huỷ", "Next dialog: Cancel");
     case "hover":
       return tr("Rê chuột", "Hovered");
     case "drag":
@@ -616,11 +643,3 @@ export function pageNote(page: string): string {
   return s.length > PAGE_NOTE_CHARS ? s.slice(0, PAGE_NOTE_CHARS - 1) + "…" : s || "nothing readable";
 }
 
-function blobToDataUrl(b: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const r = new FileReader();
-    r.onload = () => resolve(r.result as string);
-    r.onerror = () => reject(r.error);
-    r.readAsDataURL(b);
-  });
-}

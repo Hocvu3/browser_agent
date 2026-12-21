@@ -75,6 +75,23 @@ function generalStep(messages) {
               { do: "drag", ref: ref(/\[(\d+)\] slider "Âm lượng"/), to_ref: ref(/\[(\d+)\] \w+ "Tối đa"/) },
               { do: "click", x: 580, y: 70 },
               { do: "upload", ref: ref(/\[(\d+)\] \w+ "Ảnh đại diện"/), files: ["anh-dai-dien"] },
+              { do: "triple_click", ref: ref(/\[(\d+)\] \w+ "Đoạn văn ba lần nhấp/) },
+              { do: "middle_click", ref: ref(/\[(\d+)\] \w+ "Bấm chuột giữa"/) },
+              { do: "middle_click", ref: ref(/\[(\d+)\] link "Mở trong tab nền"/) },
+              { do: "zoom", ref: ref(/\[(\d+)\] \w+ "Bản đồ thu phóng"/), direction: "in", amount: 2 },
+              // Onto a spot of the picture: the pad sits at a fixed place (520, 140), its target box bottom-right.
+              { do: "drag", ref: ref(/\[(\d+)\] \w+ "Ghim vị trí"/), to_x: 650, to_y: 215 },
+              { do: "upload", ref: ref(/\[(\d+)\] button "Chọn tệp CV"/), files: ["anh-dai-dien"] },
+              { do: "upload", ref: ref(/\[(\d+)\] \w+ "Thả tệp vào đây"/), files: ["anh-dai-dien"] },
+              // A real click opens the system's file dialog: caught, the file goes into its input.
+              { do: "upload", ref: ref(/\[(\d+)\] button "Tải ảnh bìa"/), files: ["anh-dai-dien"] },
+              { do: "click", ref: ref(/\[(\d+)\] button "Hiện thông báo"/) },
+              // A confirm answered by default (Cancel), one answered OK as asked.
+              { do: "click", ref: ref(/\[(\d+)\] button "Đổi chủ đề"/) },
+              { do: "dialog", accept: true },
+              { do: "click", ref: ref(/\[(\d+)\] button "Bỏ qua hướng dẫn"/) },
+              { do: "dialog", accept: true, text: "Nhóm A" },
+              { do: "click", ref: ref(/\[(\d+)\] button "Đặt tên nhóm"/) },
               // CSS-only hover menu: last, so the real mouse is still over it on the next turn.
               { do: "hover", ref: ref(/\[(\d+)\] \w+ "Cài đặt"/) },
             ],
@@ -99,7 +116,9 @@ function generalStep(messages) {
         },
       };
     if (process.env.DEBUG_MOCK) console.error(messages.filter((m) => m.role === "tool").map(textOf).join("\n----\n"));
-    return { tool: { name: "finish", args: { summary: "Đã làm xong các thao tác." } } };
+    // The page's dialogs reached the agent as page events, answered as asked.
+    const sawDialogs = /page alert dialog "Đã lưu" → answered OK/.test(all) && /page confirm dialog "Đổi chủ đề thật không\?" → answered Cancel/.test(all) && /page confirm dialog "Bỏ qua hướng dẫn\?" → answered OK/.test(all) && /page prompt dialog "Tên nhóm\?" → answered OK "Nhóm A"/.test(all);
+    return { tool: { name: "finish", args: { summary: `Đã làm xong các thao tác.${sawDialogs ? " SAW-DIALOGS" : ""}` } } };
   }
   // A paged quiz in Agent mode: the scope follows the request ("làm hết" → every page, else this page).
   if (/"Next page"|"Finish attempt/.test(page)) {

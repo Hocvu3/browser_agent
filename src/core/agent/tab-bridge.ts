@@ -2,7 +2,7 @@
 // in every frame, merges their snapshots and quiz screens, and maps each
 // frame-local ref to one global ref the model sees.
 
-import type { ContentMethod, ContentRpc } from "../../shared/messages";
+import type { ContentMethod, ContentRpc, CursorAct } from "../../shared/messages";
 import { envelope } from "../../shared/messages";
 import type { FrameSnapshot, SnapNode } from "../../shared/types";
 import { inlineToken } from "./observe";
@@ -35,6 +35,7 @@ export interface QuizScreen {
 }
 
 const CONTENT_FILE = "content-scripts/content.js";
+const HOOKS_FILE = "page-hooks.js";
 
 /** The tab shows a page extensions may not touch (new tab, chrome://, the Web Store…). */
 export class RestrictedPageError extends Error {}
@@ -107,18 +108,26 @@ export class TabBridge {
   async ensureInjected(frameId = 0): Promise<void> {
     await this.waitForLoad(8000);
     try {
-      const r = (await chrome.tabs.sendMessage(this.tabId, { ...envelope("ping", {}), frameId }, { frameId })) as { res?: { overlay?: boolean } } | undefined;
+      const r = (await chrome.tabs.sendMessage(this.tabId, { ...envelope("ping", {}), frameId }, { frameId })) as { res?: { overlay?: boolean; hooks?: boolean } } | undefined;
       if (frameId === 0 && this.shown && r?.res && !r.res.overlay) void this.overlay("show", this.shown.label, this.shown.stop);
+      // The content script can be there without the hooks (the panel's theme check put it in).
+      if (r?.res && !r.res.hooks) await this.injectHooks(frameId);
       return;
     } catch {
       /* inject below */
     }
     try {
       await chrome.scripting.executeScript({ target: { tabId: this.tabId, frameIds: [frameId] }, files: [CONTENT_FILE] });
+      await this.injectHooks(frameId);
       if (frameId === 0 && this.shown) void this.overlay("show", this.shown.label, this.shown.stop);
     } catch (e) {
       throw new RestrictedPageError(`Can't access this page (${(e as Error).message}). Browser pages (new tab, chrome://, Web Store) are off-limits to extensions: open a website first, or ask the agent to open one.`);
     }
+  }
+
+  /** The page hooks live in the page's own world (dialogs, file choosers opened by script). */
+  private async injectHooks(frameId: number): Promise<void> {
+    await chrome.scripting.executeScript({ target: { tabId: this.tabId, frameIds: [frameId] }, files: [HOOKS_FILE], world: "MAIN", injectImmediately: true }).catch(() => {});
   }
 
   async waitForLoad(timeoutMs = 15_000): Promise<void> {
@@ -267,10 +276,15 @@ export class TabBridge {
   private cursorPos: { x: number; y: number } | null = null;
 
   /** Glide the page cursor to a point (top-frame viewport pixels) before a mouse action; null: the middle of the page. */
-  async cursor(p: { x: number; y: number } | null, act: "move" | "click" | "dbl" | "right" | "down" | "up" | "scroll-up" | "scroll-down" = "move", ms?: number): Promise<void> {
+  async cursor(p: { x: number; y: number } | null, act: CursorAct = "move", ms?: number, label?: string): Promise<void> {
     if (!this.shown) return;
-    const r = await this.rpc("cursor", { x: p?.x ?? 0, y: p?.y ?? 0, act, ms, center: !p }, 0, 3000).catch(() => null);
+    const r = await this.rpc("cursor", { x: p?.x ?? 0, y: p?.y ?? 0, act, ms, center: !p, label }, 0, 3000).catch(() => null);
     if (r?.at) this.cursorPos = r.at;
+  }
+
+  /** Tell the page hooks of every frame worked on (how to answer the next dialog, forget a waiting file). */
+  async hooks(req: ContentRpc["hooks"]["req"]): Promise<void> {
+    await Promise.all(this.frames.map((f) => this.rpc("hooks", req, f, 2000).catch(() => {})));
   }
 }
 

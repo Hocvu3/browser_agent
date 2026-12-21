@@ -6,7 +6,7 @@
 
 A browser agent for Chrome / Edge that runs on **your own model** (BYOK). FastAgent works right in the tab you have open, on the sites you are already signed in to, and makes **as few model calls as it can**.
 
-- **Agent mode:** clicks, types, selects, drags, uploads files, scrolls, opens and switches tabs, reads and summarizes pages, looks things up across sites, fills forms. It always asks you before it submits, sends, pays or deletes.
+- **Agent mode:** clicks (double, triple, right, middle, with Ctrl / Shift), types, selects, drags (onto an element or a spot), uploads files (into a field, through an upload button or onto a drop zone), scrolls and zooms, opens and switches tabs, reads and summarizes pages, looks things up across sites, fills forms. The page's own alert / confirm / prompt never stall it. It always asks you before it submits, sends, pays or deletes.
 - **Quiz mode:** answers every question on the screen in **one model call**, and never presses Next or Submit.
 - **Any model:** OpenRouter, OpenAI, Anthropic, Gemini, Groq, DeepSeek, Ollama, LM Studio, 9router, and any OpenAI-compatible endpoint. Your keys stay in your browser; no server in between.
 - **Usable by other agents (MCP):** Claude Code, Cursor, Claude Desktop… hand browser work to FastAgent, which does it with your model.

@@ -106,7 +106,7 @@ Lần đầu chọn Quiz, panel hiện một thẻ hướng dẫn ngắn (theo n
 - **📎** (tuỳ chọn): tài liệu tham khảo. Ghi chú và file được giữ lại, gửi kèm mỗi lần giải.
 - **Nhớ các câu trước:** mỗi câu đã giải được ghi lại ngắn gọn (câu hỏi, đoạn văn, đáp án đã chọn; tối đa 10 câu gần nhất), nên câu sau hỏi lại số liệu của câu trước vẫn trả lời được. Ghi chú này tạo ngay trên máy, không tốn lượt gọi; bấm **+** (chat mới) hoặc sang trang web khác thì bắt đầu lại. Ở chế độ Agent, trang đã xem trong cùng task cũng được nhớ ngắn gọn như vậy.
 - Không phụ thuộc kiểu trang: chọn một / nhiều đáp án (radio, checkbox, nút hoặc ô màu A-B-C-D), điền ô trống giữa câu (kể cả mỗi chữ cái một ô), dropdown, ngân hàng từ, sắp xếp thứ tự, ghép cặp bằng click, kéo thả; shadow DOM, iframe kể cả khác domain (H5P / SCORM trong LMS).
-- Dạng khác (thanh trượt, chấm sao, nháy đúp, rê chuột…): model tự soạn các bước như người làm. Lựa chọn chỉ hiện sau khi bấm (dropdown tự vẽ, nút "hiện đáp án"): model bấm, **xem lại màn hình** rồi chọn tiếp; tốn thêm lượt gọi chỉ khi cần, tối đa 2 lượt.
+- Dạng khác (thanh trượt, chấm sao, nháy đúp / ba lần, rê chuột, click kèm Ctrl để chọn nhiều, phóng to, tải file bạn đính kèm lên…): model tự soạn các bước như người làm. Có ảnh chụp màn hình thì model kéo được nhãn hoặc ghim lên đúng một điểm trên hình (dạng "kéo thả lên ảnh" của Moodle). Lựa chọn chỉ hiện sau khi bấm (dropdown tự vẽ, nút "hiện đáp án"): model bấm, **xem lại màn hình** rồi chọn tiếp; tốn thêm lượt gọi chỉ khi cần, tối đa 2 lượt.
 - Site chỉ nhận click thật: agent điền lại bằng CDP và ghi nhớ site đó (**Cài đặt → Site đã ghi nhớ**).
 - Ảnh, hình vẽ: màn hình có ảnh lớn hoặc canvas thì agent gửi kèm **ảnh chụp màn hình** (khi **Cài đặt → Nâng cao → Cho phép chụp màn hình** bật), model xem được và bấm được vào một điểm trên ảnh. Model chỉ đọc chữ (không xem ảnh) thì agent tự bỏ ảnh và hỏi lại, các lần sau không gửi ảnh cho model đó nữa.
 
@@ -161,7 +161,7 @@ Bấm nút ■ (thay cho nút gửi khi đang chạy) trong side panel, hoặc n
 ### Trang đang được agent điều khiển trông thế nào
 
 - Viền cam phát sáng quanh trang, kèm thẻ nhỏ "FastAgent đang làm việc… · Dừng" ở giữa cạnh dưới. Khi agent chuyển sang tab khác, viền đi theo tab đó. Nếu trang tải lại hoặc chuyển trang, viền tự hiện lại.
-- Một **con trỏ ảo** màu cam lướt tới từng chỗ agent click, gõ, rê chuột, chuột phải hoặc kéo thả, rồi hiện vòng tròn khi bấm (vòng xanh là chuột phải). Ở mode quiz con trỏ lướt nhanh hơn để không chậm bài.
+- Một **con trỏ ảo** màu cam đi tới từng chỗ agent click, gõ, rê chuột, chuột phải hoặc kéo thả, theo một đường hơi cong, chậm lúc đầu và lúc cuối như tay người, rồi hiện vòng tròn khi bấm: mỗi lần bấm một vòng (nháy đúp 2 vòng, nháy ba lần 3 vòng), vòng xanh dương là chuột phải, vòng xanh lá là chuột giữa. Khi kéo thả, con trỏ nhấn giữ rồi đi theo đúng từng sự kiện kéo của trang. Khi cuộn, con lăn trên con trỏ quay; khi phóng to / thu nhỏ có thêm phím Ctrl. Khi tải file lên, con trỏ mang thẻ tên file tới chỗ thả. Ở mode quiz con trỏ đi nhanh hơn để không chậm bài.
 - Con trỏ ảo chỉ để bạn nhìn: chuột thật của bạn không bị giữ hay điều khiển. Kể cả khi dùng thao tác thật (CDP), Chrome nhận sự kiện qua debugger còn con trỏ trên màn hình vẫn đứng yên.
 - Khi agent chụp màn hình để gửi cho model, viền và con trỏ được ẩn đi trong lúc chụp.
 
@@ -170,13 +170,17 @@ Bấm nút ■ (thay cho nút gửi khi đang chạy) trong side panel, hoặc n
 | Thao tác | Ví dụ |
 |---|---|
 | Click chuột trái, nháy đúp, click kèm Ctrl / Shift / Alt / Cmd | chọn nhiều dòng, mở link sang tab mới |
+| Nháy ba lần | chọn cả một dòng / đoạn văn, cả nội dung một ô |
+| Chuột giữa | mở link trong tab nền |
 | Chuột phải | menu chuột phải riêng của trang (Google Drive, Figma…). Menu của chính Chrome thì không mở |
 | Rê chuột (hover) | menu xổ ra khi rê chuột, tooltip |
 | Gõ, xoá ô, chọn ngày / màu / thanh trượt, chọn trong dropdown, tick ô | form |
 | Nhấn phím, tổ hợp phím | Enter, Esc, Tab, mũi tên, Ctrl+A |
 | Cuộn trang hoặc cuộn trong một khung (lên, xuống, trái, phải, đầu, cuối) | danh sách dài trong khung, bảng ngang |
-| Kéo thả | thẻ Trello / Kanban, thanh trượt tự vẽ, sắp xếp danh sách |
-| Tải file lên | file bạn đính kèm (📎) trong chat được đưa vào ô upload của trang |
+| Phóng to / thu nhỏ (Ctrl + lăn chuột) | bản đồ, canvas, trình xem PDF / ảnh |
+| Kéo thả vào một phần tử hoặc một điểm | thẻ Trello / Kanban, thanh trượt tự vẽ, sắp xếp danh sách, kéo nhãn / ghim lên đúng chỗ trên ảnh |
+| Tải file lên | file bạn đính kèm (📎) trong chat được đưa vào ô upload của trang, kể cả nút "Tải lên" tự mở hộp chọn file (agent đưa file vào thay vì mở hộp thoại của máy) và vùng "kéo thả file vào đây" |
+| Hộp thoại của trang (alert / confirm / prompt) | được trả lời ngay để trang không bị treo: alert là OK; confirm và prompt là Huỷ, vì trang thường hỏi "chắc chưa?" trước việc không quay lại được (nộp bài, xoá, rời trang). Agent thấy nội dung hộp thoại; khi việc bạn giao cần OK, agent dặn trước câu trả lời rồi làm lại thao tác đó. Hộp thoại nghe như xoá / thanh toán / gửi mà bạn chưa yêu cầu thì agent hỏi bạn trước |
 | Click theo toạ độ trên ảnh chụp màn hình | canvas, bản đồ, game, những thứ không có phần tử HTML |
 | Mở link, quay lại, tiến tới, tải lại trang | |
 
@@ -189,6 +193,7 @@ Một số site bỏ qua click giả lập (chỉ nhận `isTrusted`), hoặc me
 - Rê chuột giả lập mà trang không đổi gì: rê lại bằng chuột thật ngay.
 - Click giả lập mà trang không đổi gì: agent được báo lại. Nếu nó bấm lại đúng chỗ đó, lần này dùng chuột thật. Agent không tự bấm lại, để tránh gửi form hai lần khi trang chỉ đang chờ mạng.
 - Kéo thả mà trang không phản ứng, hoặc kéo giữa hai iframe.
+- Tải file lên qua một nút mà click giả lập không mở được hộp chọn file: agent bấm bằng chuột thật và chặn hộp chọn file của hệ điều hành, đưa thẳng file bạn đính kèm vào.
 - Ô mật khẩu, ô thẻ, và các site đã từng cần thao tác thật trong task này.
  Lúc đó Chrome hiện thanh **"FastAgent started debugging this browser"**. Đây là hành vi bình thường; extension tự detach khi task kết thúc. Chỉnh trong Settings → **Trusted input**:
 

@@ -13,6 +13,13 @@
   li.sel{background:#ffd}
   #cssmenu .cssitem{display:none}
   #cssmenu:hover .cssitem{display:block}
+  #pad{position:fixed;left:520px;top:140px;width:160px;height:100px;background:#fee}
+  #pin{position:absolute;left:8px;top:8px;width:24px;height:24px;background:#c33;cursor:grab}
+  #zone{position:absolute;left:80px;top:40px;width:80px;height:60px;border:1px dashed #c33}
+  #map{width:200px;height:60px;background:#efe}
+  #drop{width:220px;height:50px;border:2px dashed #888}
+  #cover{position:fixed;left:720px;top:20px;padding:8px 12px;background:#eef;border:1px solid #99c;border-radius:6px}
+  #coverIn{position:fixed;left:720px;top:20px;width:110px;height:36px;opacity:0;cursor:pointer}
 </style></head><body>
 <h1>Thao tác chuột và bàn phím</h1>
 
@@ -44,8 +51,23 @@
 
 <canvas id="cv" width="160" height="100"></canvas>
 
+<p class="hit" id="para" tabindex="0">Đoạn văn ba lần nhấp: chọn cả đoạn này.</p>
+<div class="hit" id="mid" tabindex="0">Bấm chuột giữa</div>
+<a id="newtab" href="opened.html">Mở trong tab nền</a>
+<div class="hit" id="map" tabindex="0">Bản đồ thu phóng</div>
+<!-- A marker dragged onto a spot of the picture (no element there to drop on): the bottom-right box. -->
+<div id="pad"><div id="zone"></div><div id="pin" class="hit" role="button" tabindex="0" aria-label="Ghim vị trí"></div></div>
+<!-- Upload buttons with no file input in the page: one opens a chooser by script, one takes dropped files. -->
+<div><button id="pick">Chọn tệp CV</button></div>
+<div class="hit" id="drop" tabindex="0">Thả tệp vào đây</div>
+<!-- A see-through file input lies over the button: only a real click reaches it, and it opens the system's file dialog. -->
+<span id="cover" role="button" tabindex="0">Tải ảnh bìa</span>
+<!-- The page's own dialogs: they must not block the agent. -->
+<div><button id="al">Hiện thông báo</button> <button id="cf">Đổi chủ đề</button> <button id="cf2">Bỏ qua hướng dẫn</button> <button id="pr">Đặt tên nhóm</button></div>
+
+<input type="file" id="coverIn" aria-hidden="true" tabindex="-1">
 <script>
-const R = (window.__result = { rc: false, rename: false, hover: false, hidden: false, dbl: false, multi: [], deep: false, scrolled: false, dropped: false, slider: 0, upload: "", canvas: false });
+const R = (window.__result = { rc: false, rename: false, hover: false, hidden: false, dbl: false, multi: [], deep: false, scrolled: false, dropped: false, slider: 0, upload: "", canvas: false, triple: false, tripleSel: false, mid: false, opened: false, zoom: 0, pinned: false, picked: "", dropFile: "", cover: "", alerted: false, confirmed: null, confirmed2: null, prompted: null });
 rc.addEventListener("contextmenu", (e) => { if (e.button === 2) { e.preventDefault(); R.rc = true; ctx.style.display = "block"; } });
 rename.onclick = () => (R.rename = R.rc);
 menu.addEventListener("mouseenter", () => { R.hover = true; sub.style.display = "block"; });
@@ -81,4 +103,37 @@ up.addEventListener("change", async () => { const f = up.files[0]; R.upload = f 
 // Canvas: only a click inside the red square (CSS 40..80 × 30..70 in the canvas) counts.
 const g = cv.getContext("2d"); g.fillStyle = "#c33"; g.fillRect(40, 30, 40, 40);
 cv.addEventListener("click", (e) => { const r = cv.getBoundingClientRect(); const x = e.clientX - r.left, y = e.clientY - r.top; R.canvas = x >= 40 && x <= 80 && y >= 30 && y <= 70; });
+// Triple click: the third click (detail 3) and the whole paragraph selected.
+para.addEventListener("click", (e) => {
+  if (e.detail === 3) {
+    R.triple = true;
+    setTimeout(() => (R.tripleSel = String(getSelection()).includes("chọn cả đoạn này")), 0);
+  }
+});
+mid.addEventListener("auxclick", (e) => (R.mid = R.mid || e.button === 1));
+newtab.addEventListener("click", (e) => e.preventDefault()); // a left click must not navigate this page away
+// The link opened in another tab writes this (same origin): the storage event says so here.
+addEventListener("storage", (e) => (R.opened = R.opened || e.key === "opened-from-middle"));
+map.addEventListener("wheel", (e) => { if (e.ctrlKey) { e.preventDefault(); R.zoom += e.deltaY < 0 ? 1 : -1; } }, { passive: false });
+let pinning = false;
+pin.addEventListener("pointerdown", () => (pinning = true));
+addEventListener("pointerup", (e) => {
+  if (!pinning) return;
+  pinning = false;
+  const r = zone.getBoundingClientRect();
+  R.pinned = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+});
+pick.onclick = () => {
+  const inp = document.createElement("input");
+  inp.type = "file";
+  inp.onchange = async () => { const f = inp.files[0]; R.picked = f ? f.name + ":" + (await f.text()).trim() : ""; };
+  inp.click();
+};
+coverIn.addEventListener("change", async () => { const f = coverIn.files[0]; R.cover = f ? f.name + ":" + (await f.text()).trim() : ""; });
+drop.addEventListener("dragover", (e) => e.preventDefault());
+drop.addEventListener("drop", async (e) => { e.preventDefault(); const f = e.dataTransfer.files[0]; R.dropFile = f ? f.name + ":" + (await f.text()).trim() : ""; });
+al.onclick = () => { alert("Đã lưu"); R.alerted = true; };
+cf.onclick = () => (R.confirmed = confirm("Đổi chủ đề thật không?"));
+cf2.onclick = () => (R.confirmed2 = confirm("Bỏ qua hướng dẫn?"));
+pr.onclick = () => (R.prompted = prompt("Tên nhóm?", ""));
 </script></body></html>

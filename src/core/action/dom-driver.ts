@@ -5,6 +5,13 @@
 import type { Command, CommandResult, Modifier, Point } from "../../shared/types";
 import { clean } from "../../shared/util";
 import { accessibleName, deepQueryAll, isChecked, isSecretField, isVisible, labelElOf, OVERLAY_ID, refs } from "../perception/dom";
+import { answerNextDialog, armUpload, disarmUpload, takeUploaded } from "./hooks-link";
+
+/** Moves the page cursor with a drag, step by step (the top frame's overlay registers it). */
+let follower: ((p: Point, phase: "down" | "drag" | "up") => void) | null = null;
+export function followDrags(fn: typeof follower): void {
+  follower = fn;
+}
 
 /** The element at a viewport point, looking inside open shadow roots (not the agent's own badge). */
 export function elementAt(x: number, y: number): Element | null {
@@ -38,8 +45,13 @@ function targetOf(cmd: { ref?: number; x?: number; y?: number }): Element | { er
   return { error: "Give a ref, or x and y." };
 }
 
-export function execCommand(cmd: Command): CommandResult | Promise<CommandResult> {
+export function execCommand(cmd: Command, opts: { follow?: boolean } = {}): CommandResult | Promise<CommandResult> {
   switch (cmd.do) {
+    case "dialog":
+      answerNextDialog(cmd.accept, cmd.text);
+      return { ok: true, detail: `the next dialog will be answered ${cmd.accept ? "OK" : "Cancel"}` };
+    case "zoom":
+      return zoom(cmd);
     case "wait":
       return new Promise((r) => setTimeout(() => r({ ok: true }), Math.min(10_000, cmd.ms ?? 500)));
     case "scroll":
@@ -59,21 +71,28 @@ export function execCommand(cmd: Command): CommandResult | Promise<CommandResult
     case "press":
       return press(cmd.keys, cmd.ref != null ? refs.get(cmd.ref) : (document.activeElement as Element | null));
     case "drag":
-      return drag(cmd);
+      return drag(cmd, !!opts.follow && window === window.top ? follower : null);
     case "click":
     case "dblclick":
+    case "triple_click":
+    case "middle_click":
     case "right_click":
     case "hover": {
       const t = targetOf(cmd);
       if ("error" in t) return { ok: false, error: t.error };
       const at = cmd.ref == null ? { x: cmd.x!, y: cmd.y! } : undefined;
       if (cmd.do === "click") return click(t, cmd.modifiers, at);
-      if (cmd.do === "dblclick") {
+      if (cmd.do === "dblclick" || cmd.do === "triple_click") {
         click(t, cmd.modifiers, at);
         click(t, cmd.modifiers, at, 2);
         fire(t, "dblclick", MouseEvent, { at, mods: cmd.modifiers, detail: 2 });
-        return { ok: true, detail: `double-clicked "${clean(accessibleName(t), 60)}"` };
+        if (cmd.do === "dblclick") return { ok: true, detail: `double-clicked "${clean(accessibleName(t), 60)}"` };
+        click(t, cmd.modifiers, at, 3);
+        // Synthetic clicks don't move the selection: select the line / paragraph the way a third click does.
+        const picked = selectBlock(t, at);
+        return { ok: true, detail: `triple-clicked "${clean(accessibleName(t), 60)}"${picked ? `, selected "${clean(picked, 60)}"` : ""}` };
       }
+      if (cmd.do === "middle_click") return middleClick(t, cmd.modifiers, at);
       if (cmd.do === "right_click") return rightClick(t, at);
       return hover(t, at);
     }
@@ -143,6 +162,59 @@ function hover(el: Element, at?: { x: number; y: number }): CommandResult {
   return { ok: true, detail: `hovered "${clean(accessibleName(el), 60)}"` };
 }
 
+const BLOCK_SEL = "p,li,td,th,h1,h2,h3,h4,h5,h6,blockquote,pre,dd,dt,figcaption,caption,label,div,section,article";
+
+/** What a third click selects: the whole value of a field, else the paragraph (block) under the pointer. */
+function selectBlock(el: Element, at?: { x: number; y: number }): string {
+  if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
+    try {
+      el.focus({ preventScroll: true });
+      el.select();
+      return el.value;
+    } catch {
+      return "";
+    }
+  }
+  const under = (at && elementAt(at.x, at.y)) || el;
+  const block = under.closest(BLOCK_SEL) || el;
+  const sel = getSelection();
+  if (!sel) return "";
+  const range = document.createRange();
+  range.selectNodeContents(block);
+  sel.removeAllRanges();
+  sel.addRange(range);
+  return String(sel);
+}
+
+/**
+ * Middle click: the page gets the wheel button's press and auxclick. On a link a browser opens it in
+ * a background tab, which synthetic events can't do: the address goes back for the panel to open.
+ */
+function middleClick(el: Element, mods?: Modifier[], at?: { x: number; y: number }): CommandResult {
+  const o: FireOpts = { at, mods, button: 1 };
+  fire(el, "pointerdown", PointerEvent, o);
+  fire(el, "mousedown", MouseEvent, o);
+  fire(el, "pointerup", PointerEvent, o);
+  fire(el, "mouseup", MouseEvent, o);
+  fire(el, "auxclick", MouseEvent, o);
+  const a = el.closest("a[href]") as HTMLAnchorElement | null;
+  const href = a?.getAttribute("href") || "";
+  if (a && href && !/^(#|javascript:)/i.test(href)) return { ok: true, detail: `middle-clicked the link "${clean(accessibleName(a), 60)}"`, openUrl: a.href };
+  return { ok: true, detail: `middle-clicked "${clean(accessibleName(el), 60)}"` };
+}
+
+/** Ctrl + wheel at an element or point: what maps, canvases and viewers zoom on. */
+function zoom(cmd: Extract<Command, { do: "zoom" }>): CommandResult {
+  const t = targetOf(cmd);
+  if ("error" in t) return { ok: false, error: t.error };
+  const p = cmd.ref == null ? { x: cmd.x!, y: cmd.y! } : centre(t);
+  const n = Math.max(1, Math.min(10, Math.round(cmd.amount ?? 1)));
+  for (let i = 0; i < n; i++) {
+    t.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, composed: true, view: window, clientX: p.x, clientY: p.y, deltaY: cmd.direction === "in" ? -100 : 100, deltaMode: 0, ctrlKey: true }));
+  }
+  return { ok: true, detail: `zoomed ${cmd.direction} (Ctrl + wheel ×${n}) on "${clean(accessibleName(t), 40)}"` };
+}
+
 /** Right click: the page's own context menu (contextmenu event); the browser's menu is not opened. */
 function rightClick(el: Element, at?: { x: number; y: number }): CommandResult {
   hover(el, at);
@@ -170,7 +242,7 @@ function scrollerOf(el: Element | null, horizontal: boolean): Element | null {
  * a shared DataTransfer; everything else (sliders, sortable lists, maps) gets a pointer press,
  * moves and release.
  */
-async function drag(cmd: Extract<Command, { do: "drag" }>): Promise<CommandResult> {
+async function drag(cmd: Extract<Command, { do: "drag" }>, follow: typeof follower): Promise<CommandResult> {
   const from = targetOf(cmd);
   if ("error" in from) return { ok: false, error: from.error };
   const start = cmd.ref == null ? { x: cmd.x!, y: cmd.y! } : centre(from);
@@ -185,68 +257,167 @@ async function drag(cmd: Extract<Command, { do: "drag" }>): Promise<CommandResul
     to = elementAt(end.x, end.y);
   } else return { ok: false, error: "drag needs to_ref, or to_x and to_y." };
 
-  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  const path = dragPath(start, end);
+  const show = (p: Point, phase: "down" | "drag" | "up") => {
+    try {
+      follow?.(p, phase);
+    } catch {
+      /* the cursor is only for show */
+    }
+  };
   const draggable = (from as HTMLElement).closest?.("[draggable=true]");
   if (draggable && to) {
+    // HTML5 drag and drop: dragstart, then dragenter / dragover on whatever is under the pointer as it
+    // travels (lists reorder as an item passes over them), then drop on the target.
     const dt = new DataTransfer();
     const ev = (type: string, el: Element, p: { x: number; y: number }) =>
       el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, composed: true, clientX: p.x, clientY: p.y, dataTransfer: dt }));
+    fire(draggable, "pointerdown", PointerEvent, { at: start });
     fire(draggable, "mousedown", MouseEvent, { at: start });
+    show(start, "down");
+    await sleep(HOLD_MS);
     ev("dragstart", draggable, start);
-    await sleep(30);
-    ev("dragenter", to, end);
+    let over: Element | null = null;
+    const enter = (el: Element, p: Point) => {
+      if (el === over) return;
+      if (over) ev("dragleave", over, p);
+      ev("dragenter", el, p);
+      over = el;
+    };
+    for (const p of path) {
+      enter(elementAt(p.x, p.y) || to, p);
+      ev("dragover", over!, p);
+      show(p, "drag");
+      await sleep(STEP_MS);
+    }
+    enter(to, end);
     ev("dragover", to, end);
-    await sleep(30);
     ev("drop", to, end);
     ev("dragend", draggable, end);
+    show(end, "up");
     return { ok: true, detail: `dragged "${clean(accessibleName(draggable), 40)}" to "${clean(accessibleName(to), 40)}"` };
   }
   // Pointer drag: press, move in steps (libraries need intermediate moves), release over the target.
   fire(from, "pointerover", PointerEvent, { at: start });
   fire(from, "pointerdown", PointerEvent, { at: start });
   fire(from, "mousedown", MouseEvent, { at: start });
-  const steps = 8;
-  for (let i = 1; i <= steps; i++) {
-    const p = { x: start.x + ((end.x - start.x) * i) / steps, y: start.y + ((end.y - start.y) * i) / steps };
+  show(start, "down");
+  await sleep(HOLD_MS);
+  for (const p of path) {
     const over = elementAt(p.x, p.y) || from;
     for (const target of new Set([over, document as unknown as Element])) {
       target.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, composed: true, clientX: p.x, clientY: p.y, buttons: 1, pointerId: 1, pointerType: "mouse", isPrimary: true }));
       target.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, composed: true, clientX: p.x, clientY: p.y, buttons: 1 }));
     }
-    await sleep(16);
+    show(p, "drag");
+    await sleep(STEP_MS);
   }
   const drop = to || elementAt(end.x, end.y) || from;
   fire(drop, "pointerup", PointerEvent, { at: end });
   fire(drop, "mouseup", MouseEvent, { at: end });
+  show(end, "up");
   return { ok: true, detail: `dragged to (${Math.round(end.x)}, ${Math.round(end.y)})` };
 }
 
-/** Put files the user attached into a file input (or the one a button / label / drop zone stands for). */
-function upload(el: Element, files: { name: string; type: string; data: string }[]): CommandResult {
-  const input =
-    (el instanceof HTMLInputElement && el.type === "file" ? el : null) ||
-    (el.querySelector?.("input[type=file]") as HTMLInputElement | null) ||
-    (labelElOf(el) as HTMLInputElement | null) ||
-    (el.closest("label")?.querySelector("input[type=file]") as HTMLInputElement | null) ||
-    (el.parentElement?.querySelector("input[type=file]") as HTMLInputElement | null) ||
-    ((deepQueryAll("input[type=file]") as HTMLInputElement[]).length === 1 ? (deepQueryAll("input[type=file]")[0] as HTMLInputElement) : null);
-  if (!(input instanceof HTMLInputElement) || input.type !== "file") return { ok: false, error: "No file input found for this element." };
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** A hand holds the button a moment before it moves, as people do (some libraries wait for it). */
+export const HOLD_MS = 60;
+/** One pointer move per frame. */
+export const STEP_MS = 16;
+
+/**
+ * The points a hand passes through from `a` to `b`: slow at both ends, fastest in the middle
+ * (minimum-jerk), one per frame, more for a longer way (8 to 24). The last point is `b`.
+ */
+export function dragPath(a: Point, b: Point): Point[] {
+  const dist = Math.hypot(b.x - a.x, b.y - a.y);
+  const n = Math.max(8, Math.min(24, Math.round(dist / 14)));
+  const out: Point[] = [];
+  for (let i = 1; i <= n; i++) {
+    const k = i / n;
+    const e = k * k * k * (10 - 15 * k + 6 * k * k);
+    out.push({ x: a.x + (b.x - a.x) * e, y: a.y + (b.y - a.y) * e });
+  }
+  return out;
+}
+
+type UploadFile = { name: string; type: string; data: string };
+
+function toFile(f: UploadFile): File {
+  const bin = atob(f.data.slice(f.data.indexOf(",") + 1));
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new File([bytes], f.name, { type: f.type });
+}
+
+function setFiles(input: HTMLInputElement, files: UploadFile[]): CommandResult {
   const dt = new DataTransfer();
   for (const f of files) {
-    const bin = atob(f.data.slice(f.data.indexOf(",") + 1));
-    const bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    dt.items.add(new File([bytes], f.name, { type: f.type }));
+    dt.items.add(toFile(f));
     if (!input.multiple) break;
   }
   input.files = dt.files;
-  input.dispatchEvent(new Event("input", { bubbles: true }));
+  input.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
   input.dispatchEvent(new Event("change", { bubbles: true }));
-  // Drop zones listen for a drop of the files rather than the input's change.
-  if (el !== input) {
-    for (const t of ["dragenter", "dragover", "drop"]) el.dispatchEvent(new DragEvent(t, { bubbles: true, cancelable: true, dataTransfer: dt }));
-  }
   return { ok: true, detail: `uploaded ${[...dt.files].map((f) => f.name).join(", ")}` };
+}
+
+/**
+ * Drop the files on an element, as when dragging them from the desktop: only if the page takes them
+ * there (a drop zone cancels the dragover). Otherwise it is left as it was (dragleave).
+ */
+function dropFiles(el: Element, files: UploadFile[]): CommandResult | null {
+  const dt = new DataTransfer();
+  for (const f of files) dt.items.add(toFile(f));
+  const p = centre(el);
+  const ev = (type: string) => el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, composed: true, clientX: p.x, clientY: p.y, dataTransfer: dt }));
+  ev("dragenter");
+  // dispatchEvent answers false when a listener called preventDefault: the zone accepts the drop.
+  if (ev("dragover")) {
+    ev("dragleave");
+    return null;
+  }
+  ev("drop");
+  return { ok: true, detail: `dropped ${[...dt.files].map((f) => f.name).join(", ")} on "${clean(accessibleName(el), 40)}"` };
+}
+
+/**
+ * Put files the user attached where this element takes them, trying what a person would:
+ *   1. it is a file input, or holds / labels one;
+ *   2. a file input right next to it;
+ *   3. it is a drop zone (files dragged onto it);
+ *   4. a button that opens the file chooser by script: it is clicked and the page hooks hand the
+ *      files to the chooser instead of the system dialog;
+ *   5. the page's only file input.
+ * Inputs first: some pages cancel every dragover only to keep the browser from opening a dropped
+ * file, and would look like a drop zone everywhere.
+ * Nothing worked: needsTrusted, so the panel clicks it with the real mouse (the chooser may need a
+ * real click), the files still waiting for the chooser.
+ */
+async function upload(el: Element, files: UploadFile[]): Promise<CommandResult> {
+  const isFile = (x: Element | null | undefined): x is HTMLInputElement => x instanceof HTMLInputElement && x.type === "file";
+  const own = [el, el.querySelector?.("input[type=file]"), labelElOf(el), el.closest("label")?.querySelector("input[type=file]")].find(isFile);
+  if (own) return setFiles(own, files);
+  // Next to it: in a small box of its own with one file input (not anywhere in the page's body).
+  const box = el.parentElement;
+  const inBox = box && !/^(body|html|main|form)$/i.test(box.localName) && box.children.length <= 6 ? box.querySelectorAll("input[type=file]") : [];
+  if (inBox.length === 1 && isFile(inBox[0])) return setFiles(inBox[0], files);
+  const dropped = dropFiles(el, files);
+  if (dropped) return dropped;
+  armUpload(files);
+  click(el);
+  for (let t = 0; t < 800; t += 50) {
+    const names = takeUploaded();
+    if (names.length) return { ok: true, detail: `picked ${names.join(", ")} in the file chooser "${clean(accessibleName(el), 40)}" opened` };
+    await sleep(50);
+  }
+  const all = deepQueryAll("input[type=file]") as HTMLInputElement[];
+  if (all.length === 1) {
+    disarmUpload();
+    return setFiles(all[0], files);
+  }
+  return { ok: false, needsTrusted: true, error: "No file input, drop zone or file chooser here: give the ref of the file field, its upload button or the drop zone." };
 }
 
 /** What an element looks like (attributes of it and its subtree), to tell if a click did anything. */
@@ -283,8 +454,8 @@ export function click(target: Element, mods?: Modifier[], at?: { x: number; y: n
   }
   fire(el, "pointerup", PointerEvent, o);
   fire(el, "mouseup", MouseEvent, o);
-  // el.click() can't carry modifier keys or a point: dispatch the click event itself then.
-  if (!mods?.length && !at && typeof (el as HTMLElement).click === "function") (el as HTMLElement).click();
+  // el.click() can't carry modifier keys, a point or a click count (2nd, 3rd click): dispatch the click event itself then.
+  if (!mods?.length && !at && detail === 1 && typeof (el as HTMLElement).click === "function") (el as HTMLElement).click();
   else fire(el, "click", MouseEvent, o);
   // Whether the click "took" is judged by the caller after the page settles
   // (verify), since many widgets update asynchronously.

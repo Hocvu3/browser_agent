@@ -61,7 +61,12 @@ export type Modifier = "ctrl" | "shift" | "alt" | "meta";
  * pixels, e.g. read off a screenshot) for canvas / visual targets.
  */
 export type Command =
-  | { do: "click" | "dblclick" | "right_click" | "hover"; ref?: number; x?: number; y?: number; modifiers?: Modifier[] }
+  /** triple_click: selects a whole line / paragraph. middle_click: a link opens in a background tab. */
+  | { do: "click" | "dblclick" | "triple_click" | "middle_click" | "right_click" | "hover"; ref?: number; x?: number; y?: number; modifiers?: Modifier[] }
+  /** Ctrl + mouse wheel at an element or point (maps, canvas, viewers): `amount` notches (default 1). */
+  | { do: "zoom"; direction: "in" | "out"; ref?: number; x?: number; y?: number; amount?: number }
+  /** How to answer the page's next alert / confirm / prompt (they are answered without blocking the page). */
+  | { do: "dialog"; accept: boolean; text?: string }
   | { do: "type"; ref: number; text: string; submit?: boolean; append?: boolean }
   | { do: "select"; ref: number; value: string }
   | { do: "check"; ref: number; on?: boolean }
@@ -81,6 +86,8 @@ export interface CommandResult {
   /** The page ignored a synthetic event; the CDP driver should retry. */
   needsTrusted?: boolean;
   detail?: string;
+  /** middle_click on a link: the address to open in a background tab (the extension opens it). */
+  openUrl?: string;
 }
 
 /** Centre of an element in top-level viewport CSS pixels (for CDP). */

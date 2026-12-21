@@ -1,11 +1,15 @@
 // What the user sees on the page while the agent works: a glowing frame around the page, a
 // small Stop tab on its bottom edge, and a cursor that behaves like a second mouse: on screen
 // from Start to Stop, travelling to every element the agent clicks, types into, hovers, drags
-// or scrolls, and taking the shape a real pointer would there (hand, text beam, arrow). Lives in a closed shadow root so pages can't style it,
+// or scrolls, the way a hand moves a mouse (a slight arc, easing in and out), pressing with the
+// clicks (one ring each, three for a triple click), held down and moved step by step with a
+// drag's own pointer events, turning its wheel for a scroll (with Ctrl for a zoom), carrying a
+// file onto an upload, and taking the shape a real pointer would there (hand, text beam, arrow). Lives in a closed shadow root so pages can't style it,
 // ignores the mouse (except the Stop tab), and the snapshotter skips it (OVERLAY_ID).
 
 import { OVERLAY_ID, refs, selfStyled } from "./dom";
 import { elementAt } from "../action/dom-driver";
+import type { CursorAct } from "../../shared/messages";
 
 let host: HTMLElement | null = null;
 let label: HTMLElement | null = null;
@@ -36,9 +40,16 @@ function build(): void {
       @keyframes blink{50%{opacity:.35}}
       button{all:unset;cursor:pointer;background:rgba(0,0,0,.2);border-radius:6px;padding:3px 9px;font-weight:600}
       button:hover{background:rgba(0,0,0,.32)}
-      .cur{position:fixed;left:0;top:0;width:24px;height:24px;pointer-events:none;opacity:0;
-        transition-property:transform,opacity;transition-timing-function:cubic-bezier(.25,.8,.25,1);will-change:transform}
+      .cur{position:fixed;left:0;top:0;width:24px;height:24px;pointer-events:none;opacity:0;transition:opacity .15s;will-change:transform}
       .cur.on{opacity:1}
+      .chip{position:absolute;left:18px;top:16px;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+        font:600 11px/1.2 system-ui,-apple-system,"Segoe UI",sans-serif;color:#fff;background:${ACCENT};border:1.5px solid #fff;border-radius:6px;
+        padding:3px 7px;box-shadow:0 2px 6px rgba(0,0,0,.25);opacity:0;transform:scale(.8);transition:opacity .15s,transform .15s}
+      .chip::before{content:"📄 "}
+      .cur.carry .chip{opacity:1;transform:none}
+      .key{position:absolute;left:-30px;top:16px;font:700 10px/1 system-ui,sans-serif;color:${ACCENT};background:#fff;border:1.5px solid ${ACCENT};
+        border-radius:4px;padding:2px 4px;opacity:0;transition:opacity .15s}
+      .cur.zoom .key{opacity:1}
       .cur svg{position:absolute;left:0;top:0;display:none;transform-origin:3px 3px;transition:transform .09s;filter:drop-shadow(0 1px 2px rgba(0,0,0,.4))}
       .cur[data-shape=arrow] .s-arrow,.cur[data-shape=hand] .s-hand,.cur[data-shape=text] .s-text{display:block}
       .cur.down svg{transform:scale(.82)}
@@ -51,6 +62,7 @@ function build(): void {
       @keyframes wup{from{top:9px}to{top:2px}}
       .ring{position:fixed;width:30px;height:30px;margin:-15px 0 0 -15px;border-radius:50%;border:2px solid ${ACCENT};pointer-events:none;animation:ring .45s ease-out forwards}
       .ring.right{border-color:#3b82f6}
+      .ring.mid{border-color:#16a34a}
       @keyframes ring{from{transform:scale(.3);opacity:1}to{transform:scale(1.5);opacity:0}}
       @media (prefers-reduced-motion:reduce){.frame,.dot{animation:none}.cur{transition-duration:0s!important}}
     </style>
@@ -61,6 +73,8 @@ function build(): void {
       <svg class="s-hand" width="24" height="24" viewBox="0 0 24 24"><path d="M8.5 3.2c.9 0 1.6.7 1.6 1.6v6.1l.4-.1V9.1c0-.9.7-1.6 1.6-1.6s1.6.7 1.6 1.6v1.6l.4-.1c0-.9.7-1.5 1.6-1.5s1.6.7 1.6 1.6v1.3l.3-.1c.9 0 1.6.7 1.6 1.6v3.4c0 2.9-2.3 5.2-5.2 5.2h-1.4c-1.7 0-3.2-.8-4.2-2.2l-3.3-4.6c-.5-.7-.4-1.7.3-2.2.7-.5 1.6-.4 2.1.2l1.2 1.4V4.8c0-.9.7-1.6 1.6-1.6z" fill="${ACCENT}" stroke="#fff" stroke-width="1.4" stroke-linejoin="round"/></svg>
       <svg class="s-text" width="24" height="24" viewBox="0 0 24 24"><path d="M8 3.5h2.2c.9 0 1.5.4 1.8.9.3-.5.9-.9 1.8-.9H16M8 20.5h2.2c.9 0 1.5-.4 1.8-.9.3.5.9.9 1.8.9H16M12 4.6v14.8M10 12h4" fill="none" stroke="#fff" stroke-width="3.4" stroke-linecap="round"/><path d="M8 3.5h2.2c.9 0 1.5.4 1.8.9.3-.5.9-.9 1.8-.9H16M8 20.5h2.2c.9 0 1.5-.4 1.8-.9.3.5.9.9 1.8.9H16M12 4.6v14.8M10 12h4" fill="none" stroke="${ACCENT}" stroke-width="1.6" stroke-linecap="round"/></svg>
       <span class="wheel"></span>
+      <span class="key">Ctrl</span>
+      <span class="chip"></span>
     </div>
     <div class="pill"><span class="dot"></span><span class="t"></span><button>Stop</button></div>`;
   label = root.querySelector(".t");
@@ -93,12 +107,17 @@ export function showOverlay(text: string, stop = "Stop", at?: { x: number; y: nu
 /** Put the cursor somewhere at once (no glide), visible. */
 function place(p: { x: number; y: number }): void {
   if (!cursor) return;
-  cursor.style.transitionDuration = "0ms";
-  cursor.style.transform = `translate(${p.x - 3}px,${p.y - 3}px)`;
-  void cursor.offsetWidth;
-  pos = p;
+  anim++;
+  setAt(p);
   shapeAt(p.x, p.y);
   cursor.classList.add("on");
+}
+
+/** Draw the cursor's tip at a point. */
+function setAt(p: { x: number; y: number }): void {
+  if (!cursor) return;
+  cursor.style.transform = `translate(${p.x - 3}px,${p.y - 3}px)`;
+  pos = p;
 }
 
 /** Pages that replace <html> children (SPAs) can drop the overlay: put it back. */
@@ -113,7 +132,7 @@ function shapeAt(x: number, y: number): void {
   try {
     const el = elementAt(x, y);
     const c = el ? getComputedStyle(el).cursor : "";
-    if (c === "pointer" || el?.closest("a[href],button,[role=button],[role=link],label,summary,select")) shape = "pointer";
+    if (c === "pointer" || c === "grab" || c === "grabbing" || c === "move" || el?.closest("a[href],button,[role=button],[role=link],label,summary,select,[draggable=true]")) shape = "pointer";
     if (c === "text" || el?.closest("input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]),textarea,[contenteditable=true],[contenteditable='']")) shape = "text";
   } catch {
     /* keep the arrow */
@@ -130,7 +149,8 @@ export function hideOverlay(): void {
   if (host) host.style.display = "none";
   shown = false;
   pos = null;
-  cursor?.classList.remove("on", "down", "scroll", "up", "dn");
+  cursor?.classList.remove("on", "down", "scroll", "up", "dn", "zoom", "carry");
+  anim++;
 }
 
 export function overlayShown(): boolean {
@@ -144,54 +164,131 @@ export async function peekOverlay(hidden: boolean): Promise<void> {
   if (hidden) await nextPaint();
 }
 
-export type CursorAct = "move" | "click" | "dbl" | "right" | "down" | "up" | "scroll-up" | "scroll-down";
+export type { CursorAct };
+
+/** Bumped by every new movement: a glide still running stops when another one starts. */
+let anim = 0;
+const reduced = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/**
+ * Move the cursor the way a hand moves a mouse: along a slight arc, slow to start, fast in the
+ * middle, easing into the target (minimum-jerk), one position per frame. Resolves on arrival.
+ */
+function glide(from: { x: number; y: number }, to: { x: number; y: number }, dur: number): Promise<void> {
+  const token = ++anim;
+  if (dur <= 0 || document.hidden || reduced()) {
+    setAt(to);
+    return Promise.resolve();
+  }
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  const dist = Math.hypot(dx, dy) || 1;
+  // A wrist turns: the path bows a little to one side (which side depends on the direction).
+  const bow = dist > 40 ? Math.min(36, dist * 0.08) * ((dx > 0) === (dy > 0) ? 1 : -1) : 0;
+  const c = { x: (from.x + to.x) / 2 - (dy / dist) * bow, y: (from.y + to.y) / 2 + (dx / dist) * bow };
+  const t0 = performance.now();
+  return new Promise((done) => {
+    const end = () => {
+      if (token === anim) setAt(to);
+      done();
+    };
+    // Timers stand in when frames stop (the tab went to the background meanwhile).
+    const guard = setTimeout(end, dur + 120);
+    const step = () => {
+      if (token !== anim) return (clearTimeout(guard), done());
+      const k = Math.min(1, (performance.now() - t0) / dur);
+      const e = k * k * k * (10 - 15 * k + 6 * k * k);
+      const u = 1 - e;
+      setAt({ x: u * u * from.x + 2 * u * e * c.x + e * e * to.x, y: u * u * from.y + 2 * u * e * c.y + e * e * to.y });
+      if (k >= 1) return (clearTimeout(guard), done());
+      requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  });
+}
+
+/**
+ * During a drag: the cursor is where the pointer events are, step by step, button held. Called
+ * by the drag itself (same frame) or by the panel for a real-mouse drag.
+ */
+export function cursorFollow(x: number, y: number, phase: "down" | "drag" | "up"): void {
+  if (window !== window.top || !shown || !cursor) return;
+  attach();
+  anim++;
+  cursor.classList.add("on");
+  setAt({ x, y });
+  if (phase === "down") cursor.classList.add("down");
+  else if (phase === "up") {
+    cursor.classList.remove("down");
+    shapeAt(x, y);
+  }
+}
 
 /**
  * Glide the cursor to a viewport point, then show the press. Resolves when it has arrived, so
  * the action happens under it. Only in the top frame and only while the agent is working.
+ * `label`: the file a "drop" carries.
  */
-export async function cursorTo(x: number, y: number, act: CursorAct = "move", ms?: number): Promise<void> {
+export async function cursorTo(x: number, y: number, act: CursorAct = "move", ms?: number, label?: string): Promise<void> {
   if (window !== window.top || !shown || !cursor) return;
   attach();
   // Keep the Stop tab out of the way of a real click near the bottom edge.
   const r = pill!.getBoundingClientRect();
   pill!.classList.toggle("away", x > r.left - 30 && x < r.right + 30 && y > r.top - 30);
+  // Button pressed / released where the cursor is; "drag": one step of a drag, button held (a
+  // short glide when the step takes time, so a real-mouse drag looks as smooth as it is).
+  if (act === "down" || act === "up") return cursorFollow(x, y, act);
+  if (act === "drag") {
+    if (pos && ms) {
+      cursor.classList.add("on", "down");
+      return glide(pos, { x, y }, ms);
+    }
+    return cursorFollow(x, y, "drag");
+  }
   const from = pos || { x: x - 60, y: y + 60 };
   const dist = Math.hypot(x - from.x, y - from.y);
   // Hidden tabs throttle timers to ~1s: jump instead of gliding.
-  const dur = document.hidden ? 0 : (ms ?? Math.round(Math.min(260, Math.max(dist > 2 ? 90 : 0, dist / 3))));
-  if (!pos) {
-    cursor.style.transitionDuration = "0ms";
-    cursor.style.transform = `translate(${from.x - 3}px,${from.y - 3}px)`;
-    void cursor.offsetWidth;
-  }
+  const dur = document.hidden ? 0 : (ms ?? Math.round(Math.min(280, Math.max(dist > 2 ? 100 : 0, dist / 2.8))));
+  if (!pos) setAt(from);
   cursor.classList.add("on");
-  cursor.style.transitionDuration = `${dur}ms, 150ms`;
-  cursor.style.transform = `translate(${x - 3}px,${y - 3}px)`;
-  pos = { x, y };
-  if (dur) await sleep(dur);
+  const chip = cursor.querySelector(".chip") as HTMLElement | null;
+  if (act === "drop" && chip) {
+    // A file is carried from where the cursor was onto the page, then let go.
+    chip.textContent = (label || "file").slice(0, 40);
+    cursor.classList.add("carry");
+  }
+  await glide(from, { x, y }, dur);
   shapeAt(x, y);
-  if (act === "scroll-up" || act === "scroll-down") {
-    // The wheel turns while the page scrolls under the cursor.
-    const c = cursor;
-    c.classList.add("scroll", act === "scroll-up" ? "up" : "dn");
-    setTimeout(() => c.classList.remove("scroll", "up", "dn"), 650);
+  const c = cursor;
+  if (act === "scroll-up" || act === "scroll-down" || act === "zoom-in" || act === "zoom-out") {
+    // The wheel turns while the page scrolls (or zooms, Ctrl held) under the cursor.
+    const zoom = act === "zoom-in" || act === "zoom-out";
+    c.classList.add("scroll", act === "scroll-up" || act === "zoom-in" ? "up" : "dn");
+    if (zoom) c.classList.add("zoom");
+    setTimeout(() => c.classList.remove("scroll", "up", "dn", "zoom"), 650);
     return;
   }
-  if (act === "down") cursor.classList.add("down");
-  else if (act === "up") cursor.classList.remove("down");
-  else if (act === "click" || act === "dbl" || act === "right") {
-    cursor.classList.add("down");
-    ring(x, y, act === "right");
-    if (act === "dbl") setTimeout(() => ring(x, y, false), 110);
-    setTimeout(() => cursor?.classList.remove("down"), 120);
+  const press = (kind: "" | "right" | "mid", at = 0) =>
+    setTimeout(() => {
+      c.classList.add("down");
+      ring(x, y, kind);
+      setTimeout(() => c.classList.remove("down"), 70);
+    }, at);
+  if (act === "click") press("");
+  else if (act === "right") press("right");
+  else if (act === "middle") press("mid");
+  else if (act === "dbl") [0, 110].forEach((t) => press("", t));
+  else if (act === "triple") [0, 100, 200].forEach((t) => press("", t));
+  else if (act === "drop") {
+    press("");
+    setTimeout(() => c.classList.remove("carry"), 260);
   }
 }
 
-function ring(x: number, y: number, right: boolean): void {
+function ring(x: number, y: number, kind: "" | "right" | "mid"): void {
   if (!fx) return;
   const el = document.createElement("div");
-  el.className = right ? "ring right" : "ring";
+  el.className = kind ? `ring ${kind}` : "ring";
   el.style.left = `${x}px`;
   el.style.top = `${y}px`;
   fx.appendChild(el);

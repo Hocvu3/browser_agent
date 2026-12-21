@@ -6,7 +6,7 @@
 
 Agent trình duyệt cho Chrome / Edge, chạy bằng **model của chính bạn** (BYOK). FastAgent làm việc ngay trên tab đang mở, với các site bạn đã đăng nhập, và dùng **ít lượt gọi model nhất có thể**.
 
-- **Chế độ Agent:** click, gõ, chọn, kéo thả, tải file lên, cuộn, mở và chuyển tab, đọc và tóm tắt trang, tra cứu nhiều site, điền form. Trước khi gửi, nộp, thanh toán hay xoá, agent luôn hỏi bạn.
+- **Chế độ Agent:** click (nháy đúp, nháy ba lần, chuột phải, chuột giữa, kèm Ctrl / Shift), gõ, chọn, kéo thả (vào phần tử hoặc một điểm), tải file lên (vào ô chọn file, qua nút tải lên hoặc thả vào vùng kéo thả), cuộn và phóng to / thu nhỏ, mở và chuyển tab, đọc và tóm tắt trang, tra cứu nhiều site, điền form. Hộp thoại alert / confirm / prompt của trang không làm agent bị kẹt. Trước khi gửi, nộp, thanh toán hay xoá, agent luôn hỏi bạn.
 - **Chế độ Quiz:** giải mọi câu đang hiện trên màn hình trong **1 lượt gọi model**, không bao giờ tự bấm Next hay Nộp bài.
 - **Model nào cũng được:** OpenRouter, OpenAI, Anthropic, Gemini, Groq, DeepSeek, Ollama, LM Studio, 9router và mọi endpoint OpenAI-compatible. Key nằm trong trình duyệt của bạn, không qua server nào khác.
 - **Cho agent khác dùng (MCP):** Claude Code, Cursor, Claude Desktop… giao việc trình duyệt cho FastAgent, làm bằng model của bạn.

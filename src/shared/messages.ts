@@ -6,11 +6,13 @@ import type { Command, CommandResult, FrameSnapshot, Point, SnapNode } from "./t
 import type { FrameScreen } from "../core/perception/screen";
 
 export interface ContentRpc {
-  ping: { req: {}; res: { ok: true; url: string; top: boolean; overlay: boolean } };
+  /** hooks: the page hooks (page world) are in this document. */
+  ping: { req: {}; res: { ok: true; url: string; top: boolean; overlay: boolean; hooks?: boolean } };
   snapshot: { req: { maxNodes?: number }; res: FrameSnapshot };
   /** Quiz mode: the screen as a person reads it, answer elements inline. */
   screen: { req: { maxChars?: number; wholePage?: boolean }; res: FrameScreen };
-  exec: { req: { cmd: Command }; res: CommandResult };
+  /** follow: the top frame's cursor moves with a drag, event by event. */
+  exec: { req: { cmd: Command; follow?: boolean }; res: CommandResult };
   /** Verify that an option / field shows the expected state. */
   verify: { req: { ref: number; expect: "checked" | "value"; value?: string }; res: { ok: boolean; actual?: string } };
   /** fast: a short scroll to it (quiz answers in a row), not the usual glide. */
@@ -24,7 +26,12 @@ export interface ContentRpc {
   overlay: { req: { state: "show" | "hide" | "peek" | "unpeek"; label?: string; stop?: string; at?: Point }; res: { ok: true } };
   /** Move the on-page cursor to a top-frame viewport point; resolves once it is there. */
   /** center: glide to the middle of the page (a page scroll) instead of x / y. Answers where the cursor ended. */
-  cursor: { req: { x: number; y: number; act?: "move" | "click" | "dbl" | "right" | "down" | "up" | "scroll-up" | "scroll-down"; ms?: number; center?: boolean }; res: { ok: true; at?: Point } };
+  /** label: the file name a "drop" carries. */
+  cursor: { req: { x: number; y: number; act?: CursorAct; ms?: number; center?: boolean; label?: string }; res: { ok: true; at?: Point } };
+  /** The page hooks (page world): how to answer the next dialog; forget a file waiting for a file chooser. */
+  hooks: { req: { answer?: { accept: boolean; text?: string }; disarm?: boolean }; res: { ok: true } };
+  /** Files a file chooser took since the last upload was armed (the page opened it by script). */
+  uploaded: { req: {}; res: { names: string[] } };
   highlight: { req: { ref: number }; res: { ok: true } };
   selection: { req: {}; res: { text: string } };
   /** Main readable text of the page (articles, results, tables). */
@@ -40,6 +47,27 @@ export interface ContentRpc {
 }
 
 export type ContentMethod = keyof ContentRpc;
+
+/**
+ * What the page cursor shows: a glide ("move"), a press (click / dbl / triple / right / middle),
+ * holding the button ("down" … "up"; "drag" follows a drag step without gliding), a wheel turning
+ * (scroll, zoom with Ctrl), or a file carried onto the page ("drop").
+ */
+export type CursorAct =
+  | "move"
+  | "click"
+  | "dbl"
+  | "triple"
+  | "right"
+  | "middle"
+  | "down"
+  | "drag"
+  | "up"
+  | "scroll-up"
+  | "scroll-down"
+  | "zoom-in"
+  | "zoom-out"
+  | "drop";
 
 export interface RpcEnvelope<M extends ContentMethod = ContentMethod> {
   __fa: true;

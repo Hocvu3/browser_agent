@@ -81,14 +81,19 @@ const CASES = [
     check: (_r, _m, log) =>
       ["MARK-TXT-1111", "MARK-PDF-2222", "MARK-DOCX-3333", "MARK-XLSX-4444", "MARK-DROP-5555", "IMG=1", "Đã đọc 6 file"].every((k) => log.includes(k)) && !/data\.bin/.test(log.split("Đã đọc")[1] || ""),
   },
-  // Agent mode simulates the whole mouse / keyboard range (right click, hover, drag, box scroll, ctrl+click, canvas point, upload).
+  // Agent mode simulates the whole mouse / keyboard range (right / triple / middle click, hover, drag onto an element or a point,
+  // box scroll, ctrl+click, Ctrl + wheel, canvas point, uploads into an input, a script-opened chooser or a drop zone, page dialogs).
   {
     site: "interactions.html",
     task: "Thử hết các thao tác trên trang này, tải ảnh đại diện bằng file tôi gửi",
     mode: "agent",
     attachFile: { name: "anh-dai-dien.txt", text: "UPLOAD-OK-7777" },
-    check: (r) =>
-      r && r.rc && r.rename && r.hover && r.hidden && r.dbl && r.multi.join() === "Dòng 1,Dòng 3" && r.scrolled && r.deep && r.dropped && r.slider >= 95 && r.canvas && r.upload === "anh-dai-dien.txt:UPLOAD-OK-7777" && r.page && r.css && r.trusted,
+    check: (r, _m, log) =>
+      r && r.rc && r.rename && r.hover && r.hidden && r.dbl && r.multi.join() === "Dòng 1,Dòng 3" && r.scrolled && r.deep && r.dropped && r.slider >= 95 && r.canvas && r.upload === "anh-dai-dien.txt:UPLOAD-OK-7777" && r.page && r.css && r.trusted &&
+      // triple / middle click, a link into a background tab, Ctrl + wheel, a drag onto a point, uploads with no file input, dialogs that don't block
+      r.triple && r.tripleSel && r.mid && r.opened && r.zoom === 2 && r.pinned && r.picked === "anh-dai-dien.txt:UPLOAD-OK-7777" && r.dropFile === "anh-dai-dien.txt:UPLOAD-OK-7777" && r.cover === "anh-dai-dien.txt:UPLOAD-OK-7777" &&
+      // (Playwright dismisses a dialog that does open: confirm → false, prompt → null. OK and "Nhóm A" come from the hooks only.)
+      r.alerted && r.confirmed === false && r.confirmed2 === true && r.prompted === "Nhóm A" && log.includes("SAW-DIALOGS"),
   },
   // Agent mode follows the request's scope on a paged quiz: everything (moving on itself) or this page only.
   { site: "native-paged.html", name: "agent: làm hết", task: "Làm hết bài này nhưng đừng nộp", mode: "agent", score: true, check: (r) => r?.score === 6 && !r.submitted },

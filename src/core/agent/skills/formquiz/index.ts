@@ -23,7 +23,8 @@ import { isHelperLabel, isNavLabel } from "../../../perception/controls";
 import { newRun, saveProfile, type QuizRun } from "./quiz-context";
 import { addNote, logFor, renderLog } from "./quiz-log";
 import { attachmentContext } from "../../../../shared/attachments";
-import type { Command } from "../../../../shared/types";
+import type { Command, Modifier } from "../../../../shared/types";
+import { filesToUpload } from "../../upload-files";
 import type { GlobalNode, QuizScreen } from "../../tab-bridge";
 import { sleep } from "../../../../shared/util";
 import { tr } from "../../../../shared/i18n";
@@ -101,14 +102,28 @@ export type Pair = [number, number];
 
 /** One step of a free plan ({"do":[…]}): what a person would do with mouse and keyboard. */
 export type Step =
-  | { kind: "click" | "dblclick" | "right_click" | "hover"; ref: number }
+  | { kind: "click" | "dblclick" | "triple_click" | "middle_click" | "right_click" | "hover"; ref: number; mods?: Modifier[] }
   | { kind: "type"; ref: number; text: string }
   | { kind: "select"; ref: number; value: string }
   | { kind: "drag"; ref: number; to: number }
+  /** Onto a point of the screenshot: from an element (ref) or from a point (x0, y0). */
+  | { kind: "drag_to"; ref?: number; x0?: number; y0?: number; x: number; y: number }
   | { kind: "key"; ref: number; keys: string }
   | { kind: "scroll"; ref: number; dir: "up" | "down" | "left" | "right" }
+  /** Ctrl + wheel on an element, or on a point of the screenshot. */
+  | { kind: "zoom"; ref?: number; x?: number; y?: number; dir: "in" | "out" }
+  /** Files the user attached, by name (none named: the last one). */
+  | { kind: "upload"; ref: number; names: string[] }
+  | { kind: "dialog"; accept: boolean; text?: string }
   | { kind: "wait"; ms: number }
   | { kind: "click_at"; x: number; y: number };
+
+const MODS = ["ctrl", "shift", "alt", "meta"] as const;
+/** Keys held with a click: "ctrl", "Control", "cmd"… */
+const modsOf = (v: unknown): Modifier[] =>
+  (Array.isArray(v) ? v : v == null ? [] : [v])
+    .map((m) => String(m).toLowerCase().replace("control", "ctrl").replace("cmd", "meta"))
+    .filter((m): m is Modifier => (MODS as readonly string[]).includes(m));
 
 export type Answer = { pick?: number[]; pairs?: Pair[]; drag?: Pair[]; ref?: number; t?: string; steps?: Step[]; look?: boolean };
 
@@ -121,9 +136,49 @@ export function parseSteps(v: unknown): Step[] {
     if (!item || typeof item !== "object") continue;
     const o = item as Record<string, unknown>;
     const pair = (x: unknown): [unknown, unknown] => (Array.isArray(x) ? [x[0], x[1]] : x && typeof x === "object" ? [(x as Record<string, unknown>).ref ?? (x as Record<string, unknown>).from ?? (x as Record<string, unknown>).x, (x as Record<string, unknown>).text ?? (x as Record<string, unknown>).value ?? (x as Record<string, unknown>).to ?? (x as Record<string, unknown>).key ?? (x as Record<string, unknown>).dir ?? (x as Record<string, unknown>).y] : [x, undefined]);
-    for (const kind of ["click", "dblclick", "right_click", "hover"] as const) {
-      const r = num(Array.isArray(o[kind]) ? (o[kind] as unknown[])[0] : o[kind]);
-      if (o[kind] != null && r != null) out.push({ kind, ref: r });
+    for (const kind of ["click", "dblclick", "triple_click", "middle_click", "right_click", "hover"] as const) {
+      const v = o[kind];
+      if (v == null) continue;
+      // 4 | [4] | [4,"ctrl"] | [4,["ctrl","shift"]] | {"ref":4,"mods":["ctrl"]}
+      const d = v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+      const r = num(Array.isArray(v) ? v[0] : d ? d.ref : v);
+      const mods = modsOf(Array.isArray(v) ? v.slice(1).flat() : d ? (d.mods ?? d.modifiers) : (o.mods ?? o.modifiers));
+      if (r != null) out.push(mods.length ? { kind, ref: r, mods } : { kind, ref: r });
+    }
+    if (o.drag_to != null) {
+      // [ref, x, y] | [x1, y1, x2, y2] | {"ref":3,"x":…,"y":…} | {"from":[x,y],"to":[x,y]}
+      const v = o.drag_to;
+      const d = v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+      const to = d ? (Array.isArray(d.to) ? d.to.map(num) : [num(d.x), num(d.y)]) : [];
+      const a = Array.isArray(v) ? v.map(num) : d ? (d.ref != null ? [num(d.ref), ...to] : [...(Array.isArray(d.from) ? d.from.map(num) : []), ...to]) : [];
+      if (a.length === 3 && a.every((n) => n != null)) out.push({ kind: "drag_to", ref: a[0]!, x: a[1]!, y: a[2]! });
+      else if (a.length === 4 && a.every((n) => n != null)) out.push({ kind: "drag_to", x0: a[0]!, y0: a[1]!, x: a[2]!, y: a[3]! });
+    }
+    if (o.zoom != null) {
+      // [ref, "in"] | [x, y, "out"] | {"ref":9,"dir":"in"}
+      const v = o.zoom;
+      const d = v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+      const list: unknown[] = Array.isArray(v) ? v : d ? [d.ref, d.dir ?? d.direction] : [v];
+      const dir = list.some((x) => String(x).toLowerCase() === "out") ? "out" : "in";
+      const n = list.map(num).filter((x): x is number => x != null);
+      if (n.length >= 2) out.push({ kind: "zoom", x: n[0], y: n[1], dir });
+      else if (n.length === 1) out.push({ kind: "zoom", ref: n[0], dir });
+    }
+    if (o.upload != null) {
+      // [ref, "cv.pdf"] | [ref, ["a.png","b.png"]] | ref | {"ref":10,"files":[…]}
+      const v = o.upload;
+      const d = v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+      const r = num(Array.isArray(v) ? v[0] : d ? d.ref : v);
+      const names = (Array.isArray(v) ? v.slice(1).flat() : d ? [d.files ?? d.file ?? d.name ?? []].flat() : []).filter((x): x is string => typeof x === "string");
+      if (r != null) out.push({ kind: "upload", ref: r, names });
+    }
+    if (o.dialog != null) {
+      // false | true | [true, "text"] | {"accept":false} — how to answer the next dialog
+      const v = o.dialog;
+      const d = v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+      const accept = Array.isArray(v) ? v[0] !== false : d ? d.accept !== false : v !== false;
+      const text = Array.isArray(v) ? v[1] : d?.text;
+      out.push(text != null ? { kind: "dialog", accept, text: String(text) } : { kind: "dialog", accept });
     }
     if (o.type != null) {
       const [r, t] = pair(o.type);
@@ -381,8 +436,18 @@ function describe(st: Step, name: (g: number) => string): string {
       return `${tr("chờ", "wait")} ${st.ms}ms`;
     case "click_at":
       return `${tr("bấm điểm", "click at")} (${Math.round(st.x)}, ${Math.round(st.y)})`;
+    case "drag_to":
+      return `${st.ref != null ? name(st.ref) : `(${Math.round(st.x0!)}, ${Math.round(st.y0!)})`} → (${Math.round(st.x)}, ${Math.round(st.y)})`;
+    case "zoom":
+      return `${st.dir === "in" ? tr("phóng to", "zoom in") : tr("thu nhỏ", "zoom out")}${st.ref != null ? ` ${name(st.ref)}` : ""}`;
+    case "upload":
+      return `${tr("tải lên", "upload")} ${st.names.join(", ") || tr("file đính kèm", "the attached file")}`;
+    case "dialog":
+      return `${tr("hộp thoại", "dialog")}: ${st.accept ? "OK" : tr("Huỷ", "Cancel")}`;
+    case "click":
+      return st.mods?.length ? `${st.mods.join("+")}+${name(st.ref)}` : name(st.ref);
     default:
-      return st.kind === "click" ? name(st.ref) : `${st.kind} ${name(st.ref)}`;
+      return `${st.kind} ${name(st.ref)}`;
   }
 }
 
@@ -465,6 +530,17 @@ async function drag(run: QuizRun, k: number, pairs: Pair[], byRef: Map<number, G
   return { n: k, ok: true, refs: [], expect: "checked" };
 }
 
+/**
+ * A point of the screenshot the model saw, in page pixels; or why not: no screenshot was sent, or
+ * there is a button that moves on (or a quiz helper).
+ */
+async function pointOnShot(run: QuizRun, x: number, y: number, shotScale?: number): Promise<{ x: number; y: number } | string> {
+  if (shotScale == null) return "a point without a screenshot";
+  const p = { x: x * shotScale, y: y * shotScale };
+  const there = await run.ctx.bridge.rpc("nameAt", p).then((r) => r.name, () => "");
+  return isNavLabel(there) || isHelperLabel(there) ? `"${there}" is not an answer` : p;
+}
+
 /** Keys that check or submit the answer: the user's press, never the quiz's. */
 const SUBMIT_KEY = /enter|return/i;
 
@@ -485,7 +561,33 @@ async function runSteps(run: QuizRun, k: number, steps: Step[], byRef: Map<numbe
       await sleep(st.ms);
       continue;
     }
-    if (st.kind === "click_at") {
+    if (st.kind === "dialog") {
+      const r = await ctx.exec.run({ do: "dialog", accept: st.accept, text: st.text });
+      if (r.ok) done++;
+      continue;
+    }
+    if (st.kind === "drag_to" || (st.kind === "zoom" && st.ref == null)) {
+      const to = await pointOnShot(run, st.x!, st.y!, shotScale);
+      if (typeof to === "string") {
+        skipped.push(to);
+        continue;
+      }
+      if (st.kind === "zoom") cmd = { do: "zoom", direction: st.dir, x: to.x, y: to.y };
+      else if (st.ref != null) {
+        if (!actable(byRef.get(st.ref))) {
+          skipped.push(`[${st.ref}] is not an answer element`);
+          continue;
+        }
+        cmd = { do: "drag", ref: st.ref, to_x: to.x, to_y: to.y };
+      } else {
+        const from = await pointOnShot(run, st.x0!, st.y0!, shotScale);
+        if (typeof from === "string") {
+          skipped.push(from);
+          continue;
+        }
+        cmd = { do: "drag", x: from.x, y: from.y, to_x: to.x, to_y: to.y };
+      }
+    } else if (st.kind === "click_at") {
       if (shotScale == null) {
         skipped.push("click_at without a screenshot");
         continue;
@@ -500,7 +602,8 @@ async function runSteps(run: QuizRun, k: number, steps: Step[], byRef: Map<numbe
       }
       cmd = { do: "click", x, y };
     } else {
-      const node = byRef.get(st.ref);
+      // Every step left acts on an element (a zoom on a point was handled above).
+      const node = byRef.get(st.ref!);
       if (!actable(node)) {
         skipped.push(`[${st.ref}] is not an answer element`);
         continue;
@@ -513,7 +616,15 @@ async function runSteps(run: QuizRun, k: number, steps: Step[], byRef: Map<numbe
         skipped.push(`[${st.to}] is not on the screen`);
         continue;
       }
-      cmd =
+      if (st.kind === "upload") {
+        const { files, pool } = await filesToUpload(ctx.chatFiles, st.names);
+        if (!files.length) {
+          skipped.push(pool.length ? `no attached file matches ${JSON.stringify(st.names)} (attached: ${pool.join(", ")})` : "no file attached to upload");
+          continue;
+        }
+        cmd = { do: "upload", ref: st.ref, files };
+      } else
+        cmd =
         st.kind === "type"
           ? { do: "type", ref: st.ref, text: st.text }
           : st.kind === "select"
@@ -524,7 +635,9 @@ async function runSteps(run: QuizRun, k: number, steps: Step[], byRef: Map<numbe
                 ? { do: "press", ref: st.ref, keys: st.keys }
                 : st.kind === "scroll"
                   ? { do: "scroll", ref: st.ref, direction: st.dir }
-                  : { do: st.kind, ref: st.ref };
+                  : st.kind === "zoom"
+                    ? { do: "zoom", ref: st.ref!, direction: st.dir }
+                    : { do: st.kind, ref: st.ref, modifiers: st.mods };
     }
     if (done) await ctx.bridge.settle(50, 600);
     const r = await ctx.exec.run(cmd, { trusted: trusted && (cmd.do === "click" || cmd.do === "type") });

@@ -26,6 +26,8 @@ interface PressOpts {
   slots?: number;
   /** The agent's answer_quiz: the whole page. */
   wholePage?: boolean;
+  /** Files the user attached in the chat (name → text). */
+  files?: Record<string, string>;
 }
 
 /** Models the fake gateway was told refuse pictures (it lives as long as the panel, across presses). */
@@ -77,7 +79,7 @@ function press(nodes: GlobalNode[], replies: string | string[], o: PressOpts = {
     settings: () => ({ ...DEFAULT_SETTINGS, activeModelId: o.textOnly ? `text-only-${o.textOnly}` : "m" }),
     emit: () => {},
     signal: new AbortController().signal,
-    chatFiles: [],
+    chatFiles: Object.entries(o.files || {}).map(([name, text]) => ({ id: name, name, kind: "text", mime: "text/plain", size: text.length, data: text, file: new Blob([text], { type: "text/plain" }) })),
     attachments: [],
     userMessages: [o.note || ""],
     quizLog: o.log,
@@ -245,6 +247,58 @@ describe("quiz press: a long form on one page", () => {
   });
 });
 
+describe("quiz press: the whole mouse", () => {
+  const box = [el(1, "option", "Rot"), el(2, "option", "Blau"), el(3, "option", "Grün")];
+
+  it("ctrl / shift held while clicking: several items of a list", async () => {
+    const { done } = await press(box, '{"do":[{"click":1},{"click":[3,"ctrl"]},{"click":{"ref":2,"mods":["Control","shift"]}}]}');
+    expect(done.map((c) => [c.do, "ref" in c ? c.ref : null, "modifiers" in c ? c.modifiers : undefined])).toEqual([
+      ["click", 1, undefined],
+      ["click", 3, ["ctrl"]],
+      ["click", 2, ["ctrl", "shift"]],
+    ]);
+  });
+
+  it("triple, middle and right click, a zoom on an element", async () => {
+    const { done } = await press([el(4, "clickable", "Absatz"), el(5, "clickable", "Karte")], '{"do":[{"triple_click":4},{"middle_click":4},{"right_click":5},{"zoom":[5,"out"]}]}');
+    expect(done.map((c) => `${c.do}${"direction" in c ? ":" + c.direction : ""} ${"ref" in c ? c.ref : ""}`)).toEqual(["triple_click 4", "middle_click 4", "right_click 5", "zoom:out 5"]);
+  });
+
+  it("drag onto a point of the screenshot (and from a point), in page pixels", async () => {
+    const { done } = await press([el(6, "clickable", "Hauptstadt", { draggable: true })], '{"do":[{"drag_to":[6,100,50]},{"drag_to":[10,20,30,40]}]}', { visual: true });
+    expect(done).toEqual([
+      { do: "drag", ref: 6, to_x: 200, to_y: 100 },
+      { do: "drag", x: 20, y: 40, to_x: 60, to_y: 80 },
+    ]);
+  });
+
+  it("drag onto a point without a screenshot is not run", async () => {
+    const { done, r } = await press([el(6, "clickable", "Hauptstadt")], '{"do":[{"drag_to":[6,100,50]}]}');
+    expect(done).toEqual([]);
+    expect(r.summary).toContain("without a screenshot");
+  });
+
+  it("upload: the attached file by name onto the field, its button or the drop zone", async () => {
+    const { done } = await press([el(7, "button", "Datei wählen")], '{"do":[{"upload":[7,"aufsatz"]}]}', { files: { "notes.txt": "x", "aufsatz.txt": "Mein Aufsatz" } });
+    expect(done).toHaveLength(1);
+    const c = done[0] as Extract<Command, { do: "upload" }>;
+    expect(c.ref).toBe(7);
+    expect(c.files.map((f) => f.name)).toEqual(["aufsatz.txt"]);
+    expect(atob(c.files[0].data.split(",")[1])).toBe("Mein Aufsatz");
+  });
+
+  it("upload with nothing attached is skipped and said", async () => {
+    const { done, r } = await press([el(7, "button", "Datei wählen")], '{"do":[{"upload":7}]}');
+    expect(done).toEqual([]);
+    expect(r.summary).toContain("no file attached");
+  });
+
+  it("how to answer the page's next dialog goes before the click that opens it", async () => {
+    const { done } = await press([el(8, "button", "Antwort ändern")], '{"do":[{"dialog":false},{"click":8}]}');
+    expect(done).toEqual([{ do: "dialog", accept: false, text: undefined }, { do: "click", ref: 8 }]);
+  });
+});
+
 describe("answer lines", () => {
   it("pairs and drag, as lists or objects", () => {
     expect(parseAnswer({ pairs: [[1, 6], [2, 7]] })).toEqual({ pairs: [[1, 6], [2, 7]] });
@@ -252,5 +306,16 @@ describe("answer lines", () => {
     expect(parseAnswer({ drag: [{ from: 1, to: 3 }] })).toEqual({ drag: [[1, 3]] });
     expect(parseAnswer({ order: [3, 1, 2] })).toEqual({ pick: [3, 1, 2] });
     expect(parseAnswer({ do: [{ type: { ref: 5, text: "x" } }, { key: ["ArrowDown", 7] }], then: "look" })).toEqual({ steps: [{ kind: "type", ref: 5, text: "x" }, { kind: "key", ref: 7, keys: "ArrowDown" }], look: true });
+  });
+
+  it("the new steps, read leniently", () => {
+    const steps = (d: unknown) => (parseAnswer({ do: [d] }) as { steps: unknown[] }).steps;
+    expect(steps({ click: [4, ["ctrl", "cmd"]] })).toEqual([{ kind: "click", ref: 4, mods: ["ctrl", "meta"] }]);
+    expect(steps({ drag_to: { ref: 3, x: 10, y: 20 } })).toEqual([{ kind: "drag_to", ref: 3, x: 10, y: 20 }]);
+    expect(steps({ drag_to: { from: [1, 2], to: [3, 4] } })).toEqual([{ kind: "drag_to", x0: 1, y0: 2, x: 3, y: 4 }]);
+    expect(steps({ zoom: [30, 40, "in"] })).toEqual([{ kind: "zoom", x: 30, y: 40, dir: "in" }]);
+    expect(steps({ zoom: { ref: 9, direction: "out" } })).toEqual([{ kind: "zoom", ref: 9, dir: "out" }]);
+    expect(steps({ upload: { ref: 10, files: ["a.png", "b.png"] } })).toEqual([{ kind: "upload", ref: 10, names: ["a.png", "b.png"] }]);
+    expect(steps({ dialog: [true, "Gruppe A"] })).toEqual([{ kind: "dialog", accept: true, text: "Gruppe A" }]);
   });
 });

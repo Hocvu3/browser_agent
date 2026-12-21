@@ -6,7 +6,23 @@
 import type { Modifier, Point } from "../../shared/types";
 
 const modBits = (m: Modifier[] = []) => (m.includes("alt") ? 1 : 0) | (m.includes("ctrl") ? 2 : 0) | (m.includes("meta") ? 4 : 0) | (m.includes("shift") ? 8 : 0);
-import { parseKeys } from "./dom-driver";
+import { dragPath, HOLD_MS, parseKeys, STEP_MS } from "./dom-driver";
+
+/** Runs in the page on the chooser's input: the files from their data URLs, then input / change. */
+const SET_FILES = `function (files) {
+  const dt = new DataTransfer();
+  for (const f of files) {
+    const bin = atob(f.data.slice(f.data.indexOf(",") + 1));
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    dt.items.add(new File([bytes], f.name, { type: f.type }));
+    if (!this.multiple) break;
+  }
+  this.files = dt.files;
+  this.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
+  this.dispatchEvent(new Event("change", { bubbles: true }));
+  return [...dt.files].map((f) => f.name);
+}`;
 
 export class CdpDriver {
   private attached = new Set<number>();
@@ -29,11 +45,13 @@ export class CdpDriver {
     return chrome.debugger.sendCommand({ tabId }, method, params);
   }
 
-  async click(tabId: number, p: Point, clickCount = 1, mods?: Modifier[]): Promise<void> {
-    const base = { x: Math.round(p.x), y: Math.round(p.y), button: "left", pointerType: "mouse", modifiers: modBits(mods) };
+  /** clickCount 2 / 3: a double / triple click (the browser selects a word / a paragraph itself). */
+  async click(tabId: number, p: Point, clickCount = 1, mods?: Modifier[], button: "left" | "middle" = "left"): Promise<void> {
+    const base = { x: Math.round(p.x), y: Math.round(p.y), button, pointerType: "mouse", modifiers: modBits(mods) };
+    const held = button === "middle" ? 4 : 1;
     await this.send(tabId, "Input.dispatchMouseEvent", { ...base, type: "mouseMoved", button: "none" });
     for (let n = 1; n <= clickCount; n++) {
-      await this.send(tabId, "Input.dispatchMouseEvent", { ...base, type: "mousePressed", buttons: 1, clickCount: n });
+      await this.send(tabId, "Input.dispatchMouseEvent", { ...base, type: "mousePressed", buttons: held, clickCount: n });
       await this.send(tabId, "Input.dispatchMouseEvent", { ...base, type: "mouseReleased", buttons: 0, clickCount: n });
     }
   }
@@ -43,23 +61,63 @@ export class CdpDriver {
     await this.send(tabId, "Input.dispatchMouseEvent", { type: "mouseMoved", x: Math.round(p.x), y: Math.round(p.y), button: "none", pointerType: "mouse" });
   }
 
-  /** Mouse wheel at a point (maps, canvas, boxes that scroll on wheel only). */
-  async wheel(tabId: number, p: Point, deltaX: number, deltaY: number): Promise<void> {
-    await this.send(tabId, "Input.dispatchMouseEvent", { type: "mouseWheel", x: Math.round(p.x), y: Math.round(p.y), deltaX, deltaY, pointerType: "mouse" });
+  /** Mouse wheel at a point (maps, canvas, boxes that scroll on wheel only); with ctrl: a zoom. */
+  async wheel(tabId: number, p: Point, deltaX: number, deltaY: number, mods?: Modifier[]): Promise<void> {
+    await this.send(tabId, "Input.dispatchMouseEvent", { type: "mouseWheel", x: Math.round(p.x), y: Math.round(p.y), deltaX, deltaY, pointerType: "mouse", modifiers: modBits(mods) });
   }
 
-  /** Press, move in steps, release: sliders, sortable lists, maps, canvas drawing. */
-  async drag(tabId: number, from: Point, to: Point): Promise<void> {
+  /**
+   * Press, hold a moment, move along the way a hand would (dragPath), release: sliders, sortable
+   * lists, maps, canvas. `onStep` hears every position (the page cursor follows it).
+   */
+  async drag(tabId: number, from: Point, to: Point, onStep?: (p: Point, phase: "down" | "drag" | "up") => void): Promise<void> {
     const at = (p: Point) => ({ x: Math.round(p.x), y: Math.round(p.y), pointerType: "mouse" });
     await this.send(tabId, "Input.dispatchMouseEvent", { ...at(from), type: "mouseMoved", button: "none" });
     await this.send(tabId, "Input.dispatchMouseEvent", { ...at(from), type: "mousePressed", button: "left", buttons: 1, clickCount: 1 });
-    const steps = 10;
-    for (let i = 1; i <= steps; i++) {
-      const p = { x: from.x + ((to.x - from.x) * i) / steps, y: from.y + ((to.y - from.y) * i) / steps };
+    onStep?.(from, "down");
+    await new Promise((r) => setTimeout(r, HOLD_MS));
+    for (const p of dragPath(from, to)) {
       await this.send(tabId, "Input.dispatchMouseEvent", { ...at(p), type: "mouseMoved", button: "left", buttons: 1 });
-      await new Promise((r) => setTimeout(r, 16));
+      onStep?.(p, "drag");
+      await new Promise((r) => setTimeout(r, STEP_MS));
     }
     await this.send(tabId, "Input.dispatchMouseEvent", { ...at(to), type: "mouseReleased", button: "left", buttons: 0, clickCount: 1 });
+    onStep?.(to, "up");
+  }
+
+  /**
+   * Click with the real mouse, catching the file chooser it opens: instead of the system dialog,
+   * the chooser's input gets the files (set in the page from their data, so no path on disk is
+   * needed). Answers the names put in, or null when no chooser opened.
+   */
+  async clickForFiles(tabId: number, p: Point, files: { name: string; type: string; data: string }[], waitMs = 1500): Promise<string[] | null> {
+    await this.send(tabId, "Page.enable");
+    await this.send(tabId, "Page.setInterceptFileChooserDialog", { enabled: true });
+    let onEvent: ((src: chrome.debugger.Debuggee, method: string, params?: object) => void) | null = null;
+    try {
+      const opened = new Promise<number | null>((resolve) => {
+        onEvent = (src, method, params) => {
+          if (src.tabId === tabId && method === "Page.fileChooserOpened") resolve((params as { backendNodeId?: number })?.backendNodeId ?? null);
+        };
+        chrome.debugger.onEvent.addListener(onEvent);
+        setTimeout(() => resolve(null), waitMs);
+      });
+      await this.click(tabId, p);
+      const node = await opened;
+      if (node == null) return null;
+      const { object } = (await this.send(tabId, "DOM.resolveNode", { backendNodeId: node })) as { object: { objectId?: string } };
+      if (!object?.objectId) return null;
+      const r = (await this.send(tabId, "Runtime.callFunctionOn", {
+        objectId: object.objectId,
+        functionDeclaration: SET_FILES,
+        arguments: [{ value: files }],
+        returnByValue: true,
+      })) as { result?: { value?: string[] } };
+      return r.result?.value || null;
+    } finally {
+      if (onEvent) chrome.debugger.onEvent.removeListener(onEvent);
+      await this.send(tabId, "Page.setInterceptFileChooserDialog", { enabled: false }).catch(() => {});
+    }
   }
 
   async selectAllAndDelete(tabId: number): Promise<void> {
